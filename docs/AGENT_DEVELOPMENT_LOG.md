@@ -1,0 +1,42 @@
+# Agent development log
+
+Only actual episodes are recorded. Human corrections remain **not yet supplied**; this log is not evidence that a human has reviewed or accepted generated code.
+
+## Episode 1 — foundation bootstrap (2026-11-21)
+
+**Specification supplied:** the user's “Bootstrap Our Agentic Engineering Final Project” brief requested read-only Studio 6 inspection, a private repo and access/workflow setup, all product/course documents, a minimal FastAPI + persistent queue + worker contract, a real controlled Login browser flow, tests/CI, owner-assigned issues and an honest handoff. No paid calls or original-submission modifications were authorized.
+
+**Agent:** Codex in this session; no subordinate agents invoked. Human input is the original specification, not subsequent review/correction.
+
+**Reference inspection:** read the course repository's AGENTS and Studio 6 instructions, runtime/provider/budget/runner code, test definitions, README/EXPLANATION/VALIDATION and stored research/evaluation summaries. Source commit `530afbffef43b321720b2e6becdb14c48caba9c7`. Identified research coupling, missing L4 capabilities and older validation text. No Studio source was copied or changed.
+
+**Generated changes:** typed request/job/result contracts; SQLite transactional queue and traces; serial dispatcher, cooperative timeout/cancel/restart retry; Worker protocol; deterministic Playwright Login adapter with sandboxed Chromium and local request restriction; healthy/defect fixture; API endpoints; CLI demo; meaningful tests; lockfile, CI, project instructions and product/course/security/evaluation documentation.
+
+**External setup actually performed:** created private `WaseemGhanem98/ai-website-qa-team`, invited Elad with write permission, verified subsequent collaborator membership/no pending invitations, confirmed Waseem admin permission, enabled main protection (one PR approval, checks, admins included), created eight milestones and twelve labeled dependency-linked assigned issues. See `github_setup_receipt.json`. Assignment is not evidence of acceptance.
+
+**Failures and corrections by the agent:**
+
+- Sandboxed GitHub CLI/network checks initially reported inaccessible network/invalid auth; network-enabled GitHub CLI verified the actual authenticated identity. The connector also returned repository-not-found before creation. No credentials were printed or replaced.
+- FastAPI/Playwright dependencies and Chromium were initially absent. Installed a local venv and downloaded Chromium, then generated a frozen lockfile.
+- Initial mypy run found two optional-string type errors in configuration defaults; agent changed defaults to explicit non-optional fallbacks. Subsequent mypy passed.
+- Initial restricted-sandbox pytest invocation did not progress through the TestClient/socket environment; interrupted it. Re-ran with local socket/browser permission; this succeeded without disabling the Chromium sandbox.
+- Ruff corrected two import issues and formatted generated Python. `git diff --check` detected Markdown trailing whitespace; agent removed it.
+- Agent code review found a cancel/resume race: a new attempt could be requeued before the cancelled coroutine settled. Resume now rejects active attempts with `attempt_still_stopping`; the cancellation test verifies rejection followed by successful resume after acknowledgement. This was an agent correction, not human feedback.
+- Test suite emits one upstream Starlette deprecation warning for its httpx TestClient integration. Tests pass; future dependency maintenance should revisit this. It is not hidden or treated as a failure.
+
+**Executed validation:**
+
+- `.venv/bin/pytest -q`: **20 passed, 1 warning**, Python 3.12.12; includes real healthy/broken browser cases, API endpoints, structured output, dispatch/state, failures, timeout, persistence, cancellation/resume, concurrent unique claims/FIFO and orderly shutdown.
+- `.venv/bin/ruff check .`: passed.
+- `.venv/bin/ruff format --check .`: passed (run again before commit).
+- `.venv/bin/mypy`: no issues in 14 source files.
+- `git diff --check`: passed after whitespace correction.
+- Actual loopback HTTP demo uses the README's benchmark/API servers and `scripts/demo.py` in healthy and broken modes. Compact outcomes and screenshot/trace hashes are in `LOCAL_SMOKE_EVIDENCE.json`; raw generated evidence stays ignored under `var/`.
+
+**Human review/corrections:** none yet. Waseem and Elad should review the PR, record an actual correction request with its rationale, and link the follow-up change and validation. Do not fabricate a feedback episode to satisfy the rubric.
+
+**Final verified local state:** real local execution works with no paid calls. Neither real harness, independent verifier, full shared cost ledger, human escalation, frontend, external-target defense nor repeated agent evaluation exists yet. GitHub Actions results are recorded in the handoff after the PR run completes.
+
+## Future episode template
+
+Record date/agent, exact specification link, generated changes/commit, actual commands/results, failed approaches, human reviewer request (or explicitly none), resulting corrections and final verified state. Keep secrets/raw sessions out of this record.

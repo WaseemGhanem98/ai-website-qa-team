@@ -1,0 +1,50 @@
+[
+  {
+    "mode": "healthy",
+    "state": "COMPLETED",
+    "outcome": "passed",
+    "observed": "Welcome qa-user",
+    "verification": "not_independently_verified",
+    "events": [
+      "queued",
+      "dispatched",
+      "completed"
+    ],
+    "artifacts": [
+      {
+        "kind": ".png",
+        "bytes": 13061,
+        "sha256": "fac44e52651b6b880c5d6c21883e44b8b94f3ec2db8011ef19ece3ddc425a561"
+      },
+      {
+        "kind": ".zip",
+        "bytes": 37811,
+        "sha256": "5cc92c5ee32bbfbf57d9b9b8a86962137889698e2f813043322010046f1eab35"
+      }
+    ]
+  },
+  {
+    "mode": "broken",
+    "state": "COMPLETED",
+    "outcome": "bug_candidate",
+    "observed": "Login rejected",
+    "verification": "not_independently_verified",
+    "events": [
+      "queued",
+      "dispatched",
+      "completed"
+    ],
+    "artifacts": [
+      {
+        "kind": ".png",
+        "bytes": 12799,
+        "sha256": "7b2b1f0b9109cc498c997fd8ea0b24b8e74e388ba3f5c127c01edb045609235b"
+      },
+      {
+        "kind": ".zip",
+        "bytes": 29359,
+        "sha256": "2c453327d4609e6dce79c5aab8fd749eaecf76b748ff96fda5a29b057892fef6"
+      }
+    ]
+  }
+]

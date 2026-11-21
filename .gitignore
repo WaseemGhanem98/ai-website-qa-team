@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local execution evidence and state
+var/
+.env
+playwright-report/
+test-results/
