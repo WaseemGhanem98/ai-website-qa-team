@@ -1,6 +1,6 @@
 # Iteration 1 handoff
 
-Repository: https://github.com/WaseemGhanem98/ai-website-qa-team (private). Branch: `foundation/bootstrap`. Review and merge through a PR; no automatic merge.
+Repository: https://github.com/WaseemGhanem98/ai-website-qa-team (private). Branch: `foundation/bootstrap`. PR: https://github.com/WaseemGhanem98/ai-website-qa-team/pull/13. Review and merge through a PR; no automatic merge.
 
 ## Acceptance status
 
@@ -13,7 +13,7 @@ Repository: https://github.com/WaseemGhanem98/ai-website-qa-team (private). Bran
 | Studio 6 analysis | Completed against actual source; no source modifications/copy |
 | Runnable backend/queue/Worker contract | Implemented and tested |
 | Deterministic browser-testing flow | Implemented and tested in healthy/broken modes through API and actual Chromium |
-| Tests | 20 passed, 1 dependency deprecation warning; lint/format/type checks pass |
+| Tests | 20 passed, 1 dependency deprecation warning; local and hosted CI lint/format/type/browser checks pass |
 | Issues and milestones | 12 assigned issues, 8 milestones; see github_setup_receipt.json |
 | README/setup/evidence | Implemented; CLI smoke receipts and real development episode recorded |
 | Foundation review | Pending human PR review; main still has only initial bootstrap README/gitignore until merge |
@@ -40,4 +40,4 @@ Run commands are in README: `uv sync --frozen`, `uv run playwright install --wit
 
 ## Hosted CI history
 
-Initial PR run [44953204054](https://github.com/WaseemGhanem98/ai-website-qa-team/actions/runs/44953204054) failed only its two browser cases (18 passed, 2 failed); local browser tests and direct HTTP smoke succeeded. CI was then pinned to Python 3.12 / Ubuntu 22.04 with a sandboxed launch preflight. Exact initial browser failure cause was not exposed by the intentionally sanitized API. See the development log for actual corrections; final rerun status will be linked here.
+Initial PR run [44953204054](https://github.com/WaseemGhanem98/ai-website-qa-team/actions/runs/44953204054) failed only its two browser cases (18 passed, 2 failed); local browser tests and direct HTTP smoke succeeded. CI was then pinned to Python 3.12 / Ubuntu 22.04 with a sandboxed launch preflight. Exact initial browser failure cause was not exposed by the intentionally sanitized API. See the development log for actual corrections; the corrected implementation passed all hosted checks in [run 44953369483](https://github.com/WaseemGhanem98/ai-website-qa-team/actions/runs/44953369483), commit `72d8ec7998635c391c36e399eef15eda4646ab2e`. This includes sandboxed browser preflight, Ruff lint/format, mypy and the full 20-test suite.
