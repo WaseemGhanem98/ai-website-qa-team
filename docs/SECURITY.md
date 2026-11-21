@@ -8,7 +8,7 @@ Iteration 1 only accepts the exact configured numeric-loopback benchmark origin,
 
 Before supporting external staging sites: establish ownership/authorization, allowlist schemes/origins/ports and reject userinfo, ambiguous encodings and malformed IPs. Resolve every address and reject loopback, private, link-local, multicast, reserved, IPv4-mapped IPv6 and metadata-service ranges. Revalidate every redirect and DNS answer, pin destinations through an egress gateway to prevent DNS rebinding/TOCTOU, and enforce policy for document navigation, subresources, fetch, WebSocket and service worker traffic. Block cloud metadata endpoints and metadata hostnames regardless of DNS. URL-string validation alone is insufficient. Containers/OS egress rules must block internal network access even if the browser or tool gateway is bypassed.
 
-Current browser route allows only a GET document at the configured benchmark root and aborts other routed requests, including other redirect targets; service workers and downloads are disabled. This is application-level restriction, not comprehensive OS network isolation. The numeric hostname avoids benchmark DNS rebinding. Do not infer general redirect/SSRF safety from local scope tests.
+Current browser route allows only a GET document at the configured benchmark root. It fetches the document with redirect following disabled and rejects HTTP 3xx responses before Chromium sees them. Other routed HTTP requests are aborted. Browser service workers and downloads are disabled. This is application-level restriction, not comprehensive OS network isolation. The numeric hostname avoids benchmark DNS rebinding. Do not infer general redirect/SSRF safety from local scope tests.
 
 ## Prompt injection and tool permissions
 

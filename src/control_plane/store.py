@@ -54,6 +54,10 @@ class Store:
             row = db.execute("SELECT * FROM jobs WHERE id=?", (identifier,)).fetchone()
         if row is None:
             raise KeyError(identifier)
+        return self._job_from_row(row)
+
+    @staticmethod
+    def _job_from_row(row: sqlite3.Row) -> Job:
         return Job(
             id=row["id"],
             request=json.loads(row["request"]),
@@ -87,6 +91,7 @@ class Store:
         *,
         result: Result | None = None,
         error: str | None = None,
+        preserve_cancelled: bool = False,
     ) -> Job:
         allowed = {
             State.PENDING: {State.CANCELLED},
@@ -101,7 +106,10 @@ class Store:
             row = db.execute("SELECT * FROM jobs WHERE id=?", (identifier,)).fetchone()
             if row is None:
                 raise KeyError(identifier)
-            if state not in allowed[State(row["state"])]:
+            current = State(row["state"])
+            if preserve_cancelled and current == State.CANCELLED:
+                return self._job_from_row(row)
+            if state not in allowed[current]:
                 raise ValueError("invalid_state_transition")
             if state == State.COMPLETED and result is None:
                 raise ValueError("completion_requires_result")

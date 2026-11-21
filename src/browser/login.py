@@ -35,15 +35,23 @@ class LoginWorker:
                 context = await browser.new_context(service_workers="block", accept_downloads=False)
 
                 async def restrict(route: Route) -> None:
-                    # This fixture permits just one GET document, including redirect targets.
                     if (
-                        route.request.url == self.origin + "/"
-                        and route.request.method == "GET"
-                        and route.request.resource_type == "document"
+                        route.request.url != self.origin + "/"
+                        or route.request.method != "GET"
+                        or route.request.resource_type != "document"
                     ):
-                        await route.continue_()
-                    else:
                         await route.abort()
+                        return
+
+                    # Inspect the first response before Chromium can follow a redirect.
+                    response = await route.fetch(max_redirects=0, timeout=5000)
+                    try:
+                        if 300 <= response.status < 400:
+                            await route.abort()
+                        else:
+                            await route.fulfill(response=response)
+                    finally:
+                        await response.dispose()
 
                 await context.route("**/*", restrict)
                 await context.tracing.start(screenshots=True, snapshots=True)

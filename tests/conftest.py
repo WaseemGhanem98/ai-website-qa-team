@@ -9,11 +9,13 @@ from benchmark.demo_website.app import create_app
 
 
 @contextmanager
-def benchmark_server(broken):
+def benchmark_server(broken=False, *, app=None):
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     port = listener.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(create_app(broken), log_level="error"))
+    server = uvicorn.Server(
+        uvicorn.Config(app if app is not None else create_app(broken), log_level="error")
+    )
     thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
     thread.start()
     try:

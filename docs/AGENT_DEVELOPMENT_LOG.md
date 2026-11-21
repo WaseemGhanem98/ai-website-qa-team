@@ -50,3 +50,17 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Agent changes:** pinned CI to Python 3.12 and Ubuntu 22.04, and added `scripts/check_browser.py` as a direct sandbox-enabled browser launch preflight. This keeps launch diagnostics in a credential-free CI step rather than exposing raw errors through the application API. No sandbox-disabling flags or OS policy bypass was added. Chromium documents Ubuntu AppArmor/user-namespace compatibility constraints [here](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md); this was a plausible environment issue, not a proven diagnosis of that run.
 
 **Human corrections:** none supplied. The preflight passed locally. Hosted corrected implementation passed all checks in [run 44953369483](https://github.com/WaseemGhanem98/ai-website-qa-team/actions/runs/44953369483), commit `72d8ec7998635c391c36e399eef15eda4646ab2e`, including all 20 tests. A preflight formatting check initially flagged a missing blank line; an additional formatting-only commit corrected it before this successful run. The precise original environment failure remains unproven.
+
+## Episode 3 — PR #13 review corrections
+
+**Specification and review input.** The user narrowed work to three unresolved Codex findings on PR #13 and requested regression tests, a push to the same branch, and fresh code and security reviews. The review threads on commit `af4f984` supplied the three failure cases. This episode records Codex review feedback and agent corrections. No human code correction was supplied.
+
+**Reproductions and corrections.**
+
+| Finding | Evidence on the original implementation | Correction and regression coverage |
+|---|---|---|
+| P1 HTTP redirect escapes the benchmark origin | Chromium followed the benchmark's redirect and the second loopback server recorded the request. | Fetch the allowed GET with redirect following disabled. Abort 3xx responses before passing them to Chromium. The integration test checks that the benchmark served the redirect, the destination received no request, and the job failed without a result. |
+| P1 Cancellation after worker completion stops dispatch | An already-finished worker was cancelled before dispatch recorded its outcome. The late terminal write conflicted with CANCELLED and the next queued job did not run. Reproduced for successful, failed, and malformed worker results. | Check for a persisted cancellation inside the same SQLite transaction as the terminal write. Preserve CANCELLED and run the next queued job in all three cases. |
+| P2 Shutdown during cancelled worker cleanup hangs | After explicitly cancelling the job and starting cleanup, the dispatcher swallowed its own cancellation and remained active past the test deadline. | Distinguish dispatcher cancellation from worker cancellation and propagate dispatcher shutdown even when the job state is already CANCELLED. The test checks that the next job stays pending. |
+
+**Verification.** The five added cases failed against the original implementation. After the corrections, the full local suite passed 25 tests and the separate integration run passed all 3 cases. Both runs reported the existing Starlette TestClient deprecation warning. Sandboxed Chromium preflight, Ruff lint and format checks, mypy on 14 source files, and `git diff --check` passed. The redirect fixture used only loopback servers. The review fixes preserve the single-process, cooperative worker lifecycle and the local benchmark scope.

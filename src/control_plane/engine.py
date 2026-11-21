@@ -27,23 +27,42 @@ class ControlPlane:
                 return None
             task = asyncio.create_task(worker.start(job))
             self.active[job.id] = task
+            dispatcher = asyncio.current_task()
+            assert dispatcher is not None
+            initial_cancellations = dispatcher.cancelling()
             try:
-                result = await asyncio.wait_for(task, timeout=job.request.timeout_seconds)
-                # Validate even a worker implemented without static type checks.
-                result = Result.model_validate(result)
-                return self.store.transition(job.id, State.COMPLETED, result=result)
-            except TimeoutError:
-                await worker.cancel(job.id)
-                return self.store.transition(job.id, State.TIMED_OUT, error="worker_timeout")
+                result: Result | None
+                error: str | None
+                try:
+                    result = await asyncio.wait_for(task, timeout=job.request.timeout_seconds)
+                    result = Result.model_validate(result)
+                except TimeoutError:
+                    if self.store.get(job.id).state == State.RUNNING:
+                        await worker.cancel(job.id)
+                    state, result, error = State.TIMED_OUT, None, "worker_timeout"
+                except Exception:
+                    # Persist only a safe code, without raw worker errors.
+                    state, result, error = State.FAILED, None, "worker_failed"
+                else:
+                    state, error = State.COMPLETED, None
+                if dispatcher.cancelling() > initial_cancellations:
+                    raise asyncio.CancelledError
+                return self.store.transition(
+                    job.id, state, result=result, error=error, preserve_cancelled=True
+                )
             except asyncio.CancelledError:
-                if self.store.get(job.id).state == State.CANCELLED:
-                    return self.store.get(job.id)
-                await worker.cancel(job.id)
-                self.store.transition(job.id, State.CANCELLED, error="dispatcher_stopped")
-                raise
-            except Exception:
-                # Never persist raw provider/browser exceptions, URLs or credentials.
-                return self.store.transition(job.id, State.FAILED, error="worker_failed")
+                stopping = dispatcher.cancelling() > initial_cancellations
+                current = self.store.get(job.id)
+                if current.state == State.RUNNING:
+                    current = self.store.transition(
+                        job.id,
+                        State.CANCELLED,
+                        error="dispatcher_stopped" if stopping else "worker_cancelled",
+                    )
+                    await worker.cancel(job.id)
+                if stopping:
+                    raise
+                return current
             finally:
                 self.active.pop(job.id, None)
 

@@ -187,3 +187,81 @@ async def test_dispatcher_shutdown_cancels_attempt(store):
         await runner
     assert store.get(job.id).state == State.CANCELLED
     assert not plane.active
+
+
+@pytest.mark.parametrize("behavior", ["pass", "fail", "invalid"])
+async def test_cancel_after_worker_finishes_keeps_dispatcher_running(store, behavior):
+    plane = ControlPlane(store)
+    first = store.create(request())
+    second = store.create(request())
+    first_cancelled = asyncio.Event()
+    second_completed = asyncio.Event()
+
+    class FinishingWorker(FakeWorker):
+        async def start(self, job):
+            if job.id == first.id:
+                finished = asyncio.current_task()
+                assert finished is not None
+
+                async def cancel_finished():
+                    assert finished.done()
+                    await plane.cancel(job.id)
+                    first_cancelled.set()
+
+                asyncio.create_task(cancel_finished())
+                return await super().start(job)
+            self.behavior = "pass"
+            second_completed.set()
+            return await super().start(job)
+
+    plane.register(FinishingWorker(behavior))
+    runner = asyncio.create_task(plane.run())
+    try:
+        await asyncio.wait_for(first_cancelled.wait(), 1)
+        await asyncio.wait_for(second_completed.wait(), 1)
+        async with asyncio.timeout(1):
+            while store.get(second.id).state != State.COMPLETED:
+                await asyncio.sleep(0)
+    finally:
+        runner.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await runner
+    assert store.get(first.id).state == State.CANCELLED
+    assert store.get(first.id).result is None
+    assert store.get(second.id).state == State.COMPLETED
+
+
+async def test_shutdown_propagates_while_explicitly_cancelled_worker_cleans_up(store):
+    plane = ControlPlane(store)
+    started = asyncio.Event()
+    cleaning = asyncio.Event()
+    release = asyncio.Event()
+
+    class CleaningWorker(FakeWorker):
+        async def start(self, job):
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                cleaning.set()
+                await release.wait()
+
+    plane.register(CleaningWorker())
+    first = store.create(request())
+    second = store.create(request())
+    runner = asyncio.create_task(plane.run())
+    try:
+        await asyncio.wait_for(started.wait(), 1)
+        await plane.cancel(first.id)
+        await asyncio.wait_for(cleaning.wait(), 1)
+        runner.cancel()
+        done, _ = await asyncio.wait({runner}, timeout=0.3)
+        assert runner in done
+        assert runner.cancelled()
+        assert store.get(first.id).state == State.CANCELLED
+        assert store.get(second.id).state == State.PENDING
+    finally:
+        release.set()
+        if not runner.done():
+            runner.cancel()
+        await asyncio.gather(runner, return_exceptions=True)
