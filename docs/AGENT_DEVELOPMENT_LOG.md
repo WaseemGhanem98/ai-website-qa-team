@@ -64,3 +64,11 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 | P2 Shutdown during cancelled worker cleanup hangs | After explicitly cancelling the job and starting cleanup, the dispatcher swallowed its own cancellation and remained active past the test deadline. | Distinguish dispatcher cancellation from worker cancellation and propagate dispatcher shutdown even when the job state is already CANCELLED. The test checks that the next job stays pending. |
 
 **Verification.** The five added cases failed against the original implementation. After the corrections, the full local suite passed 25 tests and the separate integration run passed all 3 cases. Both runs reported the existing Starlette TestClient deprecation warning. Sandboxed Chromium preflight, Ruff lint and format checks, mypy on 14 source files, and `git diff --check` passed. The redirect fixture used only loopback servers. The review fixes preserve the single-process, cooperative worker lifecycle and the local benchmark scope.
+
+## Episode 4: v2 contract proposal (2026-11-21, Elad, Claude Code)
+
+**Specification.** Elad reviewed PR #13 at `3caa98f` and approved it with non-blocking notes. He then asked for a contract proposal covering the browser, benchmark, verifier and reporter needs before #2, #4 and #8 start.
+
+**Generated change.** `docs/CONTRACTS_V2.md` on branch `contract/result-v2`, stacked on `foundation/bootstrap`. The document is a proposal only. It changes no code and no `src/control_plane/` files. It lists the v1 constraints that block the next issues and proposes shapes for a multi-journey request, a findings list, a gateway action log, verifier verdicts and benchmark toggles. Five decisions are left to Waseem.
+
+**Human review.** None yet. Awaiting Waseem's review on the PR.
