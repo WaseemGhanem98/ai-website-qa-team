@@ -40,3 +40,13 @@ Only actual episodes are recorded. Human corrections remain **not yet supplied**
 ## Future episode template
 
 Record date/agent, exact specification link, generated changes/commit, actual commands/results, failed approaches, human reviewer request (or explicitly none), resulting corrections and final verified state. Keep secrets/raw sessions out of this record.
+
+## Episode 2 — hosted CI portability (2026-11-21)
+
+**Specification:** verify the pushed foundation in GitHub Actions; preserve browser sandboxing and record unsuccessful attempts.
+
+**Observed failure:** initial PR CI run [44953204054](https://github.com/WaseemGhanem98/ai-website-qa-team/actions/runs/44953204054), commit `dc37ef494129795322101154ea16f03dba24300d`, passed install/lint/format/mypy but failed both browser integration cases (18 passed, 2 failed). Hosted resolution selected Python 3.14; the API correctly retained only `worker_failed`, so logs did not expose the underlying browser exception. Local Python 3.12 tests and direct HTTP demo had passed. Do not claim the exact hosted root cause from this generic error.
+
+**Agent changes:** pinned CI to Python 3.12 and Ubuntu 22.04, and added `scripts/check_browser.py` as a direct sandbox-enabled browser launch preflight. This keeps launch diagnostics in a credential-free CI step rather than exposing raw errors through the application API. No sandbox-disabling flags or OS policy bypass was added. Chromium documents Ubuntu AppArmor/user-namespace compatibility constraints [here](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md); this was a plausible environment issue, not a proven diagnosis of that run.
+
+**Human corrections:** none supplied. Final hosted outcome is recorded in HANDOFF after rerun.

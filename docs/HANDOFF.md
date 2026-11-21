@@ -37,3 +37,7 @@ Instructor questions are in INSTRUCTOR_APPROVAL: alternative workload, team runt
 Waseem: review foundation and submit approval questions (#1), then finish team-built harness (#3) with fake-provider contract tests. Elad: review browser/oracle contract, extend Search/Cart benchmark (#2) and implement scoped browser gateway (#4). Agree API contracts together first. All assignments are proposed ownership, not acceptance.
 
 Run commands are in README: `uv sync --frozen`, `uv run playwright install --with-deps chromium`, `uv run pytest -q`, `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy`; start benchmark on loopback 8001 and API on loopback 8000 (one worker), then `uv run python scripts/demo.py`. Broken fixture uses `BENCHMARK_BROKEN_LOGIN=1`.
+
+## Hosted CI history
+
+Initial PR run [44953204054](https://github.com/WaseemGhanem98/ai-website-qa-team/actions/runs/44953204054) failed only its two browser cases (18 passed, 2 failed); local browser tests and direct HTTP smoke succeeded. CI was then pinned to Python 3.12 / Ubuntu 22.04 with a sandboxed launch preflight. Exact initial browser failure cause was not exposed by the intentionally sanitized API. See the development log for actual corrections; final rerun status will be linked here.
