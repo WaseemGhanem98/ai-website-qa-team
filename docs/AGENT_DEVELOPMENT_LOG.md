@@ -72,3 +72,11 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Generated change.** `docs/CONTRACTS_V2.md` on branch `contract/result-v2`, stacked on `foundation/bootstrap`. The document is a proposal only. It changes no code and no `src/control_plane/` files. It lists the v1 constraints that block the next issues and proposes shapes for a multi-journey request, a findings list, a gateway action log, verifier verdicts and benchmark toggles. Five decisions are left to Waseem.
 
 **Human review.** None yet. Awaiting Waseem's review on the PR.
+
+## Episode: test-first workflow proposal (2026-11-21, Elad, Claude Code)
+
+**Specification.** Elad asked that both teammates work test-first using gstack skills, and asked to propose this to Waseem.
+
+**Generated change.** Added a "Test-first workflow (gstack)" section to `AGENTS.md` on branch `docs/test-first-gstack`. It defines the red-green loop, requires proof for review findings, maps workflow steps to gstack skills for Claude Code and Codex, and keeps repo rules ahead of skill defaults. No code changed.
+
+**Human review.** None yet. Awaiting Waseem's review on the PR.
