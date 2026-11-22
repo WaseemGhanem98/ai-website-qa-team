@@ -98,3 +98,13 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Fix.** The gateway now records the landing URL of a redirect chain and waits for the page to reach that URL and finish `domcontentloaded`. Only top-level documents affect redirect tracking. Settling is best effort and never raises.
 
 **Verification.** The same throttled container with the fixed gateway: 42 passed, twice (benchmark and gateway suites). Local: 19 gateway tests passed. Ruff and mypy were clean. A deterministic unit test for this race was not written, because the window depends on how fast the browser commits. The throttled container run is the regression check.
+
+## Episode: Login worker on the gateway (2026-11-21, Elad, Claude Code)
+
+**Specification.** Elad asked me to keep developing in parallel with Waseem. The Login worker kept its own copy of the network policy, so it now runs through the gateway. That leaves one enforcement point and one action log, and the constructor signature that #15 and #16 call stays the same.
+
+**Red, then green.** `tests/browser/test_login_worker.py` was written first. It failed with `FileNotFoundError` for `actions.jsonl`, because the old worker writes no gateway log. After the rewrite: 47 passed, including the existing healthy, broken and redirect-escape API integration tests. Results now list a screenshot and the action log, not a trace, so no synthetic password lands in artifacts.
+
+**Compatibility.** In a throwaway worktree, the #16 branch was merged with #18 and this worker: 61 passed, 1 skipped (Linux-only). #16's process supervisor accepted the new artifact paths.
+
+**Human review.** None yet.

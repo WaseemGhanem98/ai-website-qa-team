@@ -11,7 +11,7 @@ flowchart TD
   LM --> T[Team harness adapter — planned]
   LM --> P[Production harness adapter — planned]
   LM --> D[Deterministic Login worker — implemented]
-  T --> G[Browser gateway — implemented, not yet wired to workers]
+  T --> G[Browser gateway — used by the Login worker]
   P --> G
   D --> G
   G --> W[Authorized target / local benchmark]
