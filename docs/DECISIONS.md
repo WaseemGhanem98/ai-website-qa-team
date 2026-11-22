@@ -9,3 +9,4 @@
 - ADR-007: Private academic repo without a license for now. Both authors must decide redistribution terms before granting a license or making graded work public.
 - ADR-008: Feature branch + human-reviewed PR. GitHub accepted main protection with one approval and required checks including admins. No automatic merge.
 - ADR-009: Defer Next.js, Docker Compose, distributed queues and empty future modules. Two local processes deliver the first slice with less complexity and preserve sandboxed Chromium.
+- ADR-010 (2026-11-21): The browser gateway never returns a raw 3xx to Chromium. A fulfilled redirect is followed without routing the next hop, which an experiment confirmed. Document redirects become a refresh page that starts a new, routed navigation. Subresource redirects are refused. Blocked document requests get a 204 so the page stays put.

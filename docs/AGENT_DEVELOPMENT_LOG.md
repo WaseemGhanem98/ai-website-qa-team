@@ -72,3 +72,17 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Generated change.** `docs/CONTRACTS_V2.md` on branch `contract/result-v2`, stacked on `foundation/bootstrap`. The document is a proposal only. It changes no code and no `src/control_plane/` files. It lists the v1 constraints that block the next issues and proposes shapes for a multi-journey request, a findings list, a gateway action log, verifier verdicts and benchmark toggles. Five decisions are left to Waseem.
 
 **Human review.** None yet. Awaiting Waseem's review on the PR.
+
+## Episode: Issue #4 browser gateway (2026-11-21, Elad, Claude Code)
+
+**Specification.** Elad asked to start #4, then to continue through all of his issues test-first. Acceptance criteria from #4: out-of-scope navigation, downloads and destructive actions fail closed, and evidence references carry attempt provenance, with no synthetic secret leakage.
+
+**Experiments before design.** Two Playwright probes against loopback servers. (1) Fulfilling a 3xx from `route.fetch(max_redirects=0)` let Chromium follow the redirect without calling the route for the next hop (`routed: GET /, POST /add`, while the page reached `/cart`). (2) Serving a refresh page instead made the next hop routed (`GET /cart` appeared), kept `Set-Cookie`, and `route_web_socket` kept a WebSocket from reaching the server (0 server hits). This drove ADR-010.
+
+**Red, then green.** `tests/browser/test_gateway.py` was written first. It covers 19 cases against real sandboxed Chromium and two loopback origins. The first run failed at collection because `src.browser.gateway` did not exist. A fixture needed form parsing without adding `python-multipart`, so the test parses the body itself. The implementation then passed all 19 cases.
+
+**Mutation check.** To show the tests can fail for the right reason, three protections were removed one at a time: passing the raw 3xx to Chromium, skipping percent-decoding of denied paths, and dropping the WebSocket route. Each mutation failed its test (`redirect_chain`, `denied_prefix`, `websockets`). The restored file passed all 19.
+
+**Verification.** Full suite: 44 passed. Ruff lint and format, and mypy on 15 source files, passed. No model calls and no non-loopback targets.
+
+**Human review.** None yet.
