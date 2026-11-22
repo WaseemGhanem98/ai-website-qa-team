@@ -230,7 +230,8 @@ async def test_worker_dispatch_and_resume_after_cancel(tmp_path):
     store = Store(str(tmp_path / "queue.sqlite3"))
     plane = ControlPlane(store)
     plane.register(worker)
-    job = store.create(JobRequest(target_url=ORIGIN, authorized=True))
+    # #16 only replays a started job that is marked retry-safe.
+    job = store.create(JobRequest(target_url=ORIGIN, authorized=True), retry_safe=True)
     dispatch = asyncio.create_task(plane.process_one())
     await asyncio.wait_for(started.wait(), 1)
     assert await worker.status(job.id) == "running"
