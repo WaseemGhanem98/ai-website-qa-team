@@ -29,12 +29,13 @@ AGENTS.md requires joint review of API schemas. `src/control_plane/models.py` is
 ```python
 Journey = Literal["login", "search", "cart"]
 
+
 class JobRequest(StrictModel):
-    target_url: str                       # unchanged validator: configured loopback benchmark only
-    journeys: list[Journey] = Field(min_length=1, max_length=3)   # unique
+    target_url: str  # unchanged validator: configured loopback benchmark only
+    journeys: list[Journey] = Field(min_length=1, max_length=3)  # unique
     authorized: Literal[True]
-    timeout_seconds: float = 20           # existing bounds
-    max_actions: int = Field(default=60, ge=1, le=500)            # enforced by the gateway
+    timeout_seconds: float = 20  # existing bounds
+    max_actions: int = Field(default=60, ge=1, le=500)  # enforced by the gateway
 ```
 
 The single/multi condition, model and budget are evaluation configuration. Waseem decides where they live. They are not part of this request.
@@ -44,21 +45,24 @@ The single/multi condition, model and budget are evaluation configuration. Wasee
 ```python
 Severity = Literal["critical", "high", "medium", "low"]
 
+
 class ObjectiveOutcome(StrictModel):
     journey: Journey
     status: Literal["exercised", "not_reached", "blocked_by_scope", "infra_error"]
     summary: str = Field(max_length=500)
 
+
 class Finding(StrictModel):
-    finding_id: str                       # unique within the attempt, e.g. "f1"
+    finding_id: str  # unique within the attempt, e.g. "f1"
     journey: Journey
     title: str = Field(max_length=120)
-    expected: str = Field(max_length=500) # what the worker believed should happen
+    expected: str = Field(max_length=500)  # what the worker believed should happen
     observed: str = Field(max_length=500)
-    action_ids: list[int] = Field(min_length=1)   # gateway log entries that reproduce it
+    action_ids: list[int] = Field(min_length=1)  # gateway log entries that reproduce it
     evidence: list[ArtifactRef] = Field(min_length=1)
     proposed_severity: Severity
-    notes: str | None = None              # optional prose, never replayed
+    notes: str | None = None  # optional prose, never replayed
+
 
 class Usage(StrictModel):
     cost_microusd: int = Field(ge=0)
@@ -66,16 +70,18 @@ class Usage(StrictModel):
     output_tokens: int = Field(ge=0)
     browser_actions: int = Field(ge=0)
 
+
 class Result(StrictModel):
     schema_version: Literal[2] = 2
     objectives: list[ObjectiveOutcome]
-    findings: list[Finding]               # empty is a valid, clean run
+    findings: list[Finding]  # empty is a valid, clean run
     usage: Usage
-    artifacts: list[ArtifactRef]          # attempt-level trace, screenshots
+    artifacts: list[ArtifactRef]  # attempt-level trace, screenshots
+
 
 class ArtifactRef(StrictModel):
     kind: Literal["screenshot", "trace", "dom_snapshot", "console_log"]
-    path: str                             # relative to the attempt artifact directory
+    path: str  # relative to the attempt artifact directory
     sha256: str
 ```
 
@@ -100,10 +106,10 @@ Workers get a gateway handle, not a Playwright page. The gateway owns the browse
 
 ```python
 class GatewayAction(StrictModel):
-    action_id: int                        # monotonic per attempt
+    action_id: int  # monotonic per attempt
     kind: Literal["navigate", "click", "fill", "select", "press", "observe", "screenshot"]
     locator: Locator | None
-    value: str | None                     # never a secret; secret_ref recorded instead
+    value: str | None  # never a secret; secret_ref recorded instead
     secret_ref: str | None
     outcome: Literal["ok", "blocked", "error"]
     url_after: str
@@ -124,7 +130,7 @@ class Verdict(StrictModel):
     attempt: int
     finding_id: str
     verdict: Literal["reproduced", "not_reproduced", "inconclusive", "infra_error"]
-    oracle_id: str                        # which expected-behavior check ran
+    oracle_id: str  # which expected-behavior check ran
     verifier_attempt: int
     evidence: list[ArtifactRef]
     utc: str
