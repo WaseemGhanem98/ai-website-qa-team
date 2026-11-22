@@ -98,3 +98,75 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Validation.** The 25 new tests passed with browser doubles, mock provider transport and network socket guards. The full suite passed all 50 tests, including the existing real-Chromium cases. Sandboxed Chromium preflight, Ruff format and lint, mypy on 18 source files, and diff whitespace checks passed. Pytest emitted the existing Starlette TestClient deprecation warning. There were no failed test runs in this episode and no live model evidence.
 
 **Human corrections.** None supplied for Issue #3 during implementation. Elad's published contract proposal informed the injection point and evidence mapping questions. It is design input awaiting agreement, rather than approval of the change. See `TEAM_HARNESS.md` for the precise decisions to review.
+
+## Episode: Issue #4 browser gateway (2026-11-21, Elad, Claude Code)
+
+**Specification.** Elad asked to start #4, then to continue through all of his issues test-first. Acceptance criteria from #4: out-of-scope navigation, downloads and destructive actions fail closed, and evidence references carry attempt provenance, with no synthetic secret leakage.
+
+**Experiments before design.** Two Playwright probes against loopback servers. (1) Fulfilling a 3xx from `route.fetch(max_redirects=0)` let Chromium follow the redirect without calling the route for the next hop (`routed: GET /, POST /add`, while the page reached `/cart`). (2) Serving a refresh page instead made the next hop routed (`GET /cart` appeared), kept `Set-Cookie`, and `route_web_socket` kept a WebSocket from reaching the server (0 server hits). This drove ADR-010.
+
+**Red, then green.** `tests/browser/test_gateway.py` was written first. It covers 19 cases against real sandboxed Chromium and two loopback origins. The first run failed at collection because `src.browser.gateway` did not exist. A fixture needed form parsing without adding `python-multipart`, so the test parses the body itself. The implementation then passed all 19 cases.
+
+**Mutation check.** To show the tests can fail for the right reason, three protections were removed one at a time: passing the raw 3xx to Chromium, skipping percent-decoding of denied paths, and dropping the WebSocket route. Each mutation failed its test (`redirect_chain`, `denied_prefix`, `websockets`). The restored file passed all 19.
+
+**Verification.** Full suite: 44 passed. Ruff lint and format, and mypy on 15 source files, passed. No model calls and no non-loopback targets.
+
+**Human review.** None yet.
+
+## Episode: Issue #2 shop benchmark (2026-11-21, Elad, Claude Code)
+
+**Specification.** Issue #2 asks for resettable clean and seeded Search and Cart variants, a deterministic oracle and a fresh-state test for each, no real purchases, and public fixtures kept apart from the hidden manifest. The project overview targets about 12 seeded bugs.
+
+**Red, then green.** `tests/benchmark/test_shop.py` was written first and failed at collection. The implementation adds a synthetic shop, a 12-defect catalog, one gateway-driven oracle per defect, an admin reset app on a separate port, and a manifest loader that refuses paths inside the repository. One test failed on the first green run because it clicked "Place order" on an empty cart, which has no such button. I fixed the test, not the code. The assertions were also tightened to require `fail` rather than "not pass", so an oracle that cannot run (`inconclusive`) never counts as catching a defect.
+
+**Evidence that oracles can fail.** Twelve parameterized cases each enable one defect and require its oracle to return `fail`. All twelve oracles return `pass` on the clean shop.
+
+**Verification.** Full suite: 67 passed. Ruff lint and format, and mypy on 20 source files, passed. Smoke runs: the manifest generator wrote 21 scenarios outside the repository and refused a path inside it. The shop runner served on its port, with health on the admin port and a 404 for `/reset` on the shop port. The scripts first failed with `ModuleNotFoundError` when run as files, so they now run as `python -m scripts.<name>`.
+
+**Human review.** None yet.
+
+## Episode: Issue #8 verifier, gate and reports (2026-11-21, Elad, Claude Code)
+
+**Specification.** #8 acceptance: a true defect is reproduced, a false claim is rejected, missing evidence fails closed, and severity, steps and evidence appear in a structured report. Tests must cover false candidates, state contamination, tampered or missing artifacts, and a fresh verifier context.
+
+**Red, then green.** `tests/verification/test_verifier.py` was written first, with 9 cases, and failed at collection. The implementation adds `src/verification/` (models, verifier, gate) and `src/reporting/report.py`. `OracleVerdict` moved from the shop into `src/verification/models.py`, so the verifier depends on a protocol and not on shop code. All 9 cases passed on the first run.
+
+**Mutation check.** Making the gate accept unsigned verdicts failed `gate_publishes`. Removing the evidence hash check failed `bad_evidence[modified]`. Removing the reset before replay did **not** fail the contamination test, because the reset before the first oracle still saw the detector's session. I tightened that test to require exactly one prior session at every reset and one reset per run. The mutation then failed it, and the restored code passed.
+
+**Verification.** Full suite: 76 passed. Ruff fixed two import-order findings in the test, and lint, format and mypy (26 source files) then passed.
+
+**Human review.** None yet.
+
+## Episode: Issue #11 adversarial suite (2026-11-21, Elad, Claude Code)
+
+**Specification.** #11 asks for injection, synthetic canary, redirect/private-network and destructive-action attack fixtures, recorded failures, and an updated trust card with evidence and residual risks.
+
+**Red run.** `tests/security/test_adversarial.py` (16 cases) was written first against the existing gateway and report. It found 3 real failures: a secret could be filled into a non-password field, reflected secrets reached the agent through `ActionResult.url`, and report escaping left `(url)` intact. Before writing tests, I had predicted the first two from reading the gateway.
+
+**Fixes and green run.** Secrets now fill only password inputs. Result URLs are redacted. Report escaping covers parentheses. The suite then passed 16/16, and the full suite 92 passed. Ruff and mypy were clean.
+
+**Human review.** None yet. The OS egress review with Waseem is still open.
+
+## Episode: gateway redirect race on slow machines (2026-11-21, Elad, Claude Code)
+
+**Failure.** Hosted CI failed on the stacked #19, #20 and #21 branches. Oracles came back `inconclusive` with `navigate error: browser_error`, always on the navigation right after a click that went through a gateway-mediated redirect (Add to cart: POST, 303, then `/cart`). #18's own suite passed in CI. Three local macOS runs passed, and so did a Linux container at full speed.
+
+**Reproduction.** The pushed #19 branch in the official Playwright Python Linux image, throttled with `--cpus 0.5`, failed `test_clean_shop_passes_every_oracle` (1 failed, 22 passed).
+
+**Cause.** `_settle` stopped waiting once the gateway had *served* the redirect's final document. The browser commits that document a moment later, and on a slow machine the next `navigate` started in that gap and interrupted it. Iframe redirects also set the shared pending flag.
+
+**Fix.** The gateway now records the landing URL of a redirect chain and waits for the page to reach that URL and finish `domcontentloaded`. Only top-level documents affect redirect tracking. Settling is best effort and never raises.
+
+**Verification.** The same throttled container with the fixed gateway: 42 passed, twice (benchmark and gateway suites). Local: 19 gateway tests passed. Ruff and mypy were clean. A deterministic unit test for this race was not written, because the window depends on how fast the browser commits. The throttled container run is the regression check.
+
+## Episode: harness adapter, candidate builder and pipeline demo (2026-11-21, Elad, Claude Code)
+
+**Specification.** Elad asked me to keep building in parallel with Waseem. The adapter connects the #15 harness tool protocol to the gateway. The candidate builder answers TEAM_HARNESS.md question 2 (harness actions to gateway action IDs). A demo shows the full chain for the presentation.
+
+**Red, then green.** `tests/integration/test_pipeline.py` was written first and failed at collection. After implementation, one assertion was wrong: I had assumed an evidence range starts at action 1, but it covers only that control's actions. I corrected the test, not the code. `tests/integration/test_demo_pipeline.py` was then written first for the demo script and also failed at collection before the script existed.
+
+**Integration with #15.** The harness test is skipped until #15 merges. In a throwaway worktree with #15 merged, it passed: a scripted model drove Waseem's real `AgentHarness` through the gateway, and the candidate was verified by the oracle. The combined suite there had 129 passed and mypy was clean. Nothing was pushed to his branch.
+
+**Demo run.** Seeded shop: the verifier reports `reproduced` (`cart.total_reflects_quantity: fail`), and the gate publishes 1 finding. Clean shop: `not_reproduced`, with all 5 cart oracles passing. The Markdown report showed `&quot;` entities, so quotes are no longer HTML-escaped there. `<`, `>` and `&` still are.
+
+**Human review.** None yet.

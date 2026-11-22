@@ -11,15 +11,15 @@ flowchart TD
   LM --> T[Team harness adapter — integration pending]
   LM --> P[Production harness adapter — planned]
   LM --> D[Deterministic Login worker — implemented]
-  T --> G[Browser gateway — local request restriction subset]
+  T --> G[Browser gateway — implemented, not yet wired to workers]
   P --> G
   D --> G
-  G --> W[Authorized target / local benchmark]
+  G --> W[Authorized target / local benchmark: Login fixture and shop with 12 seeded defects]
   D --> A[Local artifacts — implemented]
   T --> A
   P --> A
-  A --> V[Independent verifier — planned]
-  V --> R[Report fan-in gate — planned]
+  A --> V[Independent verifier — implemented, not wired]
+  V --> R[Report fan-in gate — implemented, not wired]
   CP --> C[Shared cost ledger — planned]
   CP --> H[Human escalation — planned]
   E[Evaluation runner — planned] --> API
