@@ -24,4 +24,4 @@ ignore = ["E501"]
 [tool.mypy]
 python_version = "3.12"
 check_untyped_defs = true
-files = ["src", "benchmark"]
+files = ["src", "benchmark", "frontend"]

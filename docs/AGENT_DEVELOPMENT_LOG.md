@@ -72,3 +72,17 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Generated change.** `docs/CONTRACTS_V2.md` on branch `contract/result-v2`, stacked on `foundation/bootstrap`. The document is a proposal only. It changes no code and no `src/control_plane/` files. It lists the v1 constraints that block the next issues and proposes shapes for a multi-journey request, a findings list, a gateway action log, verifier verdicts and benchmark toggles. Five decisions are left to Waseem.
 
 **Human review.** None yet. Awaiting Waseem's review on the PR.
+
+## Episode: Issue #9 web tier (2026-11-21, Elad, Claude Code)
+
+**Specification.** #9 asks for authentication, tenant access checks on jobs and artifacts, progress, cancel and report views, and no arbitrary target. It also says to introduce Next.js only after the backend contracts stabilize. They have not, so this episode builds the server-rendered web tier that owns the security checks, and defers Next.js.
+
+**Red, then green.** `tests/frontend/test_web.py` (7 cases) was written first and failed at collection. It runs the real demo fixture, the real API with its dispatcher, and the web tier. All 7 passed on the first implementation run.
+
+**Mutation check.** Dropping the tenant ownership check, the CSRF check on job creation, and the screenshot-only artifact rule each failed its test.
+
+**Visual check.** Headless screenshots of the login, new job, running, result and job list pages were reviewed. The result page shows the "Not independently verified" banner, the steps, the screenshot and the timeline. A nav alignment tweak followed.
+
+**Verification.** On this branch (based on `main`): 32 passed. Ruff and mypy were clean, with `frontend` added to the mypy file list.
+
+**Human review.** None yet.
