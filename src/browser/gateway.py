@@ -382,6 +382,11 @@ class Gateway:
                     secret = self._secrets.get(request.secret_ref)
                     if secret is None:
                         return self._result(request, "blocked", "unknown_secret_ref")
+                    # A secret may only enter a password input, never a field the page echoes.
+                    if not await element.evaluate(
+                        "e => e instanceof HTMLInputElement && e.type === 'password'"
+                    ):
+                        return self._result(request, "blocked", "secret_target_not_password")
                     await element.fill(secret)
                     self._secret_fields.append(element)
                 else:
@@ -627,7 +632,8 @@ class Gateway:
         if not self._in_scope(url):
             return "outside-scope"
         parts = urlsplit(url)
-        return parts.path + (f"?{parts.query}" if parts.query else "")
+        # A page can reflect typed secrets into its URL; the agent sees the reference only.
+        return self._redact(parts.path + (f"?{parts.query}" if parts.query else ""))
 
     def _log(self, request: ActionRequest, result: ActionResult) -> None:
         assert self._actions is not None

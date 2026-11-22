@@ -161,4 +161,7 @@ def render_markdown(report: Report) -> str:
 
 def _md(text: str) -> str:
     # Untrusted text stays on one line and cannot open HTML or links.
-    return escape(" ".join(text.split())).replace("[", "\\[").replace("]", "\\]")
+    flat = escape(" ".join(text.split()))
+    for char in "[]()":
+        flat = flat.replace(char, "\\" + char)
+    return flat

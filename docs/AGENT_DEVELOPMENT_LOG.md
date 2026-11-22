@@ -110,3 +110,13 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Verification.** Full suite: 76 passed. Ruff fixed two import-order findings in the test, and lint, format and mypy (26 source files) then passed.
 
 **Human review.** None yet.
+
+## Episode: Issue #11 adversarial suite (2026-11-21, Elad, Claude Code)
+
+**Specification.** #11 asks for injection, synthetic canary, redirect/private-network and destructive-action attack fixtures, recorded failures, and an updated trust card with evidence and residual risks.
+
+**Red run.** `tests/security/test_adversarial.py` (16 cases) was written first against the existing gateway and report. It found 3 real failures: a secret could be filled into a non-password field, reflected secrets reached the agent through `ActionResult.url`, and report escaping left `(url)` intact. Before writing tests, I had predicted the first two from reading the gateway.
+
+**Fixes and green run.** Secrets now fill only password inputs. Result URLs are redacted. Report escaping covers parentheses. The suite then passed 16/16, and the full suite 92 passed. Ruff and mypy were clean.
+
+**Human review.** None yet. The OS egress review with Waseem is still open.
