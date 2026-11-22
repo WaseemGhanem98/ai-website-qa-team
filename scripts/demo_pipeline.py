@@ -15,6 +15,7 @@ import socket
 import tempfile
 import threading
 import time
+import urllib.request
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -87,8 +88,14 @@ async def _scenario(
             evidence_ref=last["evidence_ref"],
         )
 
+        def post_reset() -> None:
+            # Reset through the admin port, exactly as an evaluation runner would.
+            request = urllib.request.Request(f"{admin}/reset", method="POST")
+            with urllib.request.urlopen(request, timeout=5) as response:  # noqa: S310
+                response.read()
+
         async def reset() -> None:
-            await asyncio.to_thread(shop.state.reset)
+            await asyncio.to_thread(post_reset)
 
         signer = VerdictSigner.generate()
         verifier = Verifier(
