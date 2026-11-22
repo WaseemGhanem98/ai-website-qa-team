@@ -47,6 +47,7 @@ def test_detector_never_imports_hidden_knowledge():
         "benchmark.shop.defects",
         "benchmark.shop.manifest",
         "benchmark.shop.app",
+        "benchmark.shop.scoring",
     }
 
 
