@@ -165,7 +165,10 @@ def test_end_to_end_job_progress_result_and_screenshot(tmp_path):
         page = client.get(f"/jobs/{job}").text
         assert "passed" in page and "Not independently verified" in page
         assert 'http-equiv="refresh"' not in page
-        shot = client.get(f"/jobs/{job}/artifacts/login.png")
+        # Screenshot names come from the worker; read the one the page links.
+        name = re.search(rf'src="/jobs/{job}/artifacts/([^"]+)"', page)
+        assert name, "result page shows no screenshot"
+        shot = client.get(f"/jobs/{job}/artifacts/{name.group(1)}")
         assert shot.status_code == 200 and shot.headers["content-type"] == "image/png"
         assert shot.content.startswith(b"\x89PNG")
         for name in ("trace.zip", "..%2F..%2Fapi.sqlite3", "missing.png"):
