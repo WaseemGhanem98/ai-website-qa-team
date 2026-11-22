@@ -236,6 +236,7 @@ class Gateway:
         self._document_denial: str | None = None
         self._redirects = 0
         self._redirect_pending = False
+        self._landing: str | None = None
         self._secret_fields: list[PageLocator] = []
         self._background: set[asyncio.Task[None]] = set()
         self._playwright: Playwright | None = None
@@ -426,18 +427,29 @@ class Gateway:
         return self._result(request, "ok")
 
     async def _settle(self, page: Page) -> None:
-        """Wait until the page is not in the middle of a gateway-mediated redirect."""
+        """Wait until a gateway-mediated redirect chain has landed and its page has loaded.
+
+        Serving the final document is not enough: the browser commits it a moment later, and
+        an action sent in that gap interrupts the navigation (seen on Linux CI).
+        """
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self.scope.action_timeout_ms / 1000
-        while True:
-            remaining = max(deadline - loop.time(), 0.0)
-            try:
-                await page.wait_for_load_state("domcontentloaded", timeout=remaining * 1000)
-            except PlaywrightTimeout:
-                break
-            if not self._redirect_pending or loop.time() >= deadline:
-                break
-            await asyncio.sleep(0.05)
+        try:
+            while self._redirect_pending and loop.time() < deadline:
+                await asyncio.sleep(0.02)
+            landing = self._landing
+            # Playwright treats a timeout of 0 as "no timeout", so keep at least 1 ms.
+            remaining_ms = max((deadline - loop.time()) * 1000, 1.0)
+            if landing is not None:
+                await page.wait_for_url(
+                    landing, wait_until="domcontentloaded", timeout=remaining_ms
+                )
+                if self._landing == landing:
+                    self._landing = None
+            else:
+                await page.wait_for_load_state("domcontentloaded", timeout=remaining_ms)
+        except PlaywrightError:
+            pass  # best effort; the next action reports its own outcome
         if self._background:
             await asyncio.gather(*self._background, return_exceptions=True)
 
@@ -500,6 +512,8 @@ class Gateway:
                     return
                 if self._main_frame(request):
                     self._redirects = 0
+                    if self._redirect_pending:
+                        self._landing = request.url
                     self._redirect_pending = False
             await route.fulfill(response=response)
         finally:
@@ -534,7 +548,9 @@ class Gateway:
             await self._refuse(route, "redirect_limit")
             return
         self._redirects += 1
-        self._redirect_pending = True
+        if self._main_frame(request):
+            self._redirect_pending = True
+            self._landing = None
         # The browser would follow a fulfilled 3xx without routing the next hop.
         # A refresh page turns the hop into a new navigation that passes this policy again.
         headers = {"content-type": "text/html; charset=utf-8", "cache-control": "no-store"}
@@ -558,6 +574,7 @@ class Gateway:
             if self._main_frame(request):
                 self._document_denial = self._document_denial or reason
                 self._redirect_pending = False
+                self._landing = None
             # 204 keeps the current page instead of committing a browser error page.
             await route.fulfill(status=204, body="")
         else:
