@@ -98,3 +98,15 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Verification.** Full suite: 67 passed. Ruff lint and format, and mypy on 20 source files, passed. Smoke runs: the manifest generator wrote 21 scenarios outside the repository and refused a path inside it. The shop runner served on its port, with health on the admin port and a 404 for `/reset` on the shop port. The scripts first failed with `ModuleNotFoundError` when run as files, so they now run as `python -m scripts.<name>`.
 
 **Human review.** None yet.
+
+## Episode: Issue #8 verifier, gate and reports (2026-11-21, Elad, Claude Code)
+
+**Specification.** #8 acceptance: a true defect is reproduced, a false claim is rejected, missing evidence fails closed, and severity, steps and evidence appear in a structured report. Tests must cover false candidates, state contamination, tampered or missing artifacts, and a fresh verifier context.
+
+**Red, then green.** `tests/verification/test_verifier.py` was written first, with 9 cases, and failed at collection. The implementation adds `src/verification/` (models, verifier, gate) and `src/reporting/report.py`. `OracleVerdict` moved from the shop into `src/verification/models.py`, so the verifier depends on a protocol and not on shop code. All 9 cases passed on the first run.
+
+**Mutation check.** Making the gate accept unsigned verdicts failed `gate_publishes`. Removing the evidence hash check failed `bad_evidence[modified]`. Removing the reset before replay did **not** fail the contamination test, because the reset before the first oracle still saw the detector's session. I tightened that test to require exactly one prior session at every reset and one reset per run. The mutation then failed it, and the restored code passed.
+
+**Verification.** Full suite: 76 passed. Ruff fixed two import-order findings in the test, and lint, format and mypy (26 source files) then passed.
+
+**Human review.** None yet.
