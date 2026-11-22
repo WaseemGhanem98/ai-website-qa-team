@@ -41,4 +41,4 @@ Action results report the page URL with any secret value replaced by `[secret:<n
 
 - This is application-level policy. Chromium can still open TCP connections for preconnect or DNS prefetch without sending a request. OS egress isolation remains planned.
 - The scope reuses the loopback-only benchmark origin rule. External targets need the SECURITY.md work first.
-- Not yet wired in: the deterministic Login worker keeps its own route, and the #15 harness needs an adapter from its `observe()`/`activate(control)` protocol. That waits on the joint decision about named controls vs. discovered elements.
+- The deterministic Login worker uses the gateway (one policy, one action log). The #15 harness needs an adapter from its `observe()`/`activate(control)` protocol. That waits on the joint decision about named controls vs. discovered elements.
