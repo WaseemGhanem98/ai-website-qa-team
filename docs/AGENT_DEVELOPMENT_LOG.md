@@ -72,3 +72,17 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Generated change.** `docs/CONTRACTS_V2.md` on branch `contract/result-v2`, stacked on `foundation/bootstrap`. The document is a proposal only. It changes no code and no `src/control_plane/` files. It lists the v1 constraints that block the next issues and proposes shapes for a multi-journey request, a findings list, a gateway action log, verifier verdicts and benchmark toggles. Five decisions are left to Waseem.
 
 **Human review.** None yet. Awaiting Waseem's review on the PR.
+
+## Episode 4 — Issue #6 worker lifecycle
+
+**Specification.** The user asked for concurrent dispatch, real process termination, durable attempts and leases, safe restart/retry, and mixed-outcome fan-out/fan-in. They kept Elad's components and Contract V2 outside scope and requested a separate, unmerged PR with code and security review.
+
+**Existing behavior and dependency.** Read the serial dispatcher, V1 Worker, Login integration, tests, architecture, roadmap, security and Elad's proposed V2. Started at green `main` commit `24e312e` (CI run 44977153418). PR #15 was open at `e214780` with passing checks. This branch uses the existing protocol independently. Live team/production harness process factories still depend on Issues #3 and #5.
+
+**Generated changes and rationale.** Added durable attempt history, renewable leases and transactional result fencing, bounded lanes, trusted local POSIX Worker factories, and internal batch collection. The API now dispatches the same scoped Login worker in a subprocess. Rejected a coroutine-only deadline, automatic lease-expiry replay and killing persisted PIDs after restart. A lease does not prove an external effect did not occur. Replay requires trusted retry eligibility and a confirmed stop, and stale attempts are quarantined. Shared V1 result shapes and proposed V2 definitions were left intact.
+
+**Corrections and unsuccessful attempt.** The first control-plane-only run advanced through 30 cases but stalled at the abrupt-death case in the restricted tool environment. Stopped that run. The isolated case passed with process-test permissions, followed by a passing full run with the same access. The initial runner stall's exact cause was not established. During self-review, changed cleanup to propagate cancellation of the lane while gathering a cancelled heartbeat, and separated cancellation of a worker hook from cancellation of the lane. Added regressions for a hook that cancels itself and a cooperative worker that returns after its deadline.
+
+**Validation.** `uv run pytest -q` passed 40 tests, including 15 new lifecycle cases. The separate browser integration run passed 3 tests, and the sandboxed Chromium preflight passed. Ruff lint/format, mypy on 17 source files and diff checks passed. The existing Starlette TestClient warning remains. Tests covered three distinct child PIDs, concurrency bounds, competing claims, held/expired leases, restart and safe replay, real SIGKILL escalation, Linux supervisor death, late completion, cancellation persistence, effect non-replay, attempt artifact attribution and mixed outcomes. Existing browser tests ran real Chromium. No live model or paid API was used. Validation remains local to one host and does not establish descendant containment or exactly-once effects.
+
+**Human corrections.** None supplied for this issue during implementation. The user's scope and retry-safety requirements guided the implementation.

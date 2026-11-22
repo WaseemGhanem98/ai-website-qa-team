@@ -1,95 +1,164 @@
 import asyncio
+import math
 
+from src.control_plane.attempts import Attempt
 from src.control_plane.models import Job, Result, State
 from src.control_plane.store import Store
 from src.harnesses.base import Worker
 
 
 class ControlPlane:
-    def __init__(self, store: Store):
+    def __init__(self, store: Store, *, concurrency: int = 1, lease_seconds: float = 5.0):
+        if not 1 <= concurrency <= 32:
+            raise ValueError("invalid_concurrency")
+        if not math.isfinite(lease_seconds) or lease_seconds <= 0:
+            raise ValueError("invalid_lease")
         self.store = store
+        self.concurrency = concurrency
+        self.lease_seconds = lease_seconds
         self.workers: dict[str, Worker] = {}
         self.active: dict[str, asyncio.Task[Result]] = {}
-        self._dispatch_lock = asyncio.Lock()
+        self._available: asyncio.Queue[Worker] = asyncio.Queue()
+        self._slots = asyncio.Semaphore(concurrency)
 
     def register(self, worker: Worker) -> None:
         if worker.name in self.workers:
             raise ValueError("duplicate_worker")
         self.workers[worker.name] = worker
+        self._available.put_nowait(worker)
 
     async def process_one(self) -> Job | None:
-        async with self._dispatch_lock:
-            if not self.workers:
-                return None
-            worker = next(iter(self.workers.values()))
-            job = self.store.claim(worker.name)
-            if job is None:
-                return None
-            task = asyncio.create_task(worker.start(job))
-            self.active[job.id] = task
-            dispatcher = asyncio.current_task()
-            assert dispatcher is not None
-            initial_cancellations = dispatcher.cancelling()
+        if not self.workers:
+            return None
+        async with self._slots:
+            worker = await self._available.get()
             try:
-                result: Result | None
-                error: str | None
-                try:
-                    result = await asyncio.wait_for(task, timeout=job.request.timeout_seconds)
-                    result = Result.model_validate(result)
-                except TimeoutError:
-                    if self.store.get(job.id).state == State.RUNNING:
-                        await worker.cancel(job.id)
-                    state, result, error = State.TIMED_OUT, None, "worker_timeout"
-                except Exception:
-                    # Persist only a safe code, without raw worker errors.
-                    state, result, error = State.FAILED, None, "worker_failed"
-                else:
-                    state, error = State.COMPLETED, None
-                if dispatcher.cancelling() > initial_cancellations:
-                    raise asyncio.CancelledError
-                return self.store.transition(
-                    job.id, state, result=result, error=error, preserve_cancelled=True
-                )
-            except asyncio.CancelledError:
-                stopping = dispatcher.cancelling() > initial_cancellations
-                current = self.store.get(job.id)
-                if current.state == State.RUNNING:
-                    current = self.store.transition(
-                        job.id,
-                        State.CANCELLED,
-                        error="dispatcher_stopped" if stopping else "worker_cancelled",
-                    )
-                    await worker.cancel(job.id)
-                if stopping:
-                    raise
-                return current
+                claimed = self.store.claim_attempt(worker.name, lease_seconds=self.lease_seconds)
+                if claimed is None:
+                    return None
+                return await self._execute(worker, *claimed)
+            finally:
+                self._available.put_nowait(worker)
+
+    async def _heartbeat(self, attempt: Attempt, task: asyncio.Task[Result]) -> None:
+        try:
+            while not task.done():
+                await asyncio.sleep(self.lease_seconds / 3)
+                if not task.done() and not self.store.renew(
+                    attempt, lease_seconds=self.lease_seconds
+                ):
+                    if not task.cancelling():
+                        task.cancel()
+                    return
+        except Exception:
+            # Fail closed if we cannot establish ownership.
+            if not task.done() and not task.cancelling():
+                task.cancel()
+            raise
+
+    async def _execute(self, worker: Worker, job: Job, attempt: Attempt) -> Job:
+        clock = asyncio.get_running_loop()
+        deadline = clock.time() + job.request.timeout_seconds
+        task = asyncio.create_task(worker.start(job))
+        self.active[job.id] = task
+        heartbeat = asyncio.create_task(self._heartbeat(attempt, task))
+        dispatcher = asyncio.current_task()
+        assert dispatcher is not None
+        initial_cancellations = dispatcher.cancelling()
+        try:
+            result: Result | None
+            error: str | None
+            try:
+                async with asyncio.timeout_at(deadline) as timer:
+                    candidate = await task
+                if timer.expired() or clock.time() >= deadline:
+                    raise TimeoutError
+                result = Result.model_validate(candidate)
+            except TimeoutError:
+                await self._notify_cancel(worker, job.id)
+                state, result, error = State.TIMED_OUT, None, "worker_timeout"
+            except Exception:
+                state, result, error = State.FAILED, None, "worker_failed"
+            else:
+                state, error = State.COMPLETED, None
+            if dispatcher.cancelling() > initial_cancellations:
+                raise asyncio.CancelledError
+            return self._finish(attempt, state, result=result, error=error)
+        except asyncio.CancelledError:
+            stopping = dispatcher.cancelling() > initial_cancellations
+            await self._notify_cancel(worker, job.id)
+            current = self._finish(
+                attempt,
+                State.CANCELLED,
+                error="dispatcher_stopped" if stopping else "worker_cancelled",
+            )
+            if stopping:
+                raise
+            return current
+        finally:
+            try:
+                heartbeat.cancel()
+                (outcome,) = await asyncio.gather(heartbeat, return_exceptions=True)
+                if isinstance(outcome, Exception):
+                    raise outcome
             finally:
                 self.active.pop(job.id, None)
 
+    def _finish(
+        self,
+        attempt: Attempt,
+        state: State,
+        *,
+        result: Result | None = None,
+        error: str | None = None,
+    ) -> Job:
+        recorded = self.store.finish(attempt, state, result=result, error=error)
+        if recorded is None:
+            self.store.recover_expired()
+            return self.store.get(attempt.job_id)
+        return recorded
+
+    @staticmethod
+    async def _notify_cancel(worker: Worker, job_id: str) -> None:
+        # Legacy hooks are advisory. A hook exception must not stop the queue.
+        lane = asyncio.current_task()
+        assert lane is not None
+        cancellations = lane.cancelling()
+        try:
+            await asyncio.wait_for(worker.cancel(job_id), timeout=0.25)
+        except asyncio.CancelledError:
+            if lane.cancelling() > cancellations:
+                raise
+        except Exception:
+            pass
+
     async def cancel(self, identifier: str) -> Job:
-        job = self.store.get(identifier)
-        if job.state not in {State.PENDING, State.RUNNING}:
-            raise ValueError("job_not_cancellable")
         result = self.store.transition(identifier, State.CANCELLED)
-        if job.worker and job.id in self.active:
-            self.active[job.id].cancel()
-            await self.workers[job.worker].cancel(job.id)
+        task = self.active.get(identifier)
+        if task is not None and not task.done() and not task.cancelling():
+            task.cancel()
         return result
 
     async def resume(self, identifier: str) -> Job:
         if identifier in self.active:
             raise ValueError("attempt_still_stopping")
-        job = self.store.get(identifier)
-        if job.state not in {State.FAILED, State.TIMED_OUT, State.CANCELLED}:
-            raise ValueError("job_not_resumable")
-        if job.worker:
-            worker = self.workers.get(job.worker)
-            if worker is None:
-                raise ValueError("worker_unavailable")
+        job = self.store.check_resume(identifier)
+        if job.worker and (worker := self.workers.get(job.worker)) is not None:
             await worker.resume(identifier)
         return self.store.transition(identifier, State.PENDING)
 
     async def run(self) -> None:
+        async with asyncio.TaskGroup() as group:
+            group.create_task(self._reap())
+            for _ in range(self.concurrency):
+                group.create_task(self._lane())
+
+    async def _lane(self) -> None:
         while True:
             if await self.process_one() is None:
-                await asyncio.sleep(0.1)
+                await asyncio.sleep(0.05)
+
+    async def _reap(self) -> None:
+        while True:
+            self.store.recover_expired()
+            await asyncio.sleep(min(0.1, self.lease_seconds / 3))

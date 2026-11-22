@@ -16,7 +16,7 @@ Page content, screenshots, accessibility text and worker claims are untrusted ev
 
 ## Isolation and credentials
 
-Chromium sandbox is enabled explicitly. Run as an unprivileged user with fresh browser contexts; no host browser profile, saved cookies or developer SSH/cloud credentials. Add process/container isolation and least-privilege service identities before real agents. Local fixture credentials are intentionally synthetic and appear in trace snapshots. Future staging credentials must come from a vault through a tool-side injector, be scoped/revocable, and never enter model context, URLs or logs. Canary/redaction tests and human artifact review are required before sharing.
+Chromium sandbox is enabled explicitly. Run as an unprivileged user with fresh browser contexts; no host browser profile, saved cookies or developer SSH/cloud credentials. The Login worker runs in a supervised POSIX child with a minimal inherited environment. A separate process supports termination while remaining under the same OS user. Container isolation, egress policy and least-privilege service identities remain prerequisites for broader agent execution. Local fixture credentials are intentionally synthetic and appear in trace snapshots. Future staging credentials must come from a vault through a tool-side injector, be scoped/revocable, and never enter model context, URLs or logs. Canary/redaction tests and human artifact review are required before sharing.
 
 ## Destructive actions and approvals
 
@@ -28,7 +28,7 @@ No raw exception text is persisted; safe failure codes and transition names redu
 
 ## Resource and cost controls
 
-Current per-attempt deadline is 0.01–120 seconds, browser actions have 5-second waits, and execution is serial. Cooperative cancellation is not a guarantee against an unresponsive native process. Process hard-kill, max attempts, queue length/rate limits, disk quotas and worker memory/CPU constraints are planned. Deterministic runs cost zero in model APIs. Paid adapters must fail closed without explicit approved provider/model/cap; reserve transactionally before requests/retries, retain uncertain charges and reconcile usage without hiding overruns. No paid calls were made in this bootstrap.
+Current per-attempt deadline is 0.01–120 seconds, browser actions have 5-second waits, and one supervisor enforces a configurable concurrency cap. A supervised worker receives SIGTERM on timeout or cancellation and escalates to SIGKILL if its process remains live after the grace period. An expired lease fences the result and prevents replay with unconfirmed stop. Child processes that detach from the group require stronger containment. Queue quotas, disk limits and worker memory/CPU constraints are planned. Deterministic runs cost zero in model APIs. Paid adapters must fail closed without explicit approved provider/model/cap; reserve transactionally before requests/retries, retain uncertain charges and reconcile usage without hiding overruns. No paid calls were made in this bootstrap.
 
 ## Release gates
 
