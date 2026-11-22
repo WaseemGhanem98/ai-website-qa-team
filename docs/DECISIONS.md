@@ -1,0 +1,11 @@
+# Architectural decisions
+
+- ADR-001 (2026-11-21): Python 3.12/FastAPI + SQLite + Playwright. Small local slice is easier to test than a distributed framework. One dispatcher only; migrations/leases deferred.
+- ADR-002: Deterministic workers first. No paid APIs, no production harness claim. Real harnesses must implement the same versioned task/result boundary later.
+- ADR-003: Local numeric-loopback fixture only. External-site support requires a separate security implementation and validation. Consent boolean is not proof of ownership.
+- ADR-004: Restart-from-step-one resume with preserved job ID/attempt artifacts, not browser/model checkpoint recovery. Instructor interpretation remains pending.
+- ADR-005: Candidate results never claim independent verification. Add a separate actor/context and fan-in gate before publishing verified bugs.
+- ADR-006: Do not copy Studio 6 source yet. Reuse design patterns with attribution; avoid research-specific dependencies and historical rate cards.
+- ADR-007: Private academic repo without a license for now. Both authors must decide redistribution terms before granting a license or making graded work public.
+- ADR-008: Feature branch + human-reviewed PR. GitHub accepted main protection with one approval and required checks including admins. No automatic merge.
+- ADR-009: Defer Next.js, Docker Compose, distributed queues and empty future modules. Two local processes deliver the first slice with less complexity and preserve sandboxed Chromium.

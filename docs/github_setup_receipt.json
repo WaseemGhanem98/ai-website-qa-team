@@ -1,0 +1,111 @@
+{
+  "elad_permission": "write",
+  "milestones": {
+    "Phase 1: Foundation and architecture": 1,
+    "Phase 2: Controlled benchmark website": 2,
+    "Phase 3: Worker and browser integration": 3,
+    "Phase 4: Full Control Plane": 4,
+    "Phase 5: Independent verification and reports": 5,
+    "Phase 6: User-facing web interface": 6,
+    "Phase 7: Evaluation and adversarial testing": 7,
+    "Phase 8: Final demonstration and submission": 8
+  },
+  "issues": [
+    {
+      "number": 1,
+      "title": "Review foundation and obtain instructor workload/harness approval",
+      "url": "https://github.com/WaseemGhanem98/ai-website-qa-team/issues/1",
+      "assignees": [
+        "WaseemGhanem98"
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Extend controlled benchmark with Search and Cart oracles",
+      "url": "https://github.com/WaseemGhanem98/ai-website-qa-team/issues/2",
+      "assignees": [
+        "Eladhirsh"
+      ]
+    },
+    {
+      "number": 3,
+      "title": "Finish team-built agent harness behind Worker contract",
+      "url": "https://github.com/WaseemGhanem98/ai-website-qa-team/issues/3",
+      "assignees": [
+        "WaseemGhanem98"
+      ]
+    },
+    {
+      "number": 4,
+      "title": "Implement scoped browser action gateway and evidence contract",
+      "url": "https://github.com/WaseemGhanem98/ai-website-qa-team/issues/4",
+      "assignees": [
+        "Eladhirsh"
+      ]
+    },
+    {
+      "number": 5,
+      "title": "Integrate a production agent harness adapter",
+      "url": "https://github.com/WaseemGhanem98/ai-website-qa-team/issues/5",
+      "assignees": [
+        "WaseemGhanem98"
+      ]
+    },
+    {
+      "number": 6,
+      "title": "Add process lifecycle supervision, parallel dispatch and recovery",
+      "url": "https://github.com/WaseemGhanem98/ai-website-qa-team/issues/6",
+      "assignees": [
+        "WaseemGhanem98"
+      ]
+    },
+    {
+      "number": 7,
+      "title": "Implement shared cost reservations and human escalation",
+      "url": "https://github.com/WaseemGhanem98/ai-website-qa-team/issues/7",
+      "assignees": [
+        "WaseemGhanem98"
+      ]
+    },
+    {
+      "number": 8,
+      "title": "Build independent reproduction gate and evidence reports",
+      "url": "https://github.com/WaseemGhanem98/ai-website-qa-team/issues/8",
+      "assignees": [
+        "Eladhirsh"
+      ]
+    },
+    {
+      "number": 9,
+      "title": "Build authenticated job/progress/report frontend",
+      "url": "https://github.com/WaseemGhanem98/ai-website-qa-team/issues/9",
+      "assignees": [
+        "Eladhirsh"
+      ]
+    },
+    {
+      "number": 10,
+      "title": "Implement matched single/multi repeated evaluation runner",
+      "url": "https://github.com/WaseemGhanem98/ai-website-qa-team/issues/10",
+      "assignees": [
+        "WaseemGhanem98"
+      ]
+    },
+    {
+      "number": 11,
+      "title": "Validate trust boundaries and adversarial browser behavior",
+      "url": "https://github.com/WaseemGhanem98/ai-website-qa-team/issues/11",
+      "assignees": [
+        "Eladhirsh"
+      ]
+    },
+    {
+      "number": 12,
+      "title": "Prepare final demo, individual reflections and honest assessment",
+      "url": "https://github.com/WaseemGhanem98/ai-website-qa-team/issues/12",
+      "assignees": [
+        "WaseemGhanem98"
+      ]
+    }
+  ]
+}
