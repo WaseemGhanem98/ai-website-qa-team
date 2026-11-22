@@ -86,3 +86,15 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Verification.** Full suite: 44 passed. Ruff lint and format, and mypy on 15 source files, passed. No model calls and no non-loopback targets.
 
 **Human review.** None yet.
+
+## Episode: gateway redirect race on slow machines (2026-11-21, Elad, Claude Code)
+
+**Failure.** Hosted CI failed on the stacked #19, #20 and #21 branches. Oracles came back `inconclusive` with `navigate error: browser_error`, always on the navigation right after a click that went through a gateway-mediated redirect (Add to cart: POST, 303, then `/cart`). #18's own suite passed in CI. Three local macOS runs passed, and so did a Linux container at full speed.
+
+**Reproduction.** The pushed #19 branch in the official Playwright Python Linux image, throttled with `--cpus 0.5`, failed `test_clean_shop_passes_every_oracle` (1 failed, 22 passed).
+
+**Cause.** `_settle` stopped waiting once the gateway had *served* the redirect's final document. The browser commits that document a moment later, and on a slow machine the next `navigate` started in that gap and interrupted it. Iframe redirects also set the shared pending flag.
+
+**Fix.** The gateway now records the landing URL of a redirect chain and waits for the page to reach that URL and finish `domcontentloaded`. Only top-level documents affect redirect tracking. Settling is best effort and never raises.
+
+**Verification.** The same throttled container with the fixed gateway: 42 passed, twice (benchmark and gateway suites). Local: 19 gateway tests passed. Ruff and mypy were clean. A deterministic unit test for this race was not written, because the window depends on how fast the browser commits. The throttled container run is the regression check.
