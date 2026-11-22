@@ -39,6 +39,7 @@ SHOP_CONTROLS: dict[str, dict[str, Control]] = {
         "log_out": _click("Log out"),
     },
     "search": {
+        "search_ceramic": _go("/search?q=Ceramic"),
         "search_mug": _go("/search?q=mug"),
         "search_mug_capitals": _go("/search?q=MUG"),
         "search_tee": _go("/search?q=Tee"),
