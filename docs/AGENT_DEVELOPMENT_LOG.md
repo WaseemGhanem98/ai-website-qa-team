@@ -190,3 +190,11 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Verification.** On this branch (based on `main`): 32 passed. Ruff and mypy were clean, with `frontend` added to the mypy file list.
 
 **Human review.** None yet.
+
+## Episode: test-first workflow proposal (2026-11-21, Elad, Claude Code)
+
+**Specification.** Elad asked that both teammates work test-first using gstack skills, and asked to propose this to Waseem.
+
+**Generated change.** Added a "Test-first workflow (gstack)" section to `AGENTS.md` on branch `docs/test-first-gstack`. It defines the red-green loop, requires proof for review findings, maps workflow steps to gstack skills for Claude Code and Codex, and keeps repo rules ahead of skill defaults. No code changed.
+
+**Human review.** None yet. Awaiting Waseem's review on the PR.
