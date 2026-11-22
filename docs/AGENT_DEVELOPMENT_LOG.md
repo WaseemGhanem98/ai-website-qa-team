@@ -132,3 +132,15 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Fix.** The gateway now records the landing URL of a redirect chain and waits for the page to reach that URL and finish `domcontentloaded`. Only top-level documents affect redirect tracking. Settling is best effort and never raises.
 
 **Verification.** The same throttled container with the fixed gateway: 42 passed, twice (benchmark and gateway suites). Local: 19 gateway tests passed. Ruff and mypy were clean. A deterministic unit test for this race was not written, because the window depends on how fast the browser commits. The throttled container run is the regression check.
+
+## Episode: harness adapter, candidate builder and pipeline demo (2026-11-21, Elad, Claude Code)
+
+**Specification.** Elad asked me to keep building in parallel with Waseem. The adapter connects the #15 harness tool protocol to the gateway. The candidate builder answers TEAM_HARNESS.md question 2 (harness actions to gateway action IDs). A demo shows the full chain for the presentation.
+
+**Red, then green.** `tests/integration/test_pipeline.py` was written first and failed at collection. After implementation, one assertion was wrong: I had assumed an evidence range starts at action 1, but it covers only that control's actions. I corrected the test, not the code. `tests/integration/test_demo_pipeline.py` was then written first for the demo script and also failed at collection before the script existed.
+
+**Integration with #15.** The harness test is skipped until #15 merges. In a throwaway worktree with #15 merged, it passed: a scripted model drove Waseem's real `AgentHarness` through the gateway, and the candidate was verified by the oracle. The combined suite there had 129 passed and mypy was clean. Nothing was pushed to his branch.
+
+**Demo run.** Seeded shop: the verifier reports `reproduced` (`cart.total_reflects_quantity: fail`), and the gate publishes 1 finding. Clean shop: `not_reproduced`, with all 5 cart oracles passing. The Markdown report showed `&quot;` entities, so quotes are no longer HTML-escaped there. `<`, `>` and `&` still are.
+
+**Human review.** None yet.
