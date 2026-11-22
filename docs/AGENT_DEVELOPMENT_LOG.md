@@ -86,3 +86,15 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Verification.** Full suite: 44 passed. Ruff lint and format, and mypy on 15 source files, passed. No model calls and no non-loopback targets.
 
 **Human review.** None yet.
+
+## Episode: Issue #2 shop benchmark (2026-11-21, Elad, Claude Code)
+
+**Specification.** Issue #2 asks for resettable clean and seeded Search and Cart variants, a deterministic oracle and a fresh-state test for each, no real purchases, and public fixtures kept apart from the hidden manifest. The project overview targets about 12 seeded bugs.
+
+**Red, then green.** `tests/benchmark/test_shop.py` was written first and failed at collection. The implementation adds a synthetic shop, a 12-defect catalog, one gateway-driven oracle per defect, an admin reset app on a separate port, and a manifest loader that refuses paths inside the repository. One test failed on the first green run because it clicked "Place order" on an empty cart, which has no such button. I fixed the test, not the code. The assertions were also tightened to require `fail` rather than "not pass", so an oracle that cannot run (`inconclusive`) never counts as catching a defect.
+
+**Evidence that oracles can fail.** Twelve parameterized cases each enable one defect and require its oracle to return `fail`. All twelve oracles return `pass` on the clean shop.
+
+**Verification.** Full suite: 67 passed. Ruff lint and format, and mypy on 20 source files, passed. Smoke runs: the manifest generator wrote 21 scenarios outside the repository and refused a path inside it. The shop runner served on its port, with health on the admin port and a 404 for `/reset` on the shop port. The scripts first failed with `ModuleNotFoundError` when run as files, so they now run as `python -m scripts.<name>`.
+
+**Human review.** None yet.
