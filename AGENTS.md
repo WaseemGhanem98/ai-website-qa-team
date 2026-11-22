@@ -19,3 +19,7 @@ Only controlled authorized targets. Local benchmark is a narrow development exce
 ## Workflow and records
 
 Inspect existing changes; never overwrite another developer's work, rewrite history, or modify the original course submission. Use feature branches and small PRs; no automatic merge. Record substantive specifications, generated changes, commands/results, failures, and actual human corrections in `docs/AGENT_DEVELOPMENT_LOG.md`. If no human review occurred, say so. Update requirement status and architectural decisions when behavior changes. Never describe planned functionality as tested. Instructor approval remains pending until a real response is recorded.
+
+## Handoff notes
+
+Before working on #3, #5, #6, #7, #10 or #12, read `docs/HANDOFF_TO_WASEEM.md`. It has the PR merge order, how those issues plug into the gateway, verification and scoring, and the decisions still open.

@@ -72,3 +72,11 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Generated change.** `docs/CONTRACTS_V2.md` on branch `contract/result-v2`, stacked on `foundation/bootstrap`. The document is a proposal only. It changes no code and no `src/control_plane/` files. It lists the v1 constraints that block the next issues and proposes shapes for a multi-journey request, a findings list, a gateway action log, verifier verdicts and benchmark toggles. Five decisions are left to Waseem.
 
 **Human review.** None yet. Awaiting Waseem's review on the PR.
+
+## Episode: handoff notes for Waseem's agents (2026-11-22, Elad, Claude Code)
+
+**Specification.** Elad asked for detailed notes for Waseem's coding agents before pausing development.
+
+**Generated change.** Added `docs/HANDOFF_TO_WASEEM.md` and a pointer to it in `AGENTS.md`. The notes cover the PR stack and merge order, the #15/#16 `retry_safe` fix, the files of Waseem's that #26 changed, the interfaces for #3, #5, #6, #7, #10 and #12, known gotchas, and the open joint decisions. I checked the facts against the branches: control counts per journey, evidence path format, the detector's `MISSED` set, the API run command and the factory signature. Docs only; no code changed.
+
+**Human review.** None yet.
