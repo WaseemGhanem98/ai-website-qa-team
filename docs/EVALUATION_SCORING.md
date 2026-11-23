@@ -34,3 +34,28 @@ With one defect per scenario, as `make_manifest` lays them out, this inflates re
 3. **Keep journey-level credit, and report it as such.** Label recall "journey-level", and add a control arm that submits one fixed vague claim per journey, which gives the floor any detector gets for free.
 
 The recommendation is 3 now (cheap, honest, unblocks #10) and 1 later. Changing the rule changes `credit_basis`, so old and new numbers cannot be mixed.
+
+## Pilot: replay-bound assertions (`credit_basis: replay_assertion`)
+
+This follows Waseem's design in `docs/ATTRIBUTION_PROPOSAL.md`. It is on Cart only, and it sits beside the legacy path rather than replacing it.
+
+- **Contract.** A candidate may carry an `Assertion`: a public property name plus typed operands (`item`, `quantity`). The only property so far is `cart.line_quantity_total`, which says the shown total should equal the sum of price × quantity for the line items. No oracle or defect id reaches the detector. The property-to-oracle mapping lives in `benchmark/shop/assertions.py`, on the trusted side.
+- **Verifier.** `Verifier(credit_basis="replay_assertion", assertions=SHOP_ASSERTIONS)` resets the shop and replays the candidate's checked actions in a fresh context. It then probes that same page read-only. The probe never acts, so a failure that needs extra verifier actions earns nothing.
+  - Credit is given only when the asserted property fails.
+  - These cases are `inconclusive` with a reason, never credited:
+    - a missing or unsupported assertion;
+    - replay divergence;
+    - a subject that doesn't match the replayed state (item missing, or a different quantity);
+    - an ambiguous state (a discount line, or a non-positive quantity);
+    - a truncated observation.
+  - The verdict signs the credit basis and the exact assertion.
+- **Gate.** `Gate(signer, credit_basis=...)` publishes only verdicts of its own basis, whose signed assertion equals the candidate's.
+- **Scoring.** Reports and scores carry `credit_basis`. `score_scenario(..., credit_basis=...)` rejects reports of another basis, and `summarize` rejects mixed bases.
+- **Tests.** `tests/verification/test_replay_assertion.py` follows the proposal's acceptance table. The quantity claim against the discount-only seed gets no credit. Two active defects credit only the asserted one. The legacy strict xfail is unchanged.
+
+Not yet wired:
+- `Finding` (control plane) has no `assertion` field, so the API's verification service still runs the legacy basis.
+- The team harness's report tool does not offer assertions.
+- Only one property exists, and carts too long for the 1,500-character observation are inconclusive.
+
+These need the joint contract decision before they are added.

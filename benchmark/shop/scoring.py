@@ -4,13 +4,15 @@ Frozen matching rule: a verified finding detects a seeded defect when its gate-a
 oracle id equals that defect's catalog oracle. Findings are deduplicated by oracle within a
 scenario. A verified oracle with no active defect behind it is an incorrect report.
 
-Credit basis is "journey_oracle": the verifier runs every oracle of the candidate's journey
-and attributes the first failure, so a verified finding proves the journey has that bug, not
-that the detector's claim described it. See docs/EVALUATION_SCORING.md.
+Every report and score carries a credit basis, and bases never mix. "journey_oracle": the
+verifier runs every oracle of the journey and credits the first failure, so a verified finding
+proves the journey has that bug, not that the claim described it. "replay_assertion" (pilot):
+the candidate's own public assertion failed on the state its own replayed steps produced.
+See docs/EVALUATION_SCORING.md.
 """
 
 from collections.abc import Iterable, Mapping
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -18,6 +20,7 @@ from benchmark.shop.defects import DEFECTS
 from benchmark.shop.manifest import Scenario
 from src.control_plane.models import Journey, StrictModel
 from src.reporting.report import Report
+from src.verification.models import CreditBasis
 
 _BY_ORACLE = {defect.oracle: defect for defect in DEFECTS.values()}
 _REPORT_FIELDS = set(Report.model_fields)
@@ -29,6 +32,7 @@ class ScoringError(ValueError):
 
 class ScenarioScore(StrictModel):
     scenario_id: str
+    credit_basis: CreditBasis = "journey_oracle"
     journeys: tuple[Journey, ...]
     seeded: tuple[str, ...]
     eligible: tuple[str, ...]
@@ -51,7 +55,7 @@ class ScenarioScore(StrictModel):
 
 
 class Summary(StrictModel):
-    credit_basis: Literal["journey_oracle"] = "journey_oracle"
+    credit_basis: CreditBasis = "journey_oracle"
     scenarios: int
     detected: int
     eligible: int
@@ -78,13 +82,19 @@ def _parse(raw: Mapping[str, Any]) -> tuple[Report, int]:
 
 
 def score_scenario(
-    scenario: Scenario, journeys: Iterable[Journey], reports: Iterable[Mapping[str, Any]]
+    scenario: Scenario,
+    journeys: Iterable[Journey],
+    reports: Iterable[Mapping[str, Any]],
+    *,
+    credit_basis: CreditBasis = "journey_oracle",
 ) -> ScenarioScore:
     scored = tuple(dict.fromkeys(journeys))
     oracles: list[str] = []
     candidates = reproduced = invalid = 0
     for raw in reports:
         parsed, bad = _parse(raw)
+        if parsed.credit_basis != credit_basis:
+            raise ScoringError("credit_basis_mismatch")
         invalid += bad
         candidates += len(parsed.verified) + len(parsed.unresolved)
         reproduced += len(parsed.verified)
@@ -100,6 +110,7 @@ def score_scenario(
     detected = tuple(active[o] for o in unique if o in active and active[o] in eligible)
     return ScenarioScore(
         scenario_id=scenario.id,
+        credit_basis=credit_basis,
         journeys=scored,
         seeded=scenario.defects,
         eligible=eligible,
@@ -123,6 +134,9 @@ def summarize(scores: Iterable[ScenarioScore]) -> Summary:
     ids = [s.scenario_id for s in items]
     if len(set(ids)) != len(ids):
         raise ScoringError("duplicate_scenario")
+    bases = {s.credit_basis for s in items}
+    if len(bases) > 1:
+        raise ScoringError("mixed_credit_basis")
     detected = sum(len(s.detected) for s in items)
     eligible = sum(len(s.eligible) for s in items)
     correct = sum(s.unique_reported - len(s.incorrect_oracles) for s in items)
@@ -132,6 +146,7 @@ def summarize(scores: Iterable[ScenarioScore]) -> Summary:
     reproduced = sum(s.reproduced for s in items)
     candidates = sum(s.candidates for s in items)
     return Summary(
+        credit_basis=bases.pop() if bases else "journey_oracle",
         scenarios=len(items),
         detected=detected,
         eligible=eligible,

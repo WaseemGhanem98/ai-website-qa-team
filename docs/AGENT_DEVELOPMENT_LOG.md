@@ -282,3 +282,23 @@ Human review of the integration candidate: pending. Prior approvals for #15 and 
 The loopback pipeline, verifier, API reporting and vague-control selection passed 27 tests with the original one strict xfail. It includes concurrent scripted Search/Cart workers using the ledger, persisted attempt-owned artifacts, and separately signed reports. A final approval regression reopened the store with default settings after cancellation. It initially consumed the approval because the live-attempt flag was process-local. A SQLite migration now persists the flag on each scoped approval. The final focused boundary/harness/policy/evaluator suite passed 56 tests. Ruff lint and format and mypy passed on 52 source files.
 
 Full-suite red run: 226 passed, one existing xfail, and the gateway popup containment case failed. Its same-origin popup reached the synthetic account endpoint before the Page event. A targeted run reproduced the missing denial, then the strengthened canary assertion reproduced one account hit. This candidate proposes an explicitly joint-reviewed gateway fix: reject requests without a proven managed page before fetch, settle scheduled popup closes before returning an action, and handle target-closed errors in fetch cleanup. The regression retains all prior assertions and adds zero popup endpoint hits. An offline timeout probe separately confirmed an actual TIMED_OUT job, closed mock gateway and retained 26 micro-USD synthetic in-flight reservation.
+
+## Episode: review of Waseem's #29–#33, and the replay-bound assertion pilot (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad asked me to review all of Waseem's additions and continue development.
+
+**Review.**
+- Every source PR replayed into #32 is at its current head. 14 of 16 patch IDs match. #18 and #23 differ only in diff context, with identical changed lines.
+- Full suite on #32's head: 226 passed, 1 skipped, 1 xfailed.
+- Break test of Waseem's gateway popup fix: removing the ownership check let the popup reach the account page (`hits["account"] == 1`), so his test does guard the fix.
+- One evaluation issue in #30, reproduced with a test: recall drops failed trials from the denominator. An arm that found 1 of 2 seeded defects, and failed on the other, reported recall 1.0. I posted the reproduction on #32 and pointed to it from #30. I did not change his runner.
+
+**Red, then green.**
+- `tests/verification/test_replay_assertion.py` (11 cases, following `docs/ATTRIBUTION_PROPOSAL.md`) failed at collection: no `Assertion` model and no shop assertion suite. All 11 passed after the implementation.
+- Two credit-basis scoring tests failed (unexpected keyword, no error raised), then passed.
+
+**Mutation checks.**
+- Removing the gate's assertion-equality check failed the swapped-assertion test.
+- Making the probe always fail broke the discount-only and clean-counterpart cases.
+
+**Human review.** None yet.

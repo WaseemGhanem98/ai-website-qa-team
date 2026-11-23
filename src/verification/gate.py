@@ -4,7 +4,7 @@ from collections import Counter
 from collections.abc import Sequence
 
 from src.control_plane.models import StrictModel
-from src.verification.models import Candidate, Verdict
+from src.verification.models import Candidate, CreditBasis, Verdict
 from src.verification.verifier import VerdictSigner
 
 
@@ -23,11 +23,13 @@ class GateOutcome(StrictModel):
     job_id: str
     verified: tuple[Published, ...]
     unresolved: tuple[Unresolved, ...]
+    credit_basis: CreditBasis = "journey_oracle"
 
 
 class Gate:
-    def __init__(self, signer: VerdictSigner):
+    def __init__(self, signer: VerdictSigner, *, credit_basis: CreditBasis = "journey_oracle"):
         self._signer = signer
+        self.credit_basis = credit_basis
 
     def publish(
         self, job_id: str, candidates: Sequence[Candidate], verdicts: Sequence[Verdict]
@@ -68,10 +70,23 @@ class Gate:
                 )
                 continue
             verdict = signed[-1]
+            if verdict.credit_basis != self.credit_basis:
+                reason = "credit_basis_mismatch"
+                unresolved.append(Unresolved(candidate=candidate, verdict=verdict, reason=reason))
+                continue
+            if verdict.assertion != candidate.assertion:
+                reason = "assertion_mismatch"
+                unresolved.append(Unresolved(candidate=candidate, verdict=verdict, reason=reason))
+                continue
             if verdict.verdict == "reproduced":
                 verified.append(Published(candidate=candidate, verdict=verdict))
             else:
                 unresolved.append(
                     Unresolved(candidate=candidate, verdict=verdict, reason=verdict.verdict)
                 )
-        return GateOutcome(job_id=job_id, verified=tuple(verified), unresolved=tuple(unresolved))
+        return GateOutcome(
+            job_id=job_id,
+            verified=tuple(verified),
+            unresolved=tuple(unresolved),
+            credit_basis=self.credit_basis,
+        )
