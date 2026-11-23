@@ -179,3 +179,34 @@ async def test_executor_exception_leaves_usage_unobserved(tmp_path):
     arm = run["arms"]["agents-1"]
     assert arm["infrastructure_trials"] == 2
     assert arm["workers_without_usage"] == 2
+
+
+async def test_receipts_identify_matched_arms_even_when_trial_seeds_collide(tmp_path, monkeypatch):
+    experiment = plan(tmp_path, arms=Arms((1, 3), vague_control=True))
+    monkeypatch.setattr("src.evaluation.runner.random.Random.randrange", lambda *_: 23)
+
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            return WorkerReceipt(
+                outcome="completed", objectives=("cart",), reports=(fixture_report(verified=False),)
+            )
+
+        yield execute
+
+    schedules = []
+    for run in range(2):
+        root = tmp_path / f"repeat-{run}"
+        await run_experiment(experiment, prepare, root)
+        rows = [json.loads(path.read_text()) for path in sorted(root.glob("*/trial-*.json"))]
+        assert {row["seed"] for row in rows} == {23}
+        schedule = [(row["repetition"], row["match_group"], row["arm"]) for row in rows]
+        assert {group for _, group, _ in schedule} == {1, 2, 3, 4}
+        for group in range(1, 5):
+            paired = [(repetition, arm) for repetition, match, arm in schedule if match == group]
+            assert len(paired) == 3
+            assert {repetition for repetition, _ in paired} == {(group + 1) // 2}
+            assert {arm for _, arm in paired} == {"agents-1", "agents-3", "fixed-vague-claim"}
+        assert all("scenario_id" not in row and "defects" not in row for row in rows)
+        schedules.append(schedule)
+    assert schedules[0] == schedules[1]

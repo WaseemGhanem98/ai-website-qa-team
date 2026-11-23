@@ -236,6 +236,7 @@ class Trial:
     id: str
     arm: str
     repetition: int
+    match_group: int
     seed: int
     width: int
     fixed_claim: str | None
@@ -358,6 +359,7 @@ async def _trial(
         {
             "arm": trial.arm,
             "repetition": trial.repetition,
+            "match_group": trial.match_group,
             "seed": trial.seed,
             "trial_id": trial.id,
             "elapsed_seconds": elapsed,
@@ -424,17 +426,25 @@ async def run_experiment(
     arms = experiment.arms.conditions()
     totals = {arm: Totals([], Counter(), []) for arm, _, _ in arms}
     number = 0
+    match_group = 0
     for repetition in range(1, experiment.repetitions + 1):
         scenarios = list(manifest.scenarios)
         randomizer.shuffle(scenarios)
         for scenario in scenarios:
+            match_group += 1
             matched_seed = randomizer.randrange(2**32)
             order = arms.copy()
             randomizer.shuffle(order)
             for arm, width, fixed_claim in order:
                 number += 1
                 trial = Trial(
-                    f"{run_id}-{number:06d}", arm, repetition, matched_seed, width, fixed_claim
+                    f"{run_id}-{number:06d}",
+                    arm,
+                    repetition,
+                    match_group,
+                    matched_seed,
+                    width,
+                    fixed_claim,
                 )
                 await _trial(
                     scenario=scenario,
