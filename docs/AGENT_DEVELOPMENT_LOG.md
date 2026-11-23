@@ -84,3 +84,13 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Validation.** The 25 new tests passed with browser doubles, mock provider transport and network socket guards. The full suite passed all 50 tests, including the existing real-Chromium cases. Sandboxed Chromium preflight, Ruff format and lint, mypy on 18 source files, and diff whitespace checks passed. Pytest emitted the existing Starlette TestClient deprecation warning. There were no failed test runs in this episode and no live model evidence.
 
 **Human corrections.** None supplied for Issue #3 during implementation. Elad's published contract proposal informed the injection point and evidence mapping questions. It is design input awaiting agreement, rather than approval of the change. See `TEAM_HARNESS.md` for the precise decisions to review.
+
+## Overnight session — integration triage and Issue #7
+
+The user requested a test-first session across Issues #7, #10 and #5 with no merges, external targets or provider calls. Inspected Elad's handoff and PRs #15–#27. Their check suites were passing when inspected. On a detached worktree, the #15 resume case failed with `retry_not_authorized` at `fbc5543^` and passed at `fbc5543`. The commit only tags the deterministic test job replay-safe. It is sufficient and makes no production policy change. No duplicate fix was applied. The handoff's statement that `AttemptResult` lacks token counts is stale for #15. Its missing v2 finding projection and v1 zero-cost constraint still need integration decisions.
+
+Issue #7 red evidence: `uv run pytest -q tests/control_plane/test_governance.py` failed to collect on missing policy modules. After adding them, six tests passed. The added priced-harness test then failed because an unbound model was invoked before the durable-budget check. The harness now denies that path before opening the gateway. The metering anomaly test subsequently failed because a sibling reservation could still be placed despite an overrun. The ledger now holds the actual amount and freezes affected accounts. No credentials or provider responses were used.
+
+Human review of this change: none yet. Elad's handoff and `fbc5543` are prior human-authored integration evidence. Operator HTTP identity, live-attempt cancellation binding, and V2 result semantics require joint review.
+
+Issue #7 green evidence: 33 focused policy/harness cases and 58 full-suite tests passed, including existing real Chromium integrations. Ruff lint, format, mypy, and diff checks passed. The existing Starlette deprecation warning remains.

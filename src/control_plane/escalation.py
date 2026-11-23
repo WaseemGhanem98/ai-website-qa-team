@@ -1,0 +1,226 @@
+"""Durable, exact-scope, single-use approvals for trusted operator integrations."""
+
+import math
+import sqlite3
+from dataclasses import dataclass
+from time import time
+from typing import Literal
+from uuid import uuid4
+
+from src.control_plane.policy_db import identifier, nonnegative, transaction
+
+type Decision = Literal["approved", "denied"]
+
+
+class ApprovalError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class ApprovalScope:
+    tenant: str
+    job: str
+    worker: str
+    attempt: int
+    action: str
+    resource: str
+    amount_microusd: int
+
+    def __post_init__(self) -> None:
+        for field in (self.tenant, self.job, self.worker, self.action, self.resource):
+            identifier(field)
+        nonnegative(self.attempt)
+        nonnegative(self.amount_microusd)
+        if self.attempt == 0:
+            raise ApprovalError("invalid_attempt")
+
+    @property
+    def attempt_key(self) -> tuple[str, str, str, int]:
+        return self.tenant, self.job, self.worker, self.attempt
+
+
+@dataclass(frozen=True)
+class Approval:
+    id: str
+    scope: ApprovalScope
+    state: str
+    expires_at: float
+
+
+@dataclass(frozen=True)
+class ApprovalEvent:
+    event: str
+    actor: str
+    utc_epoch: float
+
+
+class Escalations:
+    def __init__(self, path: str):
+        self.path = path
+        with transaction(path) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS approvals (
+                id TEXT PRIMARY KEY, tenant TEXT NOT NULL, job TEXT NOT NULL, worker TEXT NOT NULL,
+                attempt INTEGER NOT NULL, action TEXT NOT NULL, resource TEXT NOT NULL,
+                amount INTEGER NOT NULL, state TEXT NOT NULL, expires REAL NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS approval_events (
+                id INTEGER PRIMARY KEY, approval TEXT NOT NULL, event TEXT NOT NULL,
+                actor TEXT NOT NULL, utc_epoch REAL NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS approval_cancelled_attempts (
+                tenant TEXT, job TEXT, worker TEXT, attempt INTEGER,
+                PRIMARY KEY(tenant, job, worker, attempt))""")
+
+    def request(self, scope: ApprovalScope, *, ttl_seconds: float) -> str:
+        if not math.isfinite(ttl_seconds) or not 0 < ttl_seconds <= 86400:
+            raise ApprovalError("invalid_expiry")
+        key = uuid4().hex
+        with transaction(self.path) as db:
+            cancelled = db.execute(
+                """SELECT 1 FROM approval_cancelled_attempts
+                                     WHERE tenant=? AND job=? AND worker=? AND attempt=?""",
+                scope.attempt_key,
+            ).fetchone()
+            if cancelled:
+                raise ApprovalError("attempt_cancelled")
+            now = time()
+            db.execute(
+                "INSERT INTO approvals VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    key,
+                    *scope.attempt_key,
+                    scope.action,
+                    scope.resource,
+                    scope.amount_microusd,
+                    "pending",
+                    now + ttl_seconds,
+                ),
+            )
+            self._event(db, key, "requested", scope.worker, now)
+        return key
+
+    def pending(self, *, tenant: str) -> list[str]:
+        return [approval.id for approval in self.list_pending(tenant=tenant)]
+
+    def list_pending(self, *, tenant: str) -> list[Approval]:
+        with transaction(self.path) as db:
+            self._expire(db, tenant, time())
+            return [
+                self._approval(row)
+                for row in db.execute(
+                    "SELECT * FROM approvals WHERE tenant=? AND state='pending' ORDER BY rowid",
+                    (tenant,),
+                )
+            ]
+
+    def decide(self, key: str, *, tenant: str, actor: str, decision: Decision) -> None:
+        identifier(actor)
+        if decision not in {"approved", "denied"}:
+            raise ApprovalError("invalid_decision")
+        self._advance(key, tenant=tenant, actor=actor, allowed="pending", state=decision)
+
+    def consume(self, key: str, scope: ApprovalScope) -> None:
+        self._advance(
+            key,
+            tenant=scope.tenant,
+            actor=scope.worker,
+            allowed="approved",
+            state="consumed",
+            scope=scope,
+        )
+
+    def _advance(
+        self,
+        key: str,
+        *,
+        tenant: str,
+        actor: str,
+        allowed: str,
+        state: str,
+        scope: ApprovalScope | None = None,
+    ) -> None:
+        with transaction(self.path) as db:
+            now = time()
+            self._expire(db, tenant, now)
+            row = self._row(db, key, tenant)
+            permitted = row["state"] == allowed
+            if scope is not None and self._approval(row).scope != scope:
+                raise ApprovalError("scope_mismatch")
+            if permitted:
+                self._update(db, key, state, actor, now)
+        if not permitted:
+            raise ApprovalError("approval_unavailable")
+
+    def cancel_attempt(self, scope: ApprovalScope) -> int:
+        with transaction(self.path) as db:
+            now = time()
+            self._expire(db, scope.tenant, now)
+            db.execute(
+                "INSERT OR IGNORE INTO approval_cancelled_attempts VALUES (?,?,?,?)",
+                scope.attempt_key,
+            )
+            rows = db.execute(
+                """SELECT id FROM approvals WHERE tenant=? AND job=? AND worker=?
+                       AND attempt=? AND state IN ('pending','approved')""",
+                scope.attempt_key,
+            ).fetchall()
+            for row in rows:
+                self._update(db, row["id"], "cancelled", "system", now)
+            return len(rows)
+
+    def history(self, key: str, *, tenant: str) -> list[ApprovalEvent]:
+        with transaction(self.path) as db:
+            self._expire(db, tenant, time())
+            self._row(db, key, tenant)
+            return [
+                ApprovalEvent(row["event"], row["actor"], row["utc_epoch"])
+                for row in db.execute(
+                    "SELECT * FROM approval_events WHERE approval=? ORDER BY id", (key,)
+                )
+            ]
+
+    @classmethod
+    def _expire(cls, db: sqlite3.Connection, tenant: str, now: float) -> None:
+        rows = db.execute(
+            """SELECT id FROM approvals WHERE tenant=? AND expires<=?
+                             AND state IN ('pending','approved')""",
+            (tenant, now),
+        ).fetchall()
+        for row in rows:
+            cls._update(db, row["id"], "expired", "system", now)
+
+    @classmethod
+    def _update(cls, db: sqlite3.Connection, key: str, state: str, actor: str, now: float) -> None:
+        db.execute("UPDATE approvals SET state=? WHERE id=?", (state, key))
+        cls._event(db, key, state, actor, now)
+
+    @staticmethod
+    def _event(db: sqlite3.Connection, key: str, state: str, actor: str, now: float) -> None:
+        db.execute(
+            "INSERT INTO approval_events(approval,event,actor,utc_epoch) VALUES (?,?,?,?)",
+            (key, state, actor, now),
+        )
+
+    @staticmethod
+    def _row(db: sqlite3.Connection, key: str, tenant: str) -> sqlite3.Row:
+        row = db.execute(
+            "SELECT * FROM approvals WHERE id=? AND tenant=?", (key, tenant)
+        ).fetchone()
+        if row is None:
+            raise ApprovalError("approval_not_found")
+        return row
+
+    @staticmethod
+    def _approval(row: sqlite3.Row) -> Approval:
+        return Approval(
+            row["id"],
+            ApprovalScope(
+                row["tenant"],
+                row["job"],
+                row["worker"],
+                row["attempt"],
+                row["action"],
+                row["resource"],
+                row["amount"],
+            ),
+            row["state"],
+            row["expires"],
+        )
