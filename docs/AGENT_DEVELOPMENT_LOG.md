@@ -262,3 +262,11 @@ Human review: none yet. Elad's existing scorer, joint attribution questions and 
 Issue #10 green evidence: the runner and unchanged scorer passed 16 focused tests. Ruff lint/format, mypy on 46 source files and diff checks passed. The full stacked suite was started on the same branch before the final receipt-only assertions were added. Hosted CI will validate the pushed revision.
 
 The full stacked suite completed with 198 passed and one expected attribution failure. A follow-up red run rejected a control-only plan with `invalid_condition_widths`. Enabled control-only runs, then passed 17 focused cases and preserved one strict xfail. The additional case ran a fixed vague claim through both the real sandboxed loopback verifier and signed gate. It received journey credit for the public seeded discount fixture (1/1) and no false-positive credit on the clean fixture (0/1). This is reproducible attribution evidence from two public fixtures. It is not an AI measurement or a score on the private manifest.
+
+## Overnight session — Issue #5 transport preparation
+
+The user requested an offline, provider-neutral lifecycle slice after budget and evaluation validation. Inspected Issue #5 and official Codex CLI noninteractive documentation. The CLI's read-only mode and structured output do not prove that a worker has only scoped gateway capabilities. Deferred executable wiring, paid execution, and shared schema changes. Added a mock session adapter that returns an unverified V1 result using only attempt-bound evidence from a trusted resolver. Provider IDs and usage remain process-local until transport review.
+
+Test-first evidence: the new test module failed to collect because `src.harnesses.production` did not yet exist. After implementation, 32 harness tests passed including scope refusal, opaque evidence handling, invalid provider output, nonzero V1 cost denial, timeout, and cancellation. Ruff exposed an unused local in the initial fixture and it was removed. A fresh offline uv environment could not install an uncached Playwright wheel. Reused the existing frozen environment with no sync and passed all 57 tests, Ruff lint/format and mypy. No provider was run.
+
+Human review: none yet. Instructor and joint integration decisions are listed in `PRODUCTION_HARNESS_PREP.md`.
