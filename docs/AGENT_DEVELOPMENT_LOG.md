@@ -430,3 +430,19 @@ No code changed and no tests ran locally.
 **Instructor approval.** Elad shared the instructor's reply. It is recorded separately in `docs/INSTRUCTOR_APPROVAL.md`.
 
 **Human review.** None yet.
+
+## Episode: recording the instructor's approval (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad shared the instructor's reply to Waseem's pivot request and asked for it to be recorded.
+
+**Change.**
+- `docs/INSTRUCTOR_APPROVAL.md` now quotes the reply in full, with sender, recipient and date. Email addresses are left out.
+- It states what the approval does and does not cover. It does not cover spending money or live model runs.
+- It records the requested follow-up ("update the spec") and keeps the five earlier clarification questions as still open.
+- `docs/COURSE_REQUIREMENTS.md` and the status line of `docs/PRD.md` now say the workload is approved, with the spec update pending.
+
+**Not done.** The approved scope is whatever Waseem's proposal email said, and that text is not in the repository. The spec update the instructor asked for is joint work and has not started.
+
+**Tests.** Documentation only; no tests run.
+
+**Human review.** None yet.

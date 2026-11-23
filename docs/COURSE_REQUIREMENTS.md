@@ -23,6 +23,6 @@ Source: user-supplied final-project requirements on 2026-11-21; instructor appro
 | Boundary-of-trust card | Initial proposed card | Validate with adversarial evidence / both |
 | Individual reflection | Prompts in TEAM_RESPONSIBILITIES | Each member writes their own reflection / each |
 | Outside-class usable product | Local developer runnable slice | Authenticated UI, onboarding and external-user demo / Elad |
-| Alternative workload approval | INSTRUCTOR_APPROVAL pending | Obtain instructor response / both |
+| Alternative workload approval | Approved by the instructor on 2026-11-22 (INSTRUCTOR_APPROVAL) | Update the spec as the instructor asked; record the proposal text; clarifications still open / both |
 
 Milestone 1 status is recorded in HANDOFF. Do not equate a green foundation test suite with the final L4 rubric being satisfied.
