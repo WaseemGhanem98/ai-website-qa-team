@@ -160,6 +160,7 @@ def test_live_approval_cannot_be_consumed_after_job_cancel(tmp_path):
     key = approvals.request(scope, ttl_seconds=30)
     approvals.decide(key, tenant=scope.tenant, actor="operator", decision="approved")
     store.transition(job.id, State.CANCELLED)
+    approvals = Escalations(store.path)
     with pytest.raises(ApprovalError, match="approval_unavailable"):
         approvals.consume(key, scope)
     assert approvals.history(key, tenant=scope.tenant)[-1].event == "cancelled"

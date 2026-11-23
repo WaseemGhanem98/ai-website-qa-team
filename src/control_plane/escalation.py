@@ -62,7 +62,13 @@ class Escalations:
             db.execute("""CREATE TABLE IF NOT EXISTS approvals (
                 id TEXT PRIMARY KEY, tenant TEXT NOT NULL, job TEXT NOT NULL, worker TEXT NOT NULL,
                 attempt INTEGER NOT NULL, action TEXT NOT NULL, resource TEXT NOT NULL,
-                amount INTEGER NOT NULL, state TEXT NOT NULL, expires REAL NOT NULL)""")
+                amount INTEGER NOT NULL, state TEXT NOT NULL, expires REAL NOT NULL,
+                requires_live INTEGER NOT NULL DEFAULT 0)""")
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(approvals)")}
+            if "requires_live" not in columns:
+                db.execute(
+                    "ALTER TABLE approvals ADD COLUMN requires_live INTEGER NOT NULL DEFAULT 0"
+                )
             db.execute("""CREATE TABLE IF NOT EXISTS approval_events (
                 id INTEGER PRIMARY KEY, approval TEXT NOT NULL, event TEXT NOT NULL,
                 actor TEXT NOT NULL, utc_epoch REAL NOT NULL)""")
@@ -86,7 +92,8 @@ class Escalations:
             if self._require_live_attempt and not self._live(db, scope, now):
                 raise ApprovalError("attempt_inactive")
             db.execute(
-                "INSERT INTO approvals VALUES (?,?,?,?,?,?,?,?,?,?)",
+                """INSERT INTO approvals(id,tenant,job,worker,attempt,action,resource,amount,state,expires,requires_live)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     key,
                     *scope.attempt_key,
@@ -95,6 +102,7 @@ class Escalations:
                     scope.amount_microusd,
                     "pending",
                     now + ttl_seconds,
+                    int(self._require_live_attempt),
                 ),
             )
             self._event(db, key, "requested", scope.worker, now)
@@ -200,7 +208,9 @@ class Escalations:
         for row in rows:
             if row["expires"] <= now:
                 self._update(db, row["id"], "expired", "system", now)
-            elif self._require_live_attempt and not self._live(db, self._approval(row).scope, now):
+            elif (self._require_live_attempt or row["requires_live"]) and not self._live(
+                db, self._approval(row).scope, now
+            ):
                 self._update(db, row["id"], "cancelled", "system", now)
 
     @classmethod
