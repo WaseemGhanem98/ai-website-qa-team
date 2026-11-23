@@ -72,3 +72,19 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Generated change.** `docs/CONTRACTS_V2.md` on branch `contract/result-v2`, stacked on `foundation/bootstrap`. The document is a proposal only. It changes no code and no `src/control_plane/` files. It lists the v1 constraints that block the next issues and proposes shapes for a multi-journey request, a findings list, a gateway action log, verifier verdicts and benchmark toggles. Five decisions are left to Waseem.
 
 **Human review.** None yet. Awaiting Waseem's review on the PR.
+
+## Episode: recording the instructor's approval (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad shared the instructor's reply to Waseem's pivot request and asked for it to be recorded.
+
+**Change.**
+- `docs/INSTRUCTOR_APPROVAL.md` now quotes the reply in full, with sender, recipient and date. Email addresses are left out.
+- It states what the approval does and does not cover. It does not cover spending money or live model runs.
+- It records the requested follow-up ("update the spec") and keeps the five earlier clarification questions as still open.
+- `docs/COURSE_REQUIREMENTS.md` and the status line of `docs/PRD.md` now say the workload is approved, with the spec update pending.
+
+**Not done.** The approved scope is whatever Waseem's proposal email said, and that text is not in the repository. The spec update the instructor asked for is joint work and has not started.
+
+**Tests.** Documentation only; no tests run.
+
+**Human review.** None yet.
