@@ -226,3 +226,15 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Verification.** Local: 181 passed, 1 skipped. Linux container limited to 1 CPU: 182 passed. Ruff and mypy were clean.
 
 **Human review.** None yet.
+
+## Episode: evaluation scoring against the hidden manifest (2026-11-22, Elad, Claude Code)
+
+**Specification.** Elad asked me to continue, then wait for Waseem. The next unblocked piece on Elad's side is a scorer that #10's runner can call. It lives in `benchmark/`, which Elad owns, not in `src/evaluation/`, which is Waseem's.
+
+**Red, then green.** `tests/benchmark/test_scoring.py` (12 cases) was written first. It failed at collection because the module did not exist. All 12 passed on the first implementation run.
+
+**Mutation check.** Dropping the per-scenario deduplication failed `test_duplicates_count_once_and_are_reported`. Dropping the unknown-oracle guard failed `test_unknown_oracle_is_rejected`.
+
+**Finding (reproduced).** While defining the matching rule, I checked how the verifier attributes oracles. A quantity-total claim on a shop seeded only with `cart.discount_applied_twice` was verified with `cart.discount_applied_once`. I reproduced this with a test first, then kept it as a strict expected failure (`test_unrelated_claim_is_not_credited_with_another_defect`). This is an evaluation-validity question for both teammates, so the verifier was not changed. Options are in `docs/EVALUATION_SCORING.md`.
+
+**Human review.** None yet.

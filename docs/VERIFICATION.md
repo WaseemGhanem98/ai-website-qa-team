@@ -43,7 +43,7 @@ A candidate is verified only when a verdict with the same job, attempt and findi
 
 ## Limits
 
-- The gate is not yet wired into the control plane. That integration is Waseem's, per the roadmap.
+- Verification is journey-level. The verifier runs every oracle of the candidate's journey and credits the first failure, whatever the claim said. A vague claim in a journey with a real bug is verified with that bug's oracle. The report stays truthful about the site (the oracle's expected and observed values are shown), but the detector gets credit it may not deserve. A strict expected-failure test pins this, and `docs/EVALUATION_SCORING.md` lists the options.
 - The key is per process. A durable verifier service would need key storage.
 - The oracles are the shop's. A real staging target needs its own expected-behavior oracles before verdicts mean anything.
 - A detector can only get a finding verified if the journey actually has a failing oracle. A real bug outside the oracles stays unresolved. That is the intended precision-over-recall trade-off.

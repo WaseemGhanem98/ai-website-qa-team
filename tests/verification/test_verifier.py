@@ -183,3 +183,16 @@ async def test_report_has_severity_steps_and_evidence_without_secrets(tmp_path, 
     assert "Cart total ignores quantity" in text and PASSWORD not in text
     assert PASSWORD not in json.dumps(report.model_dump(mode="json"))
     assert report.counts == {"verified": 1, "unresolved": 0}
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Verification is journey-level: the first failing oracle is credited to any claim "
+    "in that journey. Open decision for the evaluation (see docs/EVALUATION_SCORING.md).",
+)
+async def test_unrelated_claim_is_not_credited_with_another_defect(tmp_path, signer):
+    # Only the double-discount bug is seeded; the claim is about quantity totals.
+    with shop("cart.discount_applied_twice") as (site, admin, _):
+        candidate = await detect_cart_claim(site, tmp_path / "detector")
+        verdict = await verifier(site, admin, tmp_path, signer).verify(candidate)
+    assert verdict.verdict != "reproduced", verdict.oracle_id
