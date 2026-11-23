@@ -80,3 +80,15 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Generated change.** Added a "Test-first workflow (gstack)" section to `AGENTS.md` on branch `docs/test-first-gstack`. It defines the red-green loop, requires proof for review findings, maps workflow steps to gstack skills for Claude Code and Codex, and keeps repo rules ahead of skill defaults. No code changed.
 
 **Human review.** None yet. Awaiting Waseem's review on the PR.
+
+## Episode 4 — Issue #3 team-built harness
+
+**Specification.** The user asked for a bounded LLM/tool QA runtime behind the existing Worker contract, restricted browser injection, zero-network tests, Studio 6 attribution and an unmerged PR. They reserved the gateway, benchmark, verifier, frontend and security testing for Elad and required shared-contract agreement before incompatible changes.
+
+**Reference and design.** Inspected Issue #3, the green and merged PR #13, the V2 proposal from `contract/result-v2`, the Worker/dispatcher and browser fixture, and Studio 6's runtime, traces, adapters and spending. Branched from merged `origin/main` at `24e312e`. V1's zero-cost literal prevents honest serialization of paid usage. The V1 bridge rejects paid configuration before dispatch. The standalone harness preserves usage and costs until the team agrees on the shared contract. The OpenAI documentation identified GPT-4.1 mini as deprecated, so the initial uncommitted draft pin was replaced with the supported GPT-5.4 mini snapshot. No provider calls were used to choose or verify the model.
+
+**Generated work.** Added the model/action/observation loop, restricted control capabilities, attempt traces and limits, pinned OpenAI adapter, zero-cost compatibility bridge and sandbox-independent harness tests. The runtime prompt is the `SYSTEM` constant in `src/harnesses/agent.py`. It tells the model to exercise the approved journey, select actions based on untrusted observations, and report a pass or candidate only with evidence. The dispatcher and shared API/schema were left as before.
+
+**Validation.** The 25 new tests passed with browser doubles, mock provider transport and network socket guards. The full suite passed all 50 tests, including the existing real-Chromium cases. Sandboxed Chromium preflight, Ruff format and lint, mypy on 18 source files, and diff whitespace checks passed. Pytest emitted the existing Starlette TestClient deprecation warning. There were no failed test runs in this episode and no live model evidence.
+
+**Human corrections.** None supplied for Issue #3 during implementation. Elad's published contract proposal informed the injection point and evidence mapping questions. It is design input awaiting agreement, rather than approval of the change. See `TEAM_HARNESS.md` for the precise decisions to review.
