@@ -176,3 +176,50 @@ def test_end_to_end_job_progress_result_and_screenshot(tmp_path):
         headers = client.get("/jobs").headers
         assert "default-src 'self'" in headers["content-security-policy"]
         assert headers["x-frame-options"] == "DENY"
+
+
+def test_shop_journey_shows_the_verified_report(tmp_path):
+    from benchmark.shop.app import create_shop
+
+    shop = create_shop(frozenset({"cart.total_ignores_quantity"}))
+    with benchmark_server(app=shop.app) as site:
+        api = create_app(
+            str(tmp_path / "api.sqlite3"),
+            benchmark_url=site,
+            benchmark="shop",
+            artifacts=tmp_path / "artifacts",
+        )
+        with benchmark_server(app=api) as api_url:
+            users = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+            users.add(*ALICE)
+            web = create_web(
+                users=users,
+                api_url=api_url,
+                target_url=site,
+                artifacts=tmp_path / "artifacts",
+                journeys=("login", "search", "cart"),
+            )
+            with TestClient(web) as client:
+                login(client, ALICE)
+                assert '<option value="cart">' in client.get("/jobs/new").text
+                response = client.post(
+                    "/jobs",
+                    data={"csrf": csrf(client), "authorized": "yes", "journey": "cart"},
+                    follow_redirects=False,
+                )
+                job = response.headers["location"].rsplit("/", 1)[1]
+                deadline = time.monotonic() + 150
+                page = ""
+                while time.monotonic() < deadline:
+                    page = client.get(f"/jobs/{job}").text
+                    if "Verified findings" in page:
+                        break
+                    time.sleep(0.3)
+                bad = client.post(
+                    "/jobs",
+                    data={"csrf": csrf(client), "authorized": "yes", "journey": "checkout"},
+                )
+    assert "Verified findings (1)" in page
+    assert "cart.total_reflects_quantity" in page
+    assert "Expected: Total: $24.00" in page and "Observed: Total: $12.00" in page
+    assert bad.status_code == 422

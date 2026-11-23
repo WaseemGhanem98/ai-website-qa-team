@@ -57,6 +57,7 @@ def create_web(
     artifacts: Path,
     session_ttl_seconds: float = 8 * 3600,
     secure_cookies: bool = False,
+    journeys: tuple[str, ...] = ("login",),
 ) -> FastAPI:
     api = ControlPlaneClient(api_url)
     root = artifacts.resolve()
@@ -175,12 +176,12 @@ def create_web(
             '<form method="post" action="/jobs">'
             f"{_csrf(session)}"
             f"<p>Target: <code>{escape(target_url)}</code> (fixed by the operator)</p>"
-            '<label>Journey <select name="journey"><option value="login">Login</option>'
-            "</select></label>"
+            '<label>Journey <select name="journey">'
+            + "".join(f'<option value="{escape(j)}">{escape(j.title())}</option>' for j in journeys)
+            + "</select></label>"
             '<label><input type="checkbox" name="authorized" value="yes" required> '
             "I own this target or am authorized to test it.</label>"
             '<button type="submit">Start testing</button></form>'
-            "<p>Search and Cart journeys arrive with the multi-journey contract.</p>"
         )
         return page("New job", body, session)
 
@@ -194,11 +195,12 @@ def create_web(
             return page(
                 "Forbidden", "<p>Your form expired. Reload and try again.</p>", session, status=403
             )
-        if form.get("authorized") != "yes" or form.get("journey") != "login":
+        journey = form.get("journey", "")
+        if form.get("authorized") != "yes" or journey not in journeys:
             body = '<p class="err" role="alert">Confirm authorization and pick a journey.</p>'
             return page("New job", body, session, status=422)
         try:
-            job = await api.create(target_url, "login")  # target never comes from the form
+            job = await api.create(target_url, journey)  # target never comes from the form
         except ApiError:
             return page(
                 "Unavailable", "<p>The control plane refused the job.</p>", session, status=502
@@ -214,8 +216,11 @@ def create_web(
         if not owned(session, job_id):
             return not_found(session)
         job = await api.get(job_id)
-        active = job["state"] in _ACTIVE
-        return page(f"Job {job_id[:12]}", _job_body(job, session), session, refresh=active)
+        report = await api.report(job_id) if job["state"] == "COMPLETED" else None
+        # Keep refreshing until the verified report exists, not just until the job ends.
+        waiting = job["state"] in _ACTIVE or (job["state"] == "COMPLETED" and report is None)
+        body = _job_body(job, session) + _report_body(job, report)
+        return page(f"Job {job_id[:12]}", body, session, refresh=waiting)
 
     @app.get("/jobs/{job_id}/status.json")
     async def status(request: Request, job_id: str) -> Response:
@@ -259,6 +264,37 @@ def create_web(
     return app
 
 
+def _report_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
+    if job["state"] != "COMPLETED":
+        return ""
+    if report is None:
+        return "<h2>Verification</h2><p>Independent verification is running.</p>"
+    if report.get("configured") is False:
+        return "<h2>Verification</h2><p>Independent verification is not configured for this target.</p>"
+    verified = report.get("verified", [])
+    parts = [f"<h2>Verified findings ({len(verified)})</h2>"]
+    if not verified:
+        parts.append("<p>No finding was independently reproduced.</p>")
+    for finding in verified:
+        steps = "".join(f"<li>{escape(step)}</li>" for step in finding["steps"])
+        parts.append(
+            f'<section><h3><span class="tag">{escape(finding["severity"].upper())}</span> '
+            f"{escape(finding['title'])}</h3>"
+            f"<p>Reproduced by oracle <code>{escape(finding['oracle_id'])}</code> "
+            "in a fresh browser.</p>"
+            f"<p>Expected: {escape(finding['expected'])}<br>"
+            f"Observed: {escape(finding['observed'])}</p><ol>{steps}</ol>"
+            f'<p class="warn">{escape(finding["claim"])}</p></section>'
+        )
+    unresolved = report.get("unresolved", [])
+    if unresolved:
+        items = "".join(
+            f"<li>{escape(item['title'])}: {escape(item['reason'])}</li>" for item in unresolved
+        )
+        parts.append(f"<h2>Unresolved candidates ({len(unresolved)})</h2><ul>{items}</ul>")
+    return "".join(parts)
+
+
 def _csrf(session: Session) -> str:
     return f'<input type="hidden" name="csrf" value="{escape(session.csrf)}">'
 
@@ -287,7 +323,7 @@ def _job_body(job: dict[str, Any], session: Session) -> str:
             if a.endswith(".png")
         )
         parts.append(
-            f"<h2>Result: {escape(result['outcome'])}</h2>"
+            f"<h2>Detector result: {escape(result['outcome'])}</h2>"
             '<p class="warn">Not independently verified. This is the detector\'s result, '
             "not a reproduced finding.</p>"
             f"<p>Severity: {escape(result['severity'])}</p>"

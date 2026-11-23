@@ -46,3 +46,17 @@ Tests check that every oracle passes on the clean shop and that each defect make
 - Detector workers get the shop origin through the gateway, and nothing else: no file access, no admin port, no oracle module, no manifest.
 - The defect code is in the repository. Whoever writes detector prompts or harness behavior for an evaluation must not tune them against this code or the manifest. Record who did what in the development log.
 - Reset between trials through the admin port. Each gateway attempt also starts with a fresh browser context and cookies.
+
+## Baseline detector
+
+`benchmark/shop/detector.py` is a deterministic, no-cost detector for the three journeys. It explores with the named controls and applies only generic QA checks:
+- server errors and negative amounts;
+- line items that don't add up to the subtotal, or a total that doesn't follow from subtotal and discount;
+- searches that show nothing, or miss a product the site already listed;
+- items that vanish, or a removed item that stays;
+- login outcomes that contradict the credentials it chose, and a session that survives logout.
+
+A test enforces that it never imports the oracles, the defect list, the shop app or the manifest.
+
+Measured on the seeded shop: 0 findings on the clean shop in all three journeys, and 10 of 12 seeded defects flagged. It misses `search.drops_last_result`, because it can't know a product is missing, and `cart.discount_applied_twice`, because the arithmetic stays self-consistent. It is a baseline for the single-vs-multi comparison and an offline demo path, not the AI harness.
+

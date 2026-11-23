@@ -39,5 +39,15 @@ class ControlPlaneClient:
     async def get(self, job_id: str) -> dict[str, Any]:
         return await asyncio.to_thread(self._call, "GET", f"/jobs/{job_id}")
 
+    async def report(self, job_id: str) -> dict[str, Any] | None:
+        try:
+            return await asyncio.to_thread(self._call, "GET", f"/jobs/{job_id}/report")
+        except ApiError as error:
+            if error.status == 409:
+                return None  # verification still running
+            if error.status in {404, 501}:
+                return {"configured": False}  # this control plane has no verifier
+            raise
+
     async def cancel(self, job_id: str) -> dict[str, Any]:
         return await asyncio.to_thread(self._call, "POST", f"/jobs/{job_id}/cancel")

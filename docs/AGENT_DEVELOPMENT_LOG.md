@@ -210,3 +210,19 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Generated change.** Added `docs/HANDOFF_TO_WASEEM.md` and a pointer to it in `AGENTS.md`. The notes cover the PR stack and merge order, the #15/#16 `retry_safe` fix, the files of Waseem's that #26 changed, the interfaces for #3, #5, #6, #7, #10 and #12, known gotchas, and the open joint decisions. I checked the facts against the branches: control counts per journey, evidence path format, the detector's `MISSED` set, the API run command and the factory signature. Docs only; no code changed.
 
 **Human review.** None yet.
+
+## Episode: minimal Contract v2, baseline detector and verification wiring (2026-11-21, Elad, Claude Code)
+
+**Specification.** Elad asked me to keep going and to take over Waseem's parts where they block progress, and to tell him. I told him on #16 before starting. I kept away from his core L4 work (#5, #7, #10, supervision) and built on #15 and #16 through the integration preview (#25), without pushing to his branches.
+
+**Integration preview (#25).** All open PRs merged cleanly apart from the development log. Two cross-PR failures showed up. #15's resume test needs `retry_safe=True` under #16's replay rule; that's fixed on the integration branch and flagged to Waseem. #22's web test hardcoded `login.png`; that's fixed on #22. Combined: 154 passed.
+
+**Red, then green.**
+- *v2 contract:* tests were written first and failed at collection. The models widen `journey`, and add `findings` and usage fields. The API gained a shop mode.
+- *Baseline detector:* the first green run missed `search.case_sensitive`. Comparing `mug` with `MUG` could not catch it, because both fail. A generic check replaced it: a search must find a product the site has already listed.
+- *Verification service:* tests were written first, plus a service-level case where findings captured on a seeded shop are verified against a clean one. A mutation that upgraded verdicts before the gate failed that test, because the gate rejected the altered signatures.
+- *Web report view:* written test-first. It also exposed a never-ending refresh on targets with no verifier. `/report` now returns 501 there, and the page stops waiting.
+
+**Verification.** Local: 181 passed, 1 skipped. Linux container limited to 1 CPU: 182 passed. Ruff and mypy were clean.
+
+**Human review.** None yet.

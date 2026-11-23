@@ -18,9 +18,12 @@ class State(StrEnum):
     CANCELLED = "CANCELLED"
 
 
+Journey = Literal["login", "search", "cart"]
+
+
 class JobRequest(StrictModel):
     target_url: str = Field(max_length=200)
-    journey: Literal["login"] = "login"
+    journey: Journey = "login"
     authorized: Literal[True]
     timeout_seconds: float = Field(default=20, ge=0.01, le=120, allow_inf_nan=False)
 
@@ -43,16 +46,30 @@ class JobRequest(StrictModel):
         return value.rstrip("/")
 
 
+class Finding(StrictModel):
+    """A detector's candidate bug. Untrusted until the verifier reproduces it (Contract v2)."""
+
+    finding_id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,39}$")
+    journey: Journey
+    title: str = Field(min_length=1, max_length=120)
+    claim: str = Field(default="", max_length=500)
+    evidence_ref: str = Field(min_length=1, max_length=300)  # gateway "<path>#actions=a-b"
+
+
 class Result(StrictModel):
-    journey: Literal["login"] = "login"
+    journey: Journey = "login"
     outcome: Literal["passed", "bug_candidate"]
     expected: str
     observed: str
     reproduction_steps: list[str] = Field(min_length=1)
-    severity: Literal["none", "high"]
+    severity: Literal["none", "low", "medium", "high", "critical"]
     verification: Literal["not_independently_verified"] = "not_independently_verified"
     artifacts: list[str] = Field(min_length=1)
-    cost_microusd: Literal[0] = 0
+    # Contract v2: real usage. Stored v1 results (zero cost, no findings) still validate.
+    cost_microusd: int = Field(default=0, ge=0)
+    input_tokens: int = Field(default=0, ge=0)
+    output_tokens: int = Field(default=0, ge=0)
+    findings: list[Finding] = Field(default_factory=list, max_length=50)
 
 
 class TraceEvent(StrictModel):

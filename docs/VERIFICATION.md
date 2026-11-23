@@ -57,3 +57,15 @@ A candidate is verified only when a verdict with the same job, attempt and findi
 `benchmark/shop/controls.py` lists named controls per journey, at most 16 each, the harness allowlist limit. Its docstring notes the evaluation caveat: hand-written controls encode test design.
 
 `uv run python -m scripts.demo_pipeline` runs the whole chain twice with a **scripted** detector and no model. On a seeded shop the claim is verified. On a clean shop the same claim is rejected.
+
+## In the control plane
+
+With `QA_BENCHMARK_KIND=shop` (or `create_app(benchmark="shop")`), the API runs the baseline detector for every journey, and a `VerificationService` beside the dispatcher:
+
+- **Inputs:** it picks up completed jobs and turns each `Result.findings` entry into a candidate from the gateway's records. Malformed references are listed under `invalid_findings`.
+- **Verification:** it verifies every candidate, publishes through the gate, and stores the report under (job, attempt).
+- **Endpoint:** `GET /jobs/{id}/report` returns 409 until the report exists, and 501 when the target has no verifier (the login fixture). `/health` returns 503 if the service stops.
+- **No reset in the API:** see ADR-011.
+
+The web job page shows the verified findings (severity, oracle, expected and observed values, steps, the untrusted claim) and the unresolved candidates. It keeps refreshing until the report exists.
+
