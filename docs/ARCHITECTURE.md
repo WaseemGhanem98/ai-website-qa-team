@@ -14,7 +14,7 @@ flowchart TD
   T --> G[Browser gateway — implemented, not yet wired to workers]
   P --> G
   D --> G
-  G --> W[Authorized target / local benchmark]
+  G --> W[Authorized target / local benchmark: Login fixture and shop with 12 seeded defects]
   D --> A[Local artifacts — implemented]
   T --> A
   P --> A

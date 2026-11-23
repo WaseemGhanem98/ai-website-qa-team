@@ -132,3 +132,15 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Fix.** The gateway now records the landing URL of a redirect chain and waits for the page to reach that URL and finish `domcontentloaded`. Only top-level documents affect redirect tracking. Settling is best effort and never raises.
 
 **Verification.** The same throttled container with the fixed gateway: 42 passed, twice (benchmark and gateway suites). Local: 19 gateway tests passed. Ruff and mypy were clean. A deterministic unit test for this race was not written, because the window depends on how fast the browser commits. The throttled container run is the regression check.
+
+## Episode: Issue #2 shop benchmark (2026-11-21, Elad, Claude Code)
+
+**Specification.** Issue #2 asks for resettable clean and seeded Search and Cart variants, a deterministic oracle and a fresh-state test for each, no real purchases, and public fixtures kept apart from the hidden manifest. The project overview targets about 12 seeded bugs.
+
+**Red, then green.** `tests/benchmark/test_shop.py` was written first and failed at collection. The implementation adds a synthetic shop, a 12-defect catalog, one gateway-driven oracle per defect, an admin reset app on a separate port, and a manifest loader that refuses paths inside the repository. One test failed on the first green run because it clicked "Place order" on an empty cart, which has no such button. I fixed the test, not the code. The assertions were also tightened to require `fail` rather than "not pass", so an oracle that cannot run (`inconclusive`) never counts as catching a defect.
+
+**Evidence that oracles can fail.** Twelve parameterized cases each enable one defect and require its oracle to return `fail`. All twelve oracles return `pass` on the clean shop.
+
+**Verification.** Full suite: 67 passed. Ruff lint and format, and mypy on 20 source files, passed. Smoke runs: the manifest generator wrote 21 scenarios outside the repository and refused a path inside it. The shop runner served on its port, with health on the admin port and a 404 for `/reset` on the shop port. The scripts first failed with `ModuleNotFoundError` when run as files, so they now run as `python -m scripts.<name>`.
+
+**Human review.** None yet.
