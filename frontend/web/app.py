@@ -5,6 +5,7 @@ tenant owns each job, and answers 404 for anything another tenant owns. The targ
 the operator; no form field can change it.
 """
 
+import hashlib
 import hmac
 import re
 from collections.abc import Awaitable, Callable
@@ -58,9 +59,12 @@ def create_web(
     session_ttl_seconds: float = 8 * 3600,
     secure_cookies: bool = False,
     journeys: tuple[str, ...] = ("login",),
+    verification_artifacts: Path | None = None,
 ) -> FastAPI:
     api = ControlPlaneClient(api_url)
     root = artifacts.resolve()
+    # The API's shop verifier writes under <artifacts>/verification (src/api/app.py).
+    verifier_root = (verification_artifacts or artifacts / "verification").resolve()
     app = FastAPI(title="AI Website QA Team", docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
@@ -219,7 +223,8 @@ def create_web(
         report = await api.report(job_id) if job["state"] == "COMPLETED" else None
         # Keep refreshing until the verified report exists, not just until the job ends.
         waiting = job["state"] in _ACTIVE or (job["state"] == "COMPLETED" and report is None)
-        body = _job_body(job, session) + _report_body(job, report)
+        # The reproduced findings lead. The detector's own result is context, not the answer.
+        body = _job_summary(job, session) + _report_body(job, report) + _detector_body(job)
         return page(f"Job {job_id[:12]}", body, session, refresh=waiting)
 
     @app.get("/jobs/{job_id}/status.json")
@@ -261,7 +266,55 @@ def create_web(
                 return FileResponse(path, media_type="image/png")
         return not_found(session)
 
+    @app.get("/jobs/{job_id}/findings/{finding}/evidence/{index}")
+    async def evidence(request: Request, job_id: str, finding: int, index: int) -> Response:
+        session = current(request)
+        if session is None or not owned(session, job_id):
+            return not_found(session)
+        job = await api.get(job_id)
+        report = await api.report(job_id) if job["state"] == "COMPLETED" else None
+        verified = (report or {}).get("verified", [])
+        if not 0 <= finding < len(verified):
+            return not_found(session)
+        refs = _evidence(verified[finding])
+        if not 0 <= index < len(refs):
+            return not_found(session)
+        who, ref = refs[index]
+        content = _read_evidence(ref, root if who == "Detector" else verifier_root, job_id, who)
+        if content is None:
+            return not_found(session)
+        return Response(content, media_type="image/png")
+
     return app
+
+
+def _evidence(finding: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """Detector then verifier evidence, indexed the same way by the page and the route."""
+    return [("Detector", ref) for ref in finding.get("detector_evidence", [])] + [
+        ("Verifier", ref) for ref in finding.get("verifier_evidence", [])
+    ]
+
+
+def _shown(ref: dict[str, Any]) -> bool:
+    # Traces record typed values, so only plain screenshots are ever shown.
+    return (
+        ref.get("kind") == "screenshot"
+        and not ref.get("sensitive", True)
+        and str(ref.get("path", "")).endswith(".png")
+    )
+
+
+def _read_evidence(ref: dict[str, Any], base: Path, job_id: str, who: str) -> bytes | None:
+    if not _shown(ref) or (who == "Detector" and ref.get("job_id") != job_id):
+        return None
+    path = (base / str(ref["path"])).resolve()
+    if not path.is_relative_to(base) or not path.is_file():
+        return None
+    content = path.read_bytes()
+    # Serve only the bytes the signed verdict and report refer to.
+    if not hmac.compare_digest(hashlib.sha256(content).hexdigest(), str(ref.get("sha256", ""))):
+        return None
+    return content
 
 
 def _report_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
@@ -275,8 +328,14 @@ def _report_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
     parts = [f"<h2>Verified findings ({len(verified)})</h2>"]
     if not verified:
         parts.append("<p>No finding was independently reproduced.</p>")
-    for finding in verified:
+    for number, finding in enumerate(verified):
         steps = "".join(f"<li>{escape(step)}</li>" for step in finding["steps"])
+        shots = "".join(
+            f'<img alt="{who} screenshot {escape(Path(str(ref["path"])).name)}" '
+            f'src="/jobs/{escape(job["id"])}/findings/{number}/evidence/{index}">'
+            for index, (who, ref) in enumerate(_evidence(finding))
+            if _shown(ref)
+        )
         parts.append(
             f'<section><h3><span class="tag">{escape(finding["severity"].upper())}</span> '
             f"{escape(finding['title'])}</h3>"
@@ -284,7 +343,7 @@ def _report_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
             "in a fresh browser.</p>"
             f"<p>Expected: {escape(finding['expected'])}<br>"
             f"Observed: {escape(finding['observed'])}</p><ol>{steps}</ol>"
-            f'<p class="warn">{escape(finding["claim"])}</p></section>'
+            f'<p class="warn">{escape(finding["claim"])}</p>{shots}</section>'
         )
     unresolved = report.get("unresolved", [])
     if unresolved:
@@ -299,7 +358,7 @@ def _csrf(session: Session) -> str:
     return f'<input type="hidden" name="csrf" value="{escape(session.csrf)}">'
 
 
-def _job_body(job: dict[str, Any], session: Session) -> str:
+def _job_summary(job: dict[str, Any], session: Session) -> str:
     state = job["state"]
     parts = [
         f'<p>State: <span class="tag">{escape(state)}</span> · attempt {int(job["attempt"])}</p>',
@@ -313,6 +372,11 @@ def _job_body(job: dict[str, Any], session: Session) -> str:
         )
     if job.get("error_code"):
         parts.append(f'<p class="err">Error: {escape(job["error_code"])}</p>')
+    return "".join(parts)
+
+
+def _detector_body(job: dict[str, Any]) -> str:
+    parts = []
     result = job.get("result")
     if result:
         steps = "".join(f"<li>{escape(step)}</li>" for step in result["reproduction_steps"])

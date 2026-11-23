@@ -1,15 +1,18 @@
 """Web tier: authentication, tenant isolation, job workflow and artifact access."""
 
+import hashlib
 import re
 import time
 from contextlib import contextmanager
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from frontend.web.app import create_web
 from frontend.web.users import UserStore
+from scripts.run_web import build_web
 from src.api.app import create_app
 from tests.conftest import benchmark_server
 
@@ -219,7 +222,94 @@ def test_shop_journey_shows_the_verified_report(tmp_path):
                     "/jobs",
                     data={"csrf": csrf(client), "authorized": "yes", "journey": "checkout"},
                 )
+                # The finding's own evidence: the detector step that showed the bug and the
+                # verifier's oracle failure, served by report index rather than by path.
+                shots = re.findall(
+                    rf'<img alt="(Detector|Verifier) screenshot ([^"]+)" '
+                    rf'src="(/jobs/{job}/findings/\d+/evidence/\d+)"',
+                    page,
+                )
+                served = {name: client.get(url) for _, name, url in shots}
+                assert all(
+                    r.status_code == 200 and r.content.startswith(b"\x89PNG")
+                    for r in served.values()
+                )
+                for missing in (
+                    f"/jobs/{job}/findings/0/evidence/99",
+                    f"/jobs/{job}/findings/9/evidence/0",
+                ):
+                    assert client.get(missing).status_code == 404
+                # A screenshot changed after verification no longer matches its signed hash.
+                verifier_url = next(url for who, _, url in shots if who == "Verifier")
+                index = int(verifier_url.rsplit("/", 1)[1])
+                report_json = httpx.get(f"{api_url}/jobs/{job}/report").json()
+                detector_count = len(report_json["verified"][0]["detector_evidence"])
+                ref = report_json["verified"][0]["verifier_evidence"][index - detector_count]
+                tampered = tmp_path / "artifacts" / "verification" / ref["path"]
+                tampered.write_bytes(tampered.read_bytes() + b"tampered")
+                assert client.get(verifier_url).status_code == 404
+            with TestClient(web) as bob_client:
+                users.add(*BOB)
+                login(bob_client, BOB)
+                assert bob_client.get(shots[0][2]).status_code == 404
     assert "Verified findings (1)" in page
     assert "cart.total_reflects_quantity" in page
     assert "Expected: Total: $24.00" in page and "Observed: Total: $12.00" in page
+    # The reproduced finding leads; the detector's unverified result comes after it.
+    assert page.index("Verified findings") < page.index("Detector result")
+    assert {who for who, _, _ in shots} == {"Detector", "Verifier"}
+    assert any("set_mug_quantity_two" in name for name in served)
+    assert any("oracle-failure" in name for name in served)
     assert bad.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("argv", "environ", "offered"),
+    [
+        ([], {}, {"login"}),
+        ([], {"QA_BENCHMARK_KIND": "shop"}, {"login", "search", "cart"}),
+        (["--journeys", "cart,search"], {"QA_BENCHMARK_KIND": "shop"}, {"search", "cart"}),
+    ],
+)
+def test_runner_offers_the_journeys_of_the_benchmark(tmp_path, argv, environ, offered):
+    # The documented runner must expose what the API runs, or users can only start Login jobs.
+    db = str(tmp_path / "web.sqlite3")
+    UserStore(db, iterations=1000).add(*ALICE)
+    web = build_web(["--db", db, "--artifacts", str(tmp_path), *argv], environ)
+    with TestClient(web) as client:
+        login(client, ALICE)
+        page = client.get("/jobs/new").text
+    assert set(re.findall(r'<option value="([a-z]+)"', page)) == offered
+
+
+def test_runner_rejects_unknown_journeys(tmp_path):
+    with pytest.raises(SystemExit):
+        build_web(["--db", str(tmp_path / "web.sqlite3"), "--journeys", "login,checkout"], {})
+
+
+def test_evidence_reader_serves_only_hashed_screenshots_inside_its_root(tmp_path):
+    from frontend.web.app import _read_evidence
+
+    base = tmp_path / "artifacts"
+    (base / ("a" * 32) / "1").mkdir(parents=True)
+    shot = base / ("a" * 32) / "1" / "010-step.png"
+    shot.write_bytes(b"\x89PNG fake")
+    outside = tmp_path / "secret.png"
+    outside.write_bytes(b"\x89PNG outside")
+
+    def ref(path: str, data: bytes, **extra: object) -> dict[str, object]:
+        digest = hashlib.sha256(data).hexdigest()
+        fields = {"kind": "screenshot", "path": path, "sha256": digest, "job_id": "a" * 32}
+        return fields | {"sensitive": False} | extra
+
+    good = ref(f"{'a' * 32}/1/010-step.png", shot.read_bytes())
+    assert _read_evidence(good, base.resolve(), "a" * 32, "Detector") == shot.read_bytes()
+    rejected = [
+        (ref("../secret.png", outside.read_bytes()), "Verifier"),  # escapes the root
+        (good | {"sensitive": True}, "Verifier"),
+        (good | {"kind": "trace"}, "Verifier"),
+        (good | {"sha256": "0" * 64}, "Verifier"),
+        (good | {"job_id": "b" * 32}, "Detector"),  # another job's detector evidence
+    ]
+    for candidate, who in rejected:
+        assert _read_evidence(candidate, base.resolve(), "a" * 32, who) is None, candidate

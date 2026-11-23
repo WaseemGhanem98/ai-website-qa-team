@@ -282,3 +282,43 @@ Human review of the integration candidate: pending. Prior approvals for #15 and 
 The loopback pipeline, verifier, API reporting and vague-control selection passed 27 tests with the original one strict xfail. It includes concurrent scripted Search/Cart workers using the ledger, persisted attempt-owned artifacts, and separately signed reports. A final approval regression reopened the store with default settings after cancellation. It initially consumed the approval because the live-attempt flag was process-local. A SQLite migration now persists the flag on each scoped approval. The final focused boundary/harness/policy/evaluator suite passed 56 tests. Ruff lint and format and mypy passed on 52 source files.
 
 Full-suite red run: 226 passed, one existing xfail, and the gateway popup containment case failed. Its same-origin popup reached the synthetic account endpoint before the Page event. A targeted run reproduced the missing denial, then the strengthened canary assertion reproduced one account hit. This candidate proposes an explicitly joint-reviewed gateway fix: reject requests without a proven managed page before fetch, settle scheduled popup closes before returning an action, and handle target-closed errors in fetch cleanup. The regression retains all prior assertions and adds zero popup endpoint hits. An offline timeout probe separately confirmed an actual TIMED_OUT job, closed mock gateway and retained 26 micro-USD synthetic in-flight reservation.
+
+## Episode: end-to-end UI run on the release candidate, and three web-tier fixes (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad asked me to run the whole product flow end to end in a real browser on the #32 candidate, then to fix what it found.
+
+**End-to-end run.** Loopback only, on #32 plus #35's gateway fixes. The shop ran with `BENCHMARK_DEFECTS=cart.total_ignores_quantity`, the API in shop mode, and the web tier as a generated test operator. The built-in browser drove the UI.
+- **Login:** the detector passed, with 0 verified findings.
+- **Search:** the detector passed, with 0 verified findings.
+- **Cart:** the detector raised a `bug_candidate`, and the report showed one verified finding. The oracle `cart.total_reflects_quantity` reproduced it in a fresh browser: expected `Total: $24.00`, observed `Total: $12.00`, with 4 replay steps.
+- Each job went from queued to completed in about 1–2 s.
+- Not exercised from the UI: Cancel, because jobs finish before it can be clicked. Existing tests cover cancel and tenant isolation.
+
+**Gaps found.**
+1. `scripts/run_web.py` never passed `journeys`, so the documented runner offered only Login.
+2. The page put the detector's unverified result above the verified findings.
+3. The page showed only the detector's last five screenshots. The step that showed the defect (`010-set_mug_quantity_two`) and the verifier's screenshots were never shown, though the report carries them as `detector_evidence` and `verifier_evidence`.
+
+**Red, then green.**
+- `uv run pytest -q tests/frontend/test_web.py` first failed at collection: `cannot import name 'build_web' from 'scripts.run_web'`.
+- After the runner change, `test_shop_journey_shows_the_verified_report` failed with `StopIteration`: the page had no verifier screenshot.
+- Implemented:
+  - `build_web` and `--journeys` in the runner, defaulting from `QA_BENCHMARK_KIND` and validated against `Journey`;
+  - the page order: summary, then verified findings, then detector result, then timeline;
+  - `/jobs/{id}/findings/{n}/evidence/{m}`, which serves report evidence by index, only non-sensitive PNG screenshots, inside the detector or verifier root, with a matching SHA-256, and detector evidence only from the same job.
+- Green: 13 web-tier tests passed. Two new runner tests cover the kind-based default, the explicit `--journeys` and rejection of unknown names. One new unit test covers the evidence reader. The shop end-to-end test now also checks the order, that the evidence loads, out-of-range indexes, a tampered verifier screenshot and another tenant.
+- I then repeated the browser run with the real runner, `QA_BENCHMARK_KIND=shop python -m scripts.run_web`. Cart was offered, the verified finding came first, and all three of its screenshots loaded: `010-set_mug_quantity_two`, `005-replay` and `006-oracle-failure`.
+
+**Mutation checks.** Each of these failed a test:
+- detector result rendered before verified findings;
+- no hash check;
+- no root containment;
+- sensitive evidence allowed;
+- detector evidence accepted from any job;
+- the runner ignoring `QA_BENCHMARK_KIND`.
+
+**Full checks.** `uv run pytest -q`: 231 passed, 1 skipped, 1 xfailed (the existing strict attribution xfail). `ruff check`, `ruff format --check` and `mypy` passed.
+
+**Instructor approval.** Elad shared the instructor's reply. It is recorded separately in `docs/INSTRUCTOR_APPROVAL.md`.
+
+**Human review.** None yet.
