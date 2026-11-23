@@ -47,3 +47,13 @@ A candidate is verified only when a verdict with the same job, attempt and findi
 - The key is per process. A durable verifier service would need key storage.
 - The oracles are the shop's. A real staging target needs its own expected-behavior oracles before verdicts mean anything.
 - A detector can only get a finding verified if the journey actually has a failing oracle. A real bug outside the oracles stays unresolved. That is the intended precision-over-recall trade-off.
+
+## From the team harness to a candidate
+
+`src/browser/tools.py` adapts the gateway to the #15 harness tools. `gateway_factory(...)` returns the attempt-bound browser factory that `AgentHarness` expects. `GatewayTools.activate(control)` runs a named control's fixed gateway actions, then returns a bounded observation and an evidence reference of the form `<screenshot path>#actions=<first>-<last>`. A blocked or failed control returns no evidence, so a policy refusal can't be cited as a bug.
+
+`src/verification/candidates.py` turns a harness report's evidence reference into a `Candidate`. It uses only the gateway's records: the screenshot must be the logged evidence of the cited action in that attempt, and the cited actions are every successful replayable gateway action up to it. This answers question 2 in Waseem's TEAM_HARNESS.md: gateway IDs are authoritative, and the reference carries them.
+
+`benchmark/shop/controls.py` lists named controls per journey, at most 16 each, the harness allowlist limit. Its docstring notes the evaluation caveat: hand-written controls encode test design.
+
+`uv run python -m scripts.demo_pipeline` runs the whole chain twice with a **scripted** detector and no model. On a seeded shop the claim is verified. On a clean shop the same claim is rejected.

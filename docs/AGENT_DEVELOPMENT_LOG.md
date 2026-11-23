@@ -190,3 +190,15 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Compatibility.** In a throwaway worktree, the #16 branch was merged with #18 and this worker: 61 passed, 1 skipped (Linux-only). #16's process supervisor accepted the new artifact paths.
 
 **Human review.** None yet.
+
+## Episode: harness adapter, candidate builder and pipeline demo (2026-11-21, Elad, Claude Code)
+
+**Specification.** Elad asked me to keep building in parallel with Waseem. The adapter connects the #15 harness tool protocol to the gateway. The candidate builder answers TEAM_HARNESS.md question 2 (harness actions to gateway action IDs). A demo shows the full chain for the presentation.
+
+**Red, then green.** `tests/integration/test_pipeline.py` was written first and failed at collection. After implementation, one assertion was wrong: I had assumed an evidence range starts at action 1, but it covers only that control's actions. I corrected the test, not the code. `tests/integration/test_demo_pipeline.py` was then written first for the demo script and also failed at collection before the script existed.
+
+**Integration with #15.** The harness test is skipped until #15 merges. In a throwaway worktree with #15 merged, it passed: a scripted model drove Waseem's real `AgentHarness` through the gateway, and the candidate was verified by the oracle. The combined suite there had 129 passed and mypy was clean. Nothing was pushed to his branch.
+
+**Demo run.** Seeded shop: the verifier reports `reproduced` (`cart.total_reflects_quantity: fail`), and the gate publishes 1 finding. Clean shop: `not_reproduced`, with all 5 cart oracles passing. The Markdown report showed `&quot;` entities, so quotes are no longer HTML-escaped there. `<`, `>` and `&` still are.
+
+**Human review.** None yet.
