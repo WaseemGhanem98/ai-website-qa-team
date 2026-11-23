@@ -226,3 +226,13 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Finding (reproduced).** While defining the matching rule, I checked how the verifier attributes oracles. A quantity-total claim on a shop seeded only with `cart.discount_applied_twice` was verified with `cart.discount_applied_once`. I reproduced this with a test first, then kept it as a strict expected failure (`test_unrelated_claim_is_not_credited_with_another_defect`). This is an evaluation-validity question for both teammates, so the verifier was not changed. Options are in `docs/EVALUATION_SCORING.md`.
 
 **Human review.** None yet.
+
+## Overnight session — Issue #10 offline evaluation
+
+The user requested a matched width experiment without changing Elad's scorer or hiding attribution weakness. Branched from #27 at `4c783a9` so this diff contains only runner orchestration, tests and its documentation. Model-facing assignments receive the public journeys and budgets, while the trusted evaluator loads and scores the private manifest. Receipts omit hidden scenario content.
+
+Test-first evidence: `uv run pytest -q tests/evaluation` initially failed to collect because the runner did not exist. The first implementation passed three cases. A fourth failed when an executor's `CancelledError` aborted the matrix. The runner now isolates the executor task and preserves worker cancellation as an infrastructure failure while propagating experiment shutdown. A later test failed on missing per-worker seeds and summary latency. Added separate worker seeds and p50/p95 in the arm summary. The runner exposes the optional fixed vague-claim arm with synthetic report fixtures. It does not claim bug-level recall or change the strict verifier xfail.
+
+Human review: none yet. Elad's existing scorer, joint attribution questions and strict expected failure are preserved. No model calls or hidden-manifest detector tuning took place.
+
+Issue #10 green evidence: the runner and unchanged scorer passed 16 focused tests. Ruff lint/format, mypy on 46 source files and diff checks passed. The full stacked suite was started on the same branch before the final receipt-only assertions were added. Hosted CI will validate the pushed revision.
