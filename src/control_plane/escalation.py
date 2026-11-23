@@ -55,8 +55,9 @@ class ApprovalEvent:
 
 
 class Escalations:
-    def __init__(self, path: str):
+    def __init__(self, path: str, *, require_live_attempt: bool = False):
         self.path = path
+        self._require_live_attempt = require_live_attempt
         with transaction(path) as db:
             db.execute("""CREATE TABLE IF NOT EXISTS approvals (
                 id TEXT PRIMARY KEY, tenant TEXT NOT NULL, job TEXT NOT NULL, worker TEXT NOT NULL,
@@ -82,6 +83,8 @@ class Escalations:
             if cancelled:
                 raise ApprovalError("attempt_cancelled")
             now = time()
+            if self._require_live_attempt and not self._live(db, scope, now):
+                raise ApprovalError("attempt_inactive")
             db.execute(
                 "INSERT INTO approvals VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (
@@ -177,15 +180,28 @@ class Escalations:
                 )
             ]
 
-    @classmethod
-    def _expire(cls, db: sqlite3.Connection, tenant: str, now: float) -> None:
+    @staticmethod
+    def _live(db: sqlite3.Connection, scope: ApprovalScope, now: float) -> bool:
+        return (
+            db.execute(
+                """SELECT 1 FROM jobs j JOIN attempts a ON a.job_id=j.id AND a.number=j.attempt
+               WHERE j.id=? AND j.attempt=? AND j.worker=? AND j.state='RUNNING'
+                 AND a.state='RUNNING' AND a.lease_until>?""",
+                (scope.job, scope.attempt, scope.worker, now),
+            ).fetchone()
+            is not None
+        )
+
+    def _expire(self, db: sqlite3.Connection, tenant: str, now: float) -> None:
         rows = db.execute(
-            """SELECT id FROM approvals WHERE tenant=? AND expires<=?
-                             AND state IN ('pending','approved')""",
-            (tenant, now),
+            "SELECT * FROM approvals WHERE tenant=? AND state IN ('pending','approved')",
+            (tenant,),
         ).fetchall()
         for row in rows:
-            cls._update(db, row["id"], "expired", "system", now)
+            if row["expires"] <= now:
+                self._update(db, row["id"], "expired", "system", now)
+            elif self._require_live_attempt and not self._live(db, self._approval(row).scope, now):
+                self._update(db, row["id"], "cancelled", "system", now)
 
     @classmethod
     def _update(cls, db: sqlite3.Connection, key: str, state: str, actor: str, now: float) -> None:

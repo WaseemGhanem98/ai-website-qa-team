@@ -6,13 +6,14 @@ the replayable gateway actions up to that screenshot. Nothing the model wrote de
 actions or files are cited.
 """
 
-import json
 import re
+from hashlib import file_digest
 from pathlib import Path
 
 from pydantic import ValidationError
 
 from src.browser.gateway import EvidenceRef
+from src.control_plane.evidence import EvidenceError, attempt_file, read_attempt_actions
 from src.verification.models import Candidate, Journey
 
 _REFERENCE = re.compile(
@@ -37,25 +38,47 @@ def candidate_from_evidence(
     claim: str,
     evidence_ref: str | None,
 ) -> Candidate:
-    match = _REFERENCE.fullmatch(evidence_ref or "")
+    if not evidence_ref or len(evidence_ref) > 300:
+        raise CandidateError("malformed_evidence_ref")
+    match = _REFERENCE.fullmatch(evidence_ref)
     if match is None:
         raise CandidateError("malformed_evidence_ref")
     if not match["path"].startswith(f"{job_id}/{attempt}/"):
         raise CandidateError("evidence_from_other_attempt")
-    last = int(match["last"])
-    log = artifacts.resolve() / job_id / str(attempt) / "actions.jsonl"
+    first, last = int(match["first"]), int(match["last"])
+    if not 1 <= first <= last:
+        raise CandidateError("invalid_action_range")
     try:
-        entries = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
-    except OSError:
-        raise CandidateError("action_log_missing") from None
-    shot = next((e for e in entries if e["action_id"] == last), None)
-    if shot is None or shot.get("kind") != "screenshot" or not shot.get("evidence"):
-        raise CandidateError("evidence_not_logged")
-    if shot["evidence"]["path"] != match["path"]:
-        raise CandidateError("evidence_mismatch")
+        entries = read_attempt_actions(artifacts, job_id, attempt)
+        path = attempt_file(artifacts, job_id, attempt, artifacts / match["path"])
+        shot = entries.get(last)
+        if first not in entries or shot is None or shot["kind"] != "screenshot":
+            raise CandidateError("evidence_not_logged")
+        proof = EvidenceRef.model_validate(shot.get("evidence"))
+        if (
+            proof.path,
+            proof.job_id,
+            proof.attempt,
+            proof.kind,
+            proof.action_id,
+            proof.sensitive,
+        ) != (
+            match["path"],
+            job_id,
+            attempt,
+            "screenshot",
+            last,
+            False,
+        ):
+            raise CandidateError("evidence_mismatch")
+        with path.open("rb") as handle:
+            if file_digest(handle, "sha256").hexdigest() != proof.sha256:
+                raise CandidateError("evidence_modified")
+    except (EvidenceError, OSError, ValidationError):
+        raise CandidateError("invalid_attempt_evidence") from None
     cited = tuple(
         e["action_id"]
-        for e in entries
+        for e in entries.values()
         if e["action_id"] <= last and e["outcome"] == "ok" and e["kind"] in _REPLAYABLE
     )
     if not cited:
@@ -69,7 +92,7 @@ def candidate_from_evidence(
             title=title[:120] or "Untitled finding",
             claim=claim[:500],
             action_ids=cited,
-            evidence=(EvidenceRef.model_validate(shot["evidence"]),),
+            evidence=(proof,),
         )
     except ValidationError:
         raise CandidateError("invalid_candidate") from None

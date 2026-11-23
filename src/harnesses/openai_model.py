@@ -6,6 +6,7 @@ import os
 import httpx
 
 from src.control_plane.budget import RateCard
+from src.harnesses.budgeted_model import consume_reserved_call
 from src.harnesses.contracts import HarnessError, JsonObject, ModelCall, Pricing
 
 _MODEL = "gpt-5.4-mini-2026-03-17"
@@ -30,6 +31,7 @@ class OpenAIModel:
     async def call(
         self, system: str, history: list[JsonObject], tools: list[JsonObject]
     ) -> ModelCall:
+        consume_reserved_call(self)
         api_key = os.environ.get("OPENAI_API_KEY", "").strip()
         if not api_key:
             raise HarnessError("provider_not_configured")

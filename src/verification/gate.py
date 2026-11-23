@@ -1,5 +1,6 @@
 """Fan-in gate: the only path from a detector candidate to a published, verified finding."""
 
+from collections import Counter
 from collections.abc import Sequence
 
 from src.control_plane.models import StrictModel
@@ -33,9 +34,17 @@ class Gate:
     ) -> GateOutcome:
         verified: list[Published] = []
         unresolved: list[Unresolved] = []
+        identities = Counter((item.job_id, item.attempt, item.finding_id) for item in candidates)
         for candidate in candidates:
             if candidate.job_id != job_id:
                 unresolved.append(Unresolved(candidate=candidate, verdict=None, reason="wrong_job"))
+                continue
+            if identities[(candidate.job_id, candidate.attempt, candidate.finding_id)] != 1:
+                unresolved.append(
+                    Unresolved(
+                        candidate=candidate, verdict=None, reason="duplicate_finding_identity"
+                    )
+                )
                 continue
             matching = [
                 v

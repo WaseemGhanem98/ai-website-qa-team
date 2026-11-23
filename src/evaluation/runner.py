@@ -227,7 +227,7 @@ async def _execute(task: WorkerAssignment, executor: Executor, deadline: float) 
         )
     except Exception:
         return MeasuredWorker(
-            WorkerReceipt("infrastructure_failure"), clock.time() - start, "executor_failed"
+            WorkerReceipt("infrastructure_failure"), clock.time() - start, "executor_failed", False
         )
 
 

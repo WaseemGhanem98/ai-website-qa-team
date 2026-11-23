@@ -163,3 +163,19 @@ async def test_worker_self_cancellation_does_not_abort_trial_matrix(tmp_path):
     assert arm["attempted_trials"] == 2
     assert arm["infrastructure_trials"] == 2
     assert arm["worker_counts"]["infrastructure_failure"] == 2
+
+
+async def test_executor_exception_leaves_usage_unobserved(tmp_path):
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            raise RuntimeError("no receipt")
+
+        yield execute
+
+    run = await run_experiment(
+        plan(tmp_path, repetitions=1, arms=Arms((1,))), prepare, tmp_path / "out"
+    )
+    arm = run["arms"]["agents-1"]
+    assert arm["infrastructure_trials"] == 2
+    assert arm["workers_without_usage"] == 2

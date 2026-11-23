@@ -8,7 +8,6 @@ Verdicts are HMAC-signed so the publish gate can reject anything the verifier di
 
 import hashlib
 import hmac
-import json
 import secrets
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
@@ -19,6 +18,7 @@ from playwright.async_api import Error as PlaywrightError
 from pydantic import ValidationError
 
 from src.browser.gateway import ActionRequest, EvidenceRef, Gateway, Scope
+from src.control_plane.evidence import EvidenceError, read_attempt_actions
 from src.verification.models import Candidate, OracleSuite, OracleVerdict, Verdict
 
 _REPLAYABLE = ("kind", "path", "locator", "value", "secret_ref", "key", "label")
@@ -83,6 +83,8 @@ class Verifier:
         }
         try:
             actions = self._checked_actions(candidate)
+        except (OSError, RuntimeError):
+            return self._signed(base, verdict="rejected_evidence", reason="evidence_unreadable")
         except _Rejected as rejection:
             return self._signed(base, verdict="rejected_evidence", reason=str(rejection))
 
@@ -149,15 +151,10 @@ class Verifier:
                 raise _Rejected("evidence_missing")
             if hashlib.sha256(path.read_bytes()).hexdigest() != ref.sha256:
                 raise _Rejected("evidence_modified")
-        log = attempt_dir / "actions.jsonl"
-        if not log.is_file():
-            raise _Rejected("action_log_missing")
-        entries: dict[int, dict[str, object]] = {}
-        for line in log.read_text(encoding="utf-8").splitlines():
-            entry = json.loads(line)
-            if entry.get("job_id") != candidate.job_id or entry.get("attempt") != candidate.attempt:
-                raise _Rejected("action_log_mismatch")
-            entries[int(entry["action_id"])] = entry
+        try:
+            entries = read_attempt_actions(self.detector_root, candidate.job_id, candidate.attempt)
+        except EvidenceError:
+            raise _Rejected("invalid_action_log") from None
         if any(action_id not in entries for action_id in candidate.action_ids):
             raise _Rejected("unknown_action")
         requests: list[ActionRequest] = []

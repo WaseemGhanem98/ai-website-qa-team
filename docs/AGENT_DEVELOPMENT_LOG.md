@@ -270,3 +270,11 @@ The user requested an offline, provider-neutral lifecycle slice after budget and
 Test-first evidence: the new test module failed to collect because `src.harnesses.production` did not yet exist. After implementation, 32 harness tests passed including scope refusal, opaque evidence handling, invalid provider output, nonzero V1 cost denial, timeout, and cancellation. Ruff exposed an unused local in the initial fixture and it was removed. A fresh offline uv environment could not install an uncached Playwright wheel. Reused the existing frozen environment with no sync and passed all 57 tests, Ruff lint/format and mypy. No provider was run.
 
 Human review: none yet. Instructor and joint integration decisions are listed in `PRODUCTION_HARNESS_PREP.md`.
+
+## Full integration candidate — release review
+
+Replayed the source PR deltas listed in INTEGRATION_READINESS from green main. Read the current handoff and all source PR checks and threads. #25 was used only to calculate #26's diff base. It is absent from branch ancestry. No published source branch moved. All source patches applied without a source conflict. Independently appended development entries were kept.
+
+Test-first evidence: the combined harness resume test failed with `retry_not_authorized` before the fixture-only opt-in. New regressions failed on absent V2 evidence projection, malformed JSON escaping rejection, accepted outward action-log symlink and inverted range, raw OpenAI mock transport without a reservation, absent live-attempt approval revocation, and absent metering marked as observed. A separate gate regression showed one signed verdict credited twice when candidate identities were duplicated. The corrected focused boundary, harness, policy and evaluator selection passed 55 tests, and the duplicate-identity regression passed with the updated boundary suite. The first evidence fixture was missing required screenshot kind and action ID fields and was corrected before the reproducible red run. The fixed vague-claim control and strict unrelated-claim xfail are retained.
+
+Human review of the integration candidate: pending. Prior approvals for #15 and #16 were observed. The candidate and verifier/gate edits need joint review. No live models, external test targets, paid calls, or deployment were used.

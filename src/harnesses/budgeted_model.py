@@ -1,7 +1,26 @@
 """Bind a model request path to operator-provisioned durable budget accounts."""
 
+import asyncio
+from contextvars import ContextVar
+
 from src.control_plane.budget import Account, BudgetError, BudgetLedger, RateCard
 from src.harnesses.contracts import HarnessError, JsonObject, Model, ModelCall, Pricing
+
+_reservation: ContextVar[tuple[object, asyncio.Task[object] | None] | None] = ContextVar(
+    "durable_model_reservation",
+    default=None,
+)
+
+
+def consume_reserved_call(model: object) -> None:
+    authorization = _reservation.get()
+    if (
+        authorization is None
+        or authorization[0] is not model
+        or authorization[1] is not asyncio.current_task()
+    ):
+        raise HarnessError("durable_budget_required")
+    _reservation.set(None)
 
 
 class BudgetedModel:
@@ -36,7 +55,11 @@ class BudgetedModel:
             self._ledger.mark_sent(key)
         except BudgetError as error:
             raise HarnessError(str(error)) from None
-        response = await self._model.call(system, history, tools)
+        token = _reservation.set((self._model, asyncio.current_task()))
+        try:
+            response = await self._model.call(system, history, tools)
+        finally:
+            _reservation.reset(token)
         self._ledger.settle(
             key, input_tokens=response.input_tokens, output_tokens=response.output_tokens
         )

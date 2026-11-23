@@ -1,20 +1,26 @@
-"""Zero-cost compatibility bridge for the existing Login Worker and Result."""
+"""Project team harness results onto the V2 supervisor and verifier contracts."""
 
 import asyncio
+from pathlib import Path
 from uuid import UUID
 
-from src.control_plane.models import Job, Result
+from src.control_plane.evidence import EvidenceError, attempt_file
+from src.control_plane.models import Finding, Job, Result
 from src.harnesses.agent import AgentHarness
-from src.harnesses.contracts import Assignment, HarnessError
+from src.harnesses.contracts import Assignment, AttemptResult, HarnessError
+from src.verification.candidates import CandidateError, candidate_from_evidence
 
 
 class TeamAgentWorker:
     name = "team-agent-login"
 
-    def __init__(self, harness: AgentHarness):
-        if harness.model.pricing.reservation or harness.limits.cost_microusd:
+    def __init__(self, harness: AgentHarness, *, gateway_artifacts: Path | None = None):
+        if gateway_artifacts is None and (
+            harness.model.pricing.reservation or harness.limits.cost_microusd
+        ):
             raise ValueError("v1_result_requires_zero_cost")
         self.harness = harness
+        self._gateway_artifacts = gateway_artifacts
         self._active: dict[str, asyncio.Task[object]] = {}
         self._states: dict[str, str] = {}
 
@@ -31,20 +37,15 @@ class TeamAgentWorker:
                     job_id=UUID(task.id),
                     attempt=task.attempt,
                     origin=task.request.target_url,
-                    objective="Exercise login with the preauthorized test account. Expect access.",
+                    objective={
+                        "login": "Exercise login with the preauthorized test account.",
+                        "search": "Exercise search and inspect the results.",
+                        "cart": "Exercise the cart and inspect totals and quantities.",
+                    }[task.request.journey],
                     timeout_seconds=task.request.timeout_seconds,
                 )
             )
-            if result.cost_microusd:
-                raise HarnessError("v1_result_requires_zero_cost")
-            projected = Result(
-                outcome=result.outcome,
-                expected=result.expected,
-                observed=result.observed,
-                reproduction_steps=list(result.steps),
-                severity="high" if result.outcome == "bug_candidate" else "none",
-                artifacts=[result.evidence_ref, result.trace_ref],
-            )
+            projected = self._project(task, result)
         except asyncio.CancelledError:
             self._states[task.id] = "cancelled"
             raise
@@ -59,6 +60,60 @@ class TeamAgentWorker:
             return projected
         finally:
             self._active.pop(task.id, None)
+
+    def _project(self, task: Job, result: AttemptResult) -> Result:
+        artifacts = [result.evidence_ref, result.trace_ref]
+        findings: list[Finding] = []
+        root = self._gateway_artifacts
+        if root is not None:
+            try:
+                screenshot, trace = self._checked_artifacts(root, task, result)
+                artifacts = [str(screenshot), str(trace)]
+            except (CandidateError, EvidenceError):
+                raise HarnessError("invalid_team_evidence") from None
+            if result.outcome == "bug_candidate":
+                findings.append(
+                    Finding(
+                        finding_id="f1",
+                        journey=task.request.journey,
+                        title=f"{task.request.journey.capitalize()} candidate",
+                        claim=result.observed[:500],
+                        evidence_ref=result.evidence_ref,
+                    )
+                )
+        elif result.cost_microusd:
+            raise HarnessError("v1_result_requires_zero_cost")
+        return Result(
+            journey=task.request.journey,
+            outcome=result.outcome,
+            expected=result.expected,
+            observed=result.observed,
+            reproduction_steps=list(result.steps),
+            severity="high" if findings or result.outcome == "bug_candidate" else "none",
+            artifacts=artifacts,
+            findings=findings,
+            cost_microusd=result.cost_microusd,
+            input_tokens=result.input_tokens,
+            output_tokens=result.output_tokens,
+        )
+
+    @staticmethod
+    def _checked_artifacts(root: Path, task: Job, result: AttemptResult) -> tuple[Path, Path]:
+        candidate = candidate_from_evidence(
+            artifacts=root,
+            job_id=task.id,
+            attempt=task.attempt,
+            finding_id="f1",
+            journey=task.request.journey,
+            title="Team harness evidence",
+            claim=result.observed[:500],
+            evidence_ref=result.evidence_ref,
+        )
+        shot = attempt_file(root, task.id, task.attempt, root / candidate.evidence[0].path)
+        trace = attempt_file(root, task.id, task.attempt, Path(result.trace_ref))
+        if trace != root.resolve() / task.id / str(task.attempt) / "agent.jsonl":
+            raise EvidenceError("invalid_agent_trace")
+        return shot, trace
 
     async def status(self, job_id: str) -> str:
         return self._states.get(job_id, "unknown")
