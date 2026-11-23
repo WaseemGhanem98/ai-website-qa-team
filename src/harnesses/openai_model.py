@@ -5,6 +5,7 @@ import os
 
 import httpx
 
+from src.control_plane.budget import RateCard
 from src.harnesses.contracts import HarnessError, JsonObject, ModelCall, Pricing
 
 _MODEL = "gpt-5.4-mini-2026-03-17"
@@ -20,6 +21,8 @@ class OpenAIModel:
         input_microusd_per_token=1,
         output_microusd_per_token=5,
     )
+
+    rate_card = RateCard("openai", _MODEL, "conservative-2026-11-22", 1, 5)
 
     def __init__(self, *, transport: httpx.AsyncBaseTransport | None = None):
         self._transport = transport

@@ -8,11 +8,13 @@ from uuid import uuid4
 import httpx
 import pytest
 
+from src.control_plane.budget import Account, BudgetLedger, RateCard
 from src.control_plane.engine import ControlPlane
 from src.control_plane.models import JobRequest, State
 from src.control_plane.store import Store
 from src.harnesses.agent import AgentHarness
 from src.harnesses.base import Worker
+from src.harnesses.budgeted_model import BudgetedModel
 from src.harnesses.contracts import (
     Assignment,
     HarnessError,
@@ -88,7 +90,7 @@ class FakeModel:
         return response
 
 
-def setup(tmp_path, model, *, limits=None, timeout=1.0):
+def setup(tmp_path, model, *, limits=None, timeout=1.0, durable=True):
     browser = FakeBrowser()
     harness = AgentHarness(
         model=model,
@@ -105,6 +107,22 @@ def setup(tmp_path, model, *, limits=None, timeout=1.0):
         objective="Exercise synthetic login and expect access.",
         timeout_seconds=timeout,
     )
+    if durable and model.pricing.reservation:
+        budget = BudgetLedger(str(tmp_path / "budget.sqlite3"))
+        account = Account("test", assignment.job_id.hex)
+        budget.configure(account, job_cap=harness.limits.cost_microusd)
+        rates = getattr(
+            model,
+            "rate_card",
+            RateCard(
+                "fake",
+                "fixture",
+                "test-1",
+                model.pricing.input_microusd_per_token,
+                model.pricing.output_microusd_per_token,
+            ),
+        )
+        harness.model = BudgetedModel(model, budget, account, rates)
     return harness, browser, assignment
 
 

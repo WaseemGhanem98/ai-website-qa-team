@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TextIO
 
 from src.control_plane.models import JobRequest
+from src.harnesses.budgeted_model import BudgetedModel
 from src.harnesses.contracts import (
     Assignment,
     AttemptResult,
@@ -89,6 +90,13 @@ class AgentHarness:
             _event(trace, "started", attempt=assignment.attempt)
             try:
                 pricing = self.model.pricing
+                if pricing.reservation and not isinstance(self.model, BudgetedModel):
+                    raise HarnessError("durable_budget_required")
+                if (
+                    isinstance(self.model, BudgetedModel)
+                    and self.model.account.job != assignment.job_id.hex
+                ):
+                    raise HarnessError("budget_job_mismatch")
                 if pricing.reservation > self.limits.cost_microusd:
                     raise HarnessError("cost_budget_exhausted")
                 loop = asyncio.get_running_loop()

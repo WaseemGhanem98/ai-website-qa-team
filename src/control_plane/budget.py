@@ -1,0 +1,237 @@
+"""Per-job and optional run ceilings, with conservative in-flight accounting."""
+
+import sqlite3
+from dataclasses import dataclass
+from time import time
+from typing import Literal
+from uuid import uuid4
+
+from src.control_plane.policy_db import identifier, nonnegative, transaction
+
+
+class BudgetError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Account:
+    tenant: str
+    job: str
+    run: str | None = None
+
+    def __post_init__(self) -> None:
+        identifier(self.tenant)
+        identifier(self.job)
+        if self.run is not None:
+            identifier(self.run)
+
+
+@dataclass(frozen=True)
+class RateCard:
+    provider: str
+    model: str
+    version: str
+    input_rate: int
+    output_rate: int
+
+    def __post_init__(self) -> None:
+        for label in (self.provider, self.model, self.version):
+            identifier(label)
+        nonnegative(self.input_rate)
+        nonnegative(self.output_rate)
+
+    def price(self, input_tokens: int, output_tokens: int) -> int:
+        nonnegative(input_tokens)
+        nonnegative(output_tokens)
+        return input_tokens * self.input_rate + output_tokens * self.output_rate
+
+
+class BudgetLedger:
+    def __init__(self, path: str):
+        self.path = path
+        with transaction(path) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS budget_runs (
+                tenant TEXT, run TEXT, cap INTEGER NOT NULL, PRIMARY KEY(tenant, run))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS budget_jobs (
+                tenant TEXT, job TEXT, run TEXT, cap INTEGER NOT NULL, PRIMARY KEY(tenant, job))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS budget_reservations (
+                id TEXT PRIMARY KEY, tenant TEXT NOT NULL, job TEXT NOT NULL, run TEXT,
+                provider TEXT NOT NULL, model TEXT NOT NULL, version TEXT NOT NULL,
+                input_rate INTEGER NOT NULL, output_rate INTEGER NOT NULL,
+                held INTEGER NOT NULL, actual INTEGER, input_tokens INTEGER, output_tokens INTEGER,
+                state TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL)""")
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS budget_by_job ON budget_reservations(tenant, job)"
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS budget_by_run ON budget_reservations(tenant, run)"
+            )
+
+    def configure(self, account: Account, *, job_cap: int, run_cap: int | None = None) -> None:
+        nonnegative(job_cap)
+        if (account.run is None) != (run_cap is None):
+            raise BudgetError("run_cap_required_with_run")
+        with transaction(self.path) as db:
+            if run_cap is not None:
+                nonnegative(run_cap)
+                db.execute(
+                    "INSERT OR IGNORE INTO budget_runs VALUES (?,?,?)",
+                    (account.tenant, account.run, run_cap),
+                )
+                saved = db.execute(
+                    "SELECT cap FROM budget_runs WHERE tenant=? AND run=?",
+                    (account.tenant, account.run),
+                ).fetchone()
+                if saved["cap"] != run_cap:
+                    raise BudgetError("budget_already_configured")
+            db.execute(
+                "INSERT OR IGNORE INTO budget_jobs VALUES (?,?,?,?)",
+                (account.tenant, account.job, account.run, job_cap),
+            )
+            saved = db.execute(
+                "SELECT run,cap FROM budget_jobs WHERE tenant=? AND job=?",
+                (account.tenant, account.job),
+            ).fetchone()
+            if saved["run"] != account.run or saved["cap"] != job_cap:
+                raise BudgetError("budget_already_configured")
+
+    def reserve(self, account: Account, rates: RateCard, max_input: int, max_output: int) -> str:
+        amount = rates.price(max_input, max_output)
+        nonnegative(amount)
+        if amount == 0:
+            raise BudgetError("positive_reservation_required")
+        with transaction(self.path) as db:
+            job = db.execute(
+                "SELECT * FROM budget_jobs WHERE tenant=? AND job=?", (account.tenant, account.job)
+            ).fetchone()
+            if job is None or job["run"] != account.run:
+                raise BudgetError("budget_not_configured")
+            job_total, run_total = self._totals(db, account)
+            if job_total + amount > job["cap"]:
+                raise BudgetError("insufficient_budget")
+            if account.run is not None:
+                run = db.execute(
+                    "SELECT cap FROM budget_runs WHERE tenant=? AND run=?",
+                    (account.tenant, account.run),
+                ).fetchone()
+                if run is None or run_total is None or run_total + amount > run["cap"]:
+                    raise BudgetError("insufficient_budget")
+            self._check_anomaly(db, account)
+            key = uuid4().hex
+            now = time()
+            db.execute(
+                """INSERT INTO budget_reservations(
+                  id,tenant,job,run,provider,model,version,input_rate,output_rate,held,state,created,updated)
+                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    key,
+                    account.tenant,
+                    account.job,
+                    account.run,
+                    rates.provider,
+                    rates.model,
+                    rates.version,
+                    rates.input_rate,
+                    rates.output_rate,
+                    amount,
+                    "reserved",
+                    now,
+                    now,
+                ),
+            )
+            return key
+
+    def mark_sent(self, key: str) -> None:
+        self._move_reserved(key, "uncertain")
+
+    def release(self, key: str) -> None:
+        self._move_reserved(key, "released")
+
+    def _move_reserved(self, key: str, state: Literal["uncertain", "released"]) -> None:
+        with transaction(self.path) as db:
+            if state == "uncertain":
+                row = self._row(db, key)
+                self._check_anomaly(db, Account(row["tenant"], row["job"], row["run"]))
+            change = db.execute(
+                "UPDATE budget_reservations SET state=?,updated=? WHERE id=? AND state='reserved'",
+                (state, time(), key),
+            )
+            if change.rowcount != 1:
+                raise BudgetError("invalid_reservation_transition")
+
+    def settle(self, key: str, *, input_tokens: int, output_tokens: int) -> int:
+        with transaction(self.path) as db:
+            row = self._row(db, key)
+            if row["state"] != "uncertain":
+                raise BudgetError("invalid_reservation_transition")
+            cost = self._rate(row).price(input_tokens, output_tokens)
+            # Real usage wins even if it exceeds the original authorization.
+            if cost > 2**63 - 1:
+                raise BudgetError("usage_out_of_range")
+            db.execute(
+                """UPDATE budget_reservations SET state='settled', actual=?,input_tokens=?,
+                        output_tokens=?,updated=? WHERE id=?""",
+                (cost, input_tokens, output_tokens, time(), key),
+            )
+            return cost
+
+    def state(self, key: str) -> str:
+        with transaction(self.path) as db:
+            return str(self._row(db, key)["state"])
+
+    def usage(self, key: str) -> tuple[RateCard, int | None, int | None, int | None]:
+        with transaction(self.path) as db:
+            row = self._row(db, key)
+            return self._rate(row), row["input_tokens"], row["output_tokens"], row["actual"]
+
+    def totals(self, account: Account) -> tuple[int, int | None]:
+        with transaction(self.path) as db:
+            return self._totals(db, account)
+
+    @staticmethod
+    def _check_anomaly(db: sqlite3.Connection, account: Account) -> None:
+        anomaly = db.execute(
+            """SELECT 1 FROM budget_reservations
+               WHERE tenant=? AND (job=? OR run=?) AND actual>held LIMIT 1""",
+            (account.tenant, account.job, account.run),
+        ).fetchone()
+        if anomaly is not None:
+            raise BudgetError("budget_accounting_anomaly")
+
+    @staticmethod
+    def _totals(db: sqlite3.Connection, account: Account) -> tuple[int, int | None]:
+        # Python integers ensure accounting remains conservative even after anomalous overruns.
+        job = sum(
+            row[0]
+            for row in db.execute(
+                """SELECT COALESCE(actual,held) FROM budget_reservations
+               WHERE tenant=? AND job=? AND state!='released'""",
+                (account.tenant, account.job),
+            )
+        )
+        run = (
+            None
+            if account.run is None
+            else sum(
+                row[0]
+                for row in db.execute(
+                    """SELECT COALESCE(actual,held) FROM budget_reservations
+               WHERE tenant=? AND run=? AND state!='released'""",
+                    (account.tenant, account.run),
+                )
+            )
+        )
+        return job, run
+
+    @staticmethod
+    def _row(db: sqlite3.Connection, key: str) -> sqlite3.Row:
+        row = db.execute("SELECT * FROM budget_reservations WHERE id=?", (key,)).fetchone()
+        if row is None:
+            raise BudgetError("unknown_reservation")
+        return row
+
+    @staticmethod
+    def _rate(row: sqlite3.Row) -> RateCard:
+        return RateCard(
+            row["provider"], row["model"], row["version"], row["input_rate"], row["output_rate"]
+        )
