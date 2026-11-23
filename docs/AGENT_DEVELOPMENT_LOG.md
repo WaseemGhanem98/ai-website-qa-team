@@ -84,3 +84,11 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Validation.** The 25 new tests passed with browser doubles, mock provider transport and network socket guards. The full suite passed all 50 tests, including the existing real-Chromium cases. Sandboxed Chromium preflight, Ruff format and lint, mypy on 18 source files, and diff whitespace checks passed. Pytest emitted the existing Starlette TestClient deprecation warning. There were no failed test runs in this episode and no live model evidence.
 
 **Human corrections.** None supplied for Issue #3 during implementation. Elad's published contract proposal informed the injection point and evidence mapping questions. It is design input awaiting agreement, rather than approval of the change. See `TEAM_HARNESS.md` for the precise decisions to review.
+
+## Overnight session — Issue #5 transport preparation
+
+The user requested an offline, provider-neutral lifecycle slice after budget and evaluation validation. Inspected Issue #5 and official Codex CLI noninteractive documentation. The CLI's read-only mode and structured output do not prove that a worker has only scoped gateway capabilities. Deferred executable wiring, paid execution, and shared schema changes. Added a mock session adapter that returns an unverified V1 result using only attempt-bound evidence from a trusted resolver. Provider IDs and usage remain process-local until transport review.
+
+Test-first evidence: the new test module failed to collect because `src.harnesses.production` did not yet exist. After implementation, 32 harness tests passed including scope refusal, opaque evidence handling, invalid provider output, nonzero V1 cost denial, timeout, and cancellation. Ruff exposed an unused local in the initial fixture and it was removed. A fresh offline uv environment could not install an uncached Playwright wheel. Reused the existing frozen environment with no sync and passed all 57 tests, Ruff lint/format and mypy. No provider was run.
+
+Human review: none yet. Instructor and joint integration decisions are listed in `PRODUCTION_HARNESS_PREP.md`.
