@@ -106,3 +106,29 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Validation.** `uv run pytest -q` passed 40 tests, including 15 new lifecycle cases. The separate browser integration run passed 3 tests, and the sandboxed Chromium preflight passed. Ruff lint/format, mypy on 17 source files and diff checks passed. The existing Starlette TestClient warning remains. Tests covered three distinct child PIDs, concurrency bounds, competing claims, held/expired leases, restart and safe replay, real SIGKILL escalation, Linux supervisor death, late completion, cancellation persistence, effect non-replay, attempt artifact attribution and mixed outcomes. Existing browser tests ran real Chromium. No live model or paid API was used. Validation remains local to one host and does not establish descendant containment or exactly-once effects.
 
 **Human corrections.** None supplied for this issue during implementation. The user's scope and retry-safety requirements guided the implementation.
+
+## Episode: Issue #4 browser gateway (2026-11-21, Elad, Claude Code)
+
+**Specification.** Elad asked to start #4, then to continue through all of his issues test-first. Acceptance criteria from #4: out-of-scope navigation, downloads and destructive actions fail closed, and evidence references carry attempt provenance, with no synthetic secret leakage.
+
+**Experiments before design.** Two Playwright probes against loopback servers. (1) Fulfilling a 3xx from `route.fetch(max_redirects=0)` let Chromium follow the redirect without calling the route for the next hop (`routed: GET /, POST /add`, while the page reached `/cart`). (2) Serving a refresh page instead made the next hop routed (`GET /cart` appeared), kept `Set-Cookie`, and `route_web_socket` kept a WebSocket from reaching the server (0 server hits). This drove ADR-010.
+
+**Red, then green.** `tests/browser/test_gateway.py` was written first. It covers 19 cases against real sandboxed Chromium and two loopback origins. The first run failed at collection because `src.browser.gateway` did not exist. A fixture needed form parsing without adding `python-multipart`, so the test parses the body itself. The implementation then passed all 19 cases.
+
+**Mutation check.** To show the tests can fail for the right reason, three protections were removed one at a time: passing the raw 3xx to Chromium, skipping percent-decoding of denied paths, and dropping the WebSocket route. Each mutation failed its test (`redirect_chain`, `denied_prefix`, `websockets`). The restored file passed all 19.
+
+**Verification.** Full suite: 44 passed. Ruff lint and format, and mypy on 15 source files, passed. No model calls and no non-loopback targets.
+
+**Human review.** None yet.
+
+## Episode: gateway redirect race on slow machines (2026-11-21, Elad, Claude Code)
+
+**Failure.** Hosted CI failed on the stacked #19, #20 and #21 branches. Oracles came back `inconclusive` with `navigate error: browser_error`, always on the navigation right after a click that went through a gateway-mediated redirect (Add to cart: POST, 303, then `/cart`). #18's own suite passed in CI. Three local macOS runs passed, and so did a Linux container at full speed.
+
+**Reproduction.** The pushed #19 branch in the official Playwright Python Linux image, throttled with `--cpus 0.5`, failed `test_clean_shop_passes_every_oracle` (1 failed, 22 passed).
+
+**Cause.** `_settle` stopped waiting once the gateway had *served* the redirect's final document. The browser commits that document a moment later, and on a slow machine the next `navigate` started in that gap and interrupted it. Iframe redirects also set the shared pending flag.
+
+**Fix.** The gateway now records the landing URL of a redirect chain and waits for the page to reach that URL and finish `domcontentloaded`. Only top-level documents affect redirect tracking. Settling is best effort and never raises.
+
+**Verification.** The same throttled container with the fixed gateway: 42 passed, twice (benchmark and gateway suites). Local: 19 gateway tests passed. Ruff and mypy were clean. A deterministic unit test for this race was not written, because the window depends on how fast the browser commits. The throttled container run is the regression check.
