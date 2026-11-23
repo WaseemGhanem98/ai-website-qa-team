@@ -27,6 +27,18 @@ class Session:
     csrf: str
 
 
+@dataclass(frozen=True)
+class LoginLimits:
+    """Failed logins allowed per window before the form refuses without checking passwords."""
+
+    per_username: int = 5
+    per_client: int = 20
+    window_seconds: float = 15 * 60
+
+
+_KEY_LIMIT = 64  # bound what an attacker-chosen username or address can store
+
+
 class UserStore:
     def __init__(self, path: str, *, iterations: int = 600_000):
         if iterations < 1000:
@@ -44,7 +56,10 @@ class UserStore:
                        csrf TEXT NOT NULL, expires REAL NOT NULL);
                    CREATE TABLE IF NOT EXISTS jobs (
                        job_id TEXT PRIMARY KEY, tenant TEXT NOT NULL,
-                       username TEXT NOT NULL, created REAL NOT NULL);"""
+                       username TEXT NOT NULL, created REAL NOT NULL);
+                   CREATE TABLE IF NOT EXISTS login_failures (
+                       key TEXT PRIMARY KEY, count INTEGER NOT NULL,
+                       window_start REAL NOT NULL);"""
             )
 
     @contextmanager
@@ -93,6 +108,53 @@ class UserStore:
         if not hmac.compare_digest(candidate, row["hash"]):
             return None
         return User(row["username"], row["tenant"])
+
+    # Failed-login limits. Unknown usernames are counted like real ones, so the limit
+    # does not reveal which accounts exist.
+
+    @staticmethod
+    def _failure_keys(username: str, client: str) -> tuple[tuple[str, str], ...]:
+        return (
+            ("username", f"user:{username[:_KEY_LIMIT]}"),
+            ("client", f"client:{client[:_KEY_LIMIT]}"),
+        )
+
+    def login_blocked(self, username: str, client: str, now: float, limits: LoginLimits) -> bool:
+        caps = {"username": limits.per_username, "client": limits.per_client}
+        with self._db() as db:
+            for kind, key in self._failure_keys(username, client):
+                row = db.execute(
+                    "SELECT count, window_start FROM login_failures WHERE key=?", (key,)
+                ).fetchone()
+                if (
+                    row is not None
+                    and now - row["window_start"] < limits.window_seconds
+                    and row["count"] >= caps[kind]
+                ):
+                    return True
+        return False
+
+    def record_login_failure(
+        self, username: str, client: str, now: float, limits: LoginLimits
+    ) -> None:
+        with self._db() as db:
+            # Expired windows start over, and their rows are purged on every write.
+            db.execute(
+                "DELETE FROM login_failures WHERE window_start <= ?",
+                (now - limits.window_seconds,),
+            )
+            for _, key in self._failure_keys(username, client):
+                db.execute(
+                    """INSERT INTO login_failures VALUES (?, 1, ?)
+                       ON CONFLICT(key) DO UPDATE SET count = count + 1""",
+                    (key, now),
+                )
+
+    def clear_login_failures(self, username: str) -> None:
+        # Only the account's own count. A client count is never reset by a success, or an
+        # attacker could log in to their own account to keep spraying others.
+        with self._db() as db:
+            db.execute("DELETE FROM login_failures WHERE key=?", (f"user:{username[:_KEY_LIMIT]}",))
 
     @staticmethod
     def _token_hash(token: str) -> str:

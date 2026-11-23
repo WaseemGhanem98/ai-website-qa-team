@@ -8,6 +8,7 @@ the operator; no form field can change it.
 import hashlib
 import hmac
 import re
+import time
 from collections.abc import Awaitable, Callable
 from html import escape
 from pathlib import Path
@@ -19,9 +20,10 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from starlette.responses import Response
 
 from frontend.web.client import ApiError, ControlPlaneClient
-from frontend.web.users import Session, UserStore
+from frontend.web.users import LoginLimits, Session, UserStore
 
 _COOKIE = "qa_session"
+_DEFAULT_LIMITS = LoginLimits()
 _JOB = re.compile(r"[0-9a-f]{32}")
 _SCREENSHOT = re.compile(r"[A-Za-z0-9_-]{1,64}\.png")
 _ACTIVE = {"PENDING", "RUNNING"}
@@ -60,6 +62,8 @@ def create_web(
     secure_cookies: bool = False,
     journeys: tuple[str, ...] = ("login",),
     verification_artifacts: Path | None = None,
+    clock: Callable[[], float] = time.time,
+    login_limits: LoginLimits = _DEFAULT_LIMITS,
 ) -> FastAPI:
     api = ControlPlaneClient(api_url)
     root = artifacts.resolve()
@@ -123,10 +127,20 @@ def create_web(
     @app.post("/login")
     async def login(request: Request) -> Response:
         form = await _form(request)
-        user = users.authenticate(form.get("username", ""), form.get("password", ""))
+        username = form.get("username", "")
+        # Behind a reverse proxy every client shares the proxy's address (see WEB_FRONTEND.md).
+        client = request.client.host if request.client else "unknown"
+        now = clock()
+        if users.login_blocked(username, client, now, login_limits):
+            # Refuse before checking the password, so a locked account cannot be guessed.
+            body = '<p class="err" role="alert">Too many attempts. Try again later.</p>' + _LOGIN
+            return page("Log in", body, None, status=429)
+        user = users.authenticate(username, form.get("password", ""))
         if user is None:
+            users.record_login_failure(username, client, now, login_limits)
             body = '<p class="err" role="alert">Invalid username or password</p>' + _LOGIN
             return page("Log in", body, None, status=401)
+        users.clear_login_failures(user.username)
         token = users.start_session(user, session_ttl_seconds)
         response = RedirectResponse("/jobs", status_code=303)
         response.set_cookie(

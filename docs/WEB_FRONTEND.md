@@ -10,6 +10,9 @@ The issue says to introduce Next.js after the backend contracts stabilize. They 
 
 - **Accounts:** PBKDF2-SHA256 password hashes with per-user salts, and equal work for unknown usernames. Add users with `uv run python -m frontend.web.users <name> --tenant <tenant>`, which prompts for the password.
 - **Sessions:** random tokens stored only as SHA-256 hashes, cookies `HttpOnly` and `SameSite=Strict` (`--secure-cookies` behind HTTPS), and an 8-hour expiry. Every form carries a per-session CSRF token.
+- **Login limits:** failed logins are counted in the web tier's SQLite database, so the counts survive a restart. The limits are 5 per username and 20 per client address, each over a 15-minute window. Past either limit, `POST /login` answers 429 "Too many attempts. Try again later." without checking the password, so a correct password does not get in. Unknown usernames are counted like real ones, so the limit does not reveal which accounts exist. A successful login clears only that username's count, never the client count, so an attacker cannot reset it by logging in to their own account. Expired rows are purged on every write, and stored usernames and addresses are cut to 64 characters.
+  - *Behind a proxy:* the client address is `request.client.host`. Behind a reverse proxy every user shares the proxy's address, so the per-client limit becomes one shared limit. Forwarded headers are not trusted, because any client could forge them.
+  - *Lockout trade-off:* anyone who knows a username can lock it for 15 minutes with 5 bad passwords. For a small team on loopback, that is preferred to unlimited guessing. An internet-facing deployment would need per-account backoff or a second factor instead.
 - **Tenancy:** the web tier records which tenant owns each job it created. Any job, status, cancel or artifact request for another tenant's job returns 404, never 403, so IDs cannot be probed. The control plane stays tenant-blind and is reachable only on loopback.
 - **Workflow:**
   - *New job:* an authorization attestation is required. The target is the operator's configured origin and is never read from the form.
@@ -37,5 +40,5 @@ Open http://127.0.0.1:8003, log in and start a Cart job. Without `QA_BENCHMARK_K
 ## Not done
 
 - **Escalation views:** need #7's approval API routes.
-- **Login rate limiting and an outside-user onboarding test:** not done yet.
+- **Outside-user onboarding test:** not done yet.
 - **Next.js:** later, per the issue.
