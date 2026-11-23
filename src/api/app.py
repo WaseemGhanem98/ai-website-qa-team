@@ -5,9 +5,9 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 
-from src.browser.login import LoginWorker
 from src.control_plane.engine import ControlPlane
 from src.control_plane.models import Job, JobRequest, Result
+from src.control_plane.process_worker import ProcessWorker
 from src.control_plane.store import Store
 
 
@@ -17,24 +17,35 @@ def create_app(
     auto_dispatch: bool = True,
     benchmark_url: str | None = None,
     artifacts: Path | None = None,
+    concurrency: int | None = None,
 ) -> FastAPI:
     origin = benchmark_url or os.environ.get("QA_BENCHMARK_URL") or "http://127.0.0.1:8001"
     origin = JobRequest(target_url=origin, authorized=True).target_url
     store = Store(db_path or os.environ.get("QA_DB") or "var/qa.sqlite3")
-    plane = ControlPlane(store)
-    plane.register(
-        LoginWorker(origin, artifacts or Path(os.getenv("QA_ARTIFACTS", "var/artifacts")))
-    )
+    slots = concurrency if concurrency is not None else int(os.getenv("QA_CONCURRENCY", "1"))
+    root = (artifacts or Path(os.getenv("QA_ARTIFACTS", "var/artifacts"))).resolve()
+    plane = ControlPlane(store, concurrency=slots)
+    for number in range(1, slots + 1):
+        plane.register(
+            ProcessWorker(
+                f"deterministic-playwright-login-{number}",
+                factory="src.control_plane.process_entry:login_factory",
+                config={"origin": origin, "artifacts": str(root)},
+                artifacts=root,
+            )
+        )
+    dispatcher: asyncio.Task[None] | None = None
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        nonlocal dispatcher
         dispatcher = asyncio.create_task(plane.run()) if auto_dispatch else None
         try:
             yield
         finally:
             if dispatcher:
                 dispatcher.cancel()
-                with suppress(asyncio.CancelledError):
+                with suppress(asyncio.CancelledError, ExceptionGroup):
                     await dispatcher
 
     app = FastAPI(title="AI Website QA Team — local foundation", lifespan=lifespan)
@@ -42,13 +53,15 @@ def create_app(
 
     @app.get("/health")
     def health() -> dict[str, str]:
+        if dispatcher is not None and dispatcher.done():
+            raise HTTPException(503, "Dispatcher unavailable")
         return {"status": "ok", "mode": "local-benchmark-only"}
 
     @app.post("/jobs", response_model=Job, status_code=201)
     def create_job(request: JobRequest) -> Job:
         if request.target_url != origin:
             raise HTTPException(422, "Target differs from configured benchmark")
-        return store.create(request)
+        return store.create(request, retry_safe=True)
 
     @app.get("/jobs/{identifier}", response_model=Job)
     def get_job(identifier: str) -> Job:

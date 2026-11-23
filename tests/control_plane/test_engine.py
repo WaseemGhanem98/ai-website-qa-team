@@ -86,7 +86,7 @@ async def test_failures_timeout_and_resume(store, behavior, state, code):
     plane = ControlPlane(store)
     worker = FakeWorker(behavior)
     plane.register(worker)
-    job = store.create(request(timeout_seconds=0.02))
+    job = store.create(request(timeout_seconds=0.02), retry_safe=True)
     result = await plane.process_one()
     assert result.state == state and result.error_code == code
     assert "sensitive-secret" not in result.model_dump_json()
@@ -101,7 +101,7 @@ async def test_cancel_pending_and_running(store):
     plane = ControlPlane(store)
     worker = FakeWorker("slow")
     plane.register(worker)
-    queued = store.create(request())
+    queued = store.create(request(), retry_safe=True)
     assert (await plane.cancel(queued.id)).state == State.CANCELLED
     await plane.resume(queued.id)
     runner = asyncio.create_task(plane.process_one())
