@@ -358,3 +358,35 @@ No code changed and no tests ran locally.
 **Joint review.** This is a security change to the gateway, so it needs Waseem's review. It is based on #32 because #32 carries his popup-ownership fix to the same route handler.
 
 **Human review.** None yet.
+
+## Episode: probing other request paths, egress sink, WebRTC (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad asked me to probe `sendBeacon` and prefetch too, then to continue on everything.
+
+**Probe (scratch script, not committed).** Each channel targeted its own same-origin path under `/__bench/` and a path on a second loopback origin.
+- **Routed and policed:** `sendBeacon`, keepalive `fetch`, `<link rel=prefetch|preload|modulepreload>`, `EventSource`, paint worklet and `<a ping>`. Each produced `path_denied` or `origin_out_of_scope`, and neither server was hit.
+- **Not routed:** speculation-rules `prefetch` and `prerender` reached the denied same-origin path **and the outside origin**. An audio worklet reached the same-origin denied path.
+- **Chromium switches did not help.** I tried `--disable-features=Prerender2,SpeculationRulesPrefetchFuture,SpeculationRulesPrefetchProxy` and `--disable-blink-features=SpeculationRules,AudioWorklet`. Every hit remained.
+- **A deny-all proxy given through Playwright's `proxy=` option broke all navigation.** `route.fetch` also went through it, and the sink saw only a CONNECT.
+- **The same proxy given as raw `--proxy-server` and `--proxy-bypass-list=<-loopback>` switches worked.** Routed pages loaded, and all six unrouted requests arrived at the sink as absolute-form requests. With the CSP fix reverted, the sink alone also caught all five shared-worker requests.
+- **WebRTC.** A page's `RTCPeerConnection` sent 4 UDP packets to a STUN listener. `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` brought that to 0.
+
+**Red, then green.**
+- `uv run pytest -q tests/browser/test_gateway.py -k "unrouted or egress_sink"`:
+  - `test_unrouted_browser_requests_are_refused_and_recorded[prefetch|prerender|audio-worklet]` failed, because no `unrouted_request` denials appeared within the wait.
+  - `test_egress_sink_survives_malformed_connections` failed with `AttributeError: _egress_port`.
+- Implemented the per-gateway sink: an `asyncio` server on 127.0.0.1, port 0, a 16 KiB head limit and a 5 s read timeout. It answers 403, records `unrouted_request` with the method and a bounded target, and cancels its own handler tasks on close. Green: 28 gateway tests passed.
+- `test_webrtc_cannot_send_udp_around_the_gateway` first failed on its "gathering finished" condition rather than on packets. I changed the loop to stop at the first packet. It then failed with one STUN binding request received. It passed after adding the WebRTC switch.
+
+**Mutation checks.**
+- Dropping `<-loopback>` failed all three unrouted variants.
+- Removing all the proxy switches failed all three unrouted variants.
+- Refusing without recording a denial failed all three unrouted variants.
+- Removing the request-line bound first survived, because my overlong junk line had only two space-separated parts and was never parsed as a URL. After I changed the test to send well-formed 9,000- and 70,000-character request lines, the same mutation failed it.
+- Removing the WebRTC switch is the red run above.
+
+**Full checks.** `uv run pytest -q`: 236 passed, 1 skipped, 1 xfailed (the existing strict attribution xfail). `ruff check`, `ruff format --check` and `mypy` (52 files) passed.
+
+**Not covered.** This is browser-level policy, not OS egress isolation. Chromium may still resolve DNS names for preconnect. Traffic that does not use Chromium's proxy settings is outside these tests.
+
+**Human review.** None yet.

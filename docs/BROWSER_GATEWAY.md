@@ -29,6 +29,9 @@ Every browser request passes a context-level route:
 - Document responses with `Content-Disposition: attachment` are refused (`download_blocked`). Downloads are also disabled at the context.
 - WebSockets are routed locally and closed without connecting. Popups are closed. Service workers are blocked.
 - Workers of every kind are forbidden. Every served document gets `Content-Security-Policy: worker-src 'none'`, combined with the site's own policy rather than replacing it. A SharedWorker's requests never reach the context route, so without this a page could send same-origin requests that skip the method and path rules, with no denial line. Blocked worker creation is a browser CSP violation, not a `Denial` in `network.jsonl`.
+- Chromium's own network stack is pointed at a per-gateway sink proxy (`--proxy-server` plus `--proxy-bypass-list=<-loopback>`, so loopback is not exempt). Routed requests never use it, because Playwright fetches and fulfills them. Some requests skip context routes entirely: speculation-rules prefetch and prerender, and audio worklets. A probe showed them reaching denied paths and another origin. The sink answers every request with 403 and records it as an `unrouted_request` denial, keeping the method and at most 2,048 characters of the request line. The switches are passed raw on purpose. Playwright's `proxy` option would also send `route.fetch` through the sink.
+- WebRTC UDP is forbidden (`--force-webrtc-ip-handling-policy=disable_non_proxied_udp`). Without it, a page sent STUN packets to a local UDP listener.
+- Probed and found routed, so they are policed normally: `sendBeacon`, keepalive `fetch`, `<link rel=prefetch|preload|modulepreload>`, `EventSource`, paint worklets, `<a ping>` and dedicated workers.
 
 A refused document request gets a 204, so the page stays where it was instead of showing a browser error page. Each refusal is a `Denial` line in `network.jsonl`, with the current `action_id`. When the main document of an action is refused, the action's outcome is `blocked` with that reason.
 
@@ -40,6 +43,6 @@ Action results report the page URL with any secret value replaced by `[secret:<n
 
 ## Limits
 
-- This is application-level policy. Chromium can still open TCP connections for preconnect or DNS prefetch without sending a request. OS egress isolation remains planned.
+- This is still browser-level policy, not OS egress isolation, which remains planned. Preconnect and DNS prefetch now reach the sink rather than a target, though Chromium may still resolve names. Anything that does not go through Chromium's proxy settings is outside these tests.
 - The scope reuses the loopback-only benchmark origin rule. External targets need the SECURITY.md work first.
 - The deterministic Login worker uses the gateway (one policy, one action log). The #15 harness needs an adapter from its `observe()`/`activate(control)` protocol. That waits on the joint decision about named controls vs. discovered elements.

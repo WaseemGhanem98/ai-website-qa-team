@@ -6,6 +6,7 @@ Policy is enforced on every request the browser makes, including each redirect h
 """
 
 import asyncio
+import contextlib
 import hashlib
 import html
 import json
@@ -78,6 +79,15 @@ _POST_TYPES = frozenset({"document", "xhr", "fetch"})
 # Every served document forbids workers. Policies only combine more strictly, and
 # about:blank, srcdoc, data: and blob: documents inherit the policy of their creator.
 _WORKER_POLICY = "worker-src 'none'"
+# Routed requests are fetched by Playwright and fulfilled, so Chromium's own network stack
+# never needs to send anything. Some requests skip context routes entirely (speculation-rules
+# prefetch and prerender, audio worklets). Chromium is pointed at a per-gateway sink proxy,
+# including for loopback, and the sink refuses and records every request it receives.
+_SINK_REFUSAL = b"HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+_SINK_HEAD_LIMIT = 16 * 1024
+_SINK_TIMEOUT_S = 5.0
+_SINK_TARGET_LIMIT = 2048
+_SINK_METHOD = re.compile(r"[A-Z]{1,16}")
 
 ActionKind = Literal["navigate", "click", "fill", "select", "press", "observe", "screenshot"]
 Outcome = Literal["ok", "blocked", "error"]
@@ -249,6 +259,9 @@ class Gateway:
         self._page: Page | None = None
         self._actions: IO[str] | None = None
         self._network: IO[str] | None = None
+        self._sink: asyncio.Server | None = None
+        self._sink_tasks: set[asyncio.Task[None]] = set()
+        self._egress_port: int | None = None
 
     # Lifecycle
 
@@ -258,9 +271,22 @@ class Gateway:
         self._actions = (self.directory / "actions.jsonl").open("x", encoding="utf-8")
         self._network = (self.directory / "network.jsonl").open("x", encoding="utf-8")
         try:
+            self._sink = await asyncio.start_server(
+                self._refuse_unrouted, "127.0.0.1", 0, limit=_SINK_HEAD_LIMIT
+            )
+            self._egress_port = self._sink.sockets[0].getsockname()[1]
             self._playwright = await async_playwright().start()
+            # Raw switches, not Playwright's proxy option: that option would also send
+            # route.fetch through the sink. "<-loopback>" removes Chromium's implicit bypass.
             self._browser = await self._playwright.chromium.launch(
-                headless=True, chromium_sandbox=True
+                headless=True,
+                chromium_sandbox=True,
+                args=[
+                    f"--proxy-server=http://127.0.0.1:{self._egress_port}",
+                    "--proxy-bypass-list=<-loopback>",
+                    # WebRTC's STUN/TURN is UDP, which no HTTP proxy sees. Forbid it.
+                    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                ],
             )
             context = await self._browser.new_context(
                 service_workers="block", accept_downloads=False
@@ -306,6 +332,12 @@ class Gateway:
         finally:
             if self._playwright is not None:
                 await self._playwright.stop()
+            if self._sink is not None:
+                self._sink.close()
+                for task in self._sink_tasks:
+                    task.cancel()
+                await asyncio.gather(*self._sink_tasks, return_exceptions=True)
+                self._sink = None
             for handle in (self._actions, self._network):
                 if handle is not None:
                     handle.close()
@@ -616,6 +648,36 @@ class Gateway:
         self._deny("websocket_denied", "GET", "websocket", socket.url)
         await socket.close()
 
+    async def _refuse_unrouted(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        task = asyncio.current_task()
+        if task is not None:
+            self._sink_tasks.add(task)
+            task.add_done_callback(self._sink_tasks.discard)
+        try:
+            try:
+                head = await asyncio.wait_for(
+                    reader.readuntil(b"\r\n\r\n"), timeout=_SINK_TIMEOUT_S
+                )
+            except asyncio.IncompleteReadError as error:
+                head = error.partial
+            except asyncio.LimitOverrunError:
+                head = await reader.read(_SINK_HEAD_LIMIT)
+            except TimeoutError:
+                head = b""
+            if head:
+                method, target = _unrouted_request(head)
+                self._deny("unrouted_request", method, "unrouted", target)
+            writer.write(_SINK_REFUSAL)
+            await writer.drain()
+        except (ConnectionError, OSError):
+            pass
+        finally:
+            writer.close()
+            with contextlib.suppress(ConnectionError, OSError):
+                await writer.wait_closed()
+
     def _popup(self, page: Page) -> None:
         self._deny("popup_closed", "GET", "page", page.url)
         task = asyncio.ensure_future(_close_page(page))
@@ -710,6 +772,19 @@ class Gateway:
         if self._page is None:
             raise RuntimeError("gateway_not_open")
         return self._page
+
+
+def _unrouted_request(head: bytes) -> tuple[str, str]:
+    """Method and URL from a proxy request line, bounded and never trusted."""
+    line = head.split(b"\r\n", 1)[0][:_SINK_TARGET_LIMIT].decode("latin-1")
+    parts = line.split(" ")
+    method = parts[0] if parts and _SINK_METHOD.fullmatch(parts[0]) else "INVALID"
+    target = parts[1] if len(parts) == 3 else ""
+    if method == "CONNECT" and target:
+        return method, f"tunnel://{target}"
+    if target.startswith(("http://", "https://", "ws://", "wss://")):
+        return method, target
+    return method, "invalid:"
 
 
 async def _close_page(page: Page) -> None:
