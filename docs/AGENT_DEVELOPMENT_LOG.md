@@ -282,3 +282,31 @@ Human review of the integration candidate: pending. Prior approvals for #15 and 
 The loopback pipeline, verifier, API reporting and vague-control selection passed 27 tests with the original one strict xfail. It includes concurrent scripted Search/Cart workers using the ledger, persisted attempt-owned artifacts, and separately signed reports. A final approval regression reopened the store with default settings after cancellation. It initially consumed the approval because the live-attempt flag was process-local. A SQLite migration now persists the flag on each scoped approval. The final focused boundary/harness/policy/evaluator suite passed 56 tests. Ruff lint and format and mypy passed on 52 source files.
 
 Full-suite red run: 226 passed, one existing xfail, and the gateway popup containment case failed. Its same-origin popup reached the synthetic account endpoint before the Page event. A targeted run reproduced the missing denial, then the strengthened canary assertion reproduced one account hit. This candidate proposes an explicitly joint-reviewed gateway fix: reject requests without a proven managed page before fetch, settle scheduled popup closes before returning an action, and handle target-closed errors in fetch cleanup. The regression retains all prior assertions and adds zero popup endpoint hits. An offline timeout probe separately confirmed an actual TIMED_OUT job, closed mock gateway and retained 26 micro-USD synthetic in-flight reservation.
+
+## Episode: shared workers bypassed the gateway's request policy (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad asked me to continue development in his areas while the joint decisions wait on Waseem. I started from the open review nit "requests from service workers or web workers get the reason `popup_closed`".
+
+**The nit, checked with probes (scratch scripts, not committed).**
+- A dedicated `Worker`'s requests are routed and attributed to the managed page. Policy applied normally: `origin_out_of_scope`, `method_denied` and `path_denied` were all recorded. The nit is wrong for dedicated workers.
+- Service workers never register, because the context is created with `service_workers="block"`.
+- **A `SharedWorker`'s requests never reach the context route.** From the shop origin, a shared worker's `DELETE /item` and `GET /__bench/reset` both reached the server, with no denial line. Its cross-origin fetch failed inside Chromium before reaching the outside server. The gateway did not stop it, so it is not counted as a defense.
+
+**Red, then green.**
+- Added `tests/browser/test_gateway.py::test_workers_are_blocked_so_shared_workers_cannot_bypass_policy`, with five variants: `url`, `blob`, `frame` (srcdoc), `subframe` (network-loaded iframe) and `dedicated`. Each page writes `blocked` or `ran` into its DOM, and the test polls for one of them, so a slow runner cannot pass by not having run yet.
+- Red: `uv run pytest -q tests/browser/test_gateway.py -k workers_are_blocked` failed all five variants with `assert 'ran' == 'blocked'`.
+- Fix (`src/browser/gateway.py`): every fulfilled document response gets `Content-Security-Policy: worker-src 'none'`, comma-joined with the site's own policy so both are enforced. about:blank, srcdoc, data: and blob: documents inherit it. This also blocks dedicated workers. No benchmark uses workers.
+- Green: 24 passed in `tests/browser/test_gateway.py`.
+
+**Mutation checks.**
+- Replacing the site's CSP instead of combining it failed the site-policy check (`hits["worker-pixel"]`, the site's `img-src 'none'`).
+- Adding the policy only to main-frame documents failed the `subframe` variant.
+- Dropping `set-cookie` in the rewrite did **not** fail a cookie assertion I had added. The cookies were still set, so `route.fetch` evidently stores them in the context's jar before fulfill. That assertion guarded nothing, and I removed it.
+
+**Not covered.** A blocked worker is a browser CSP violation, so it does not appear as a `Denial` in `network.jsonl`. Other unrouted request paths (for example `navigator.sendBeacon` or prefetch) were not probed in this episode.
+
+**Full checks.** `uv run pytest -q`: 231 passed, 1 skipped, 1 xfailed (the existing strict attribution xfail). `ruff check`, `ruff format --check` (after formatting the new test) and `mypy` (52 files) passed.
+
+**Joint review.** This is a security change to the gateway, so it needs Waseem's review. It is based on #32 because #32 carries his popup-ownership fix to the same route handler.
+
+**Human review.** None yet.

@@ -28,6 +28,7 @@ Every browser request passes a context-level route:
 - The gateway fetches each allowed request itself with redirects disabled. A redirect target must pass the same checks. A document redirect becomes a refresh page, so the next hop is a new navigation that the route sees again (ADR-010). A subresource redirect is refused. `max_redirects` bounds a chain.
 - Document responses with `Content-Disposition: attachment` are refused (`download_blocked`). Downloads are also disabled at the context.
 - WebSockets are routed locally and closed without connecting. Popups are closed. Service workers are blocked.
+- Workers of every kind are forbidden. Every served document gets `Content-Security-Policy: worker-src 'none'`, combined with the site's own policy rather than replacing it. A SharedWorker's requests never reach the context route, so without this a page could send same-origin requests that skip the method and path rules, with no denial line. Blocked worker creation is a browser CSP violation, not a `Denial` in `network.jsonl`.
 
 A refused document request gets a 204, so the page stays where it was instead of showing a browser error page. Each refusal is a `Denial` line in `network.jsonl`, with the current `action_id`. When the main document of an action is refused, the action's outcome is `blocked` with that reason.
 

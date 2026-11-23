@@ -1,6 +1,8 @@
 """Gateway tests drive real sandboxed Chromium against loopback fixture servers."""
 
+import asyncio
 import hashlib
+import html
 import json
 from collections import Counter
 from pathlib import Path
@@ -14,6 +16,18 @@ from src.browser.gateway import ActionRequest, Gateway, Locator, Scope
 from tests.conftest import benchmark_server
 
 SECRET = "s3cret-Canary-7731"
+
+# A worker script that reports "ran" once its same-origin requests (one allowed, one
+# method-denied, one path-denied) have completed. It runs as a shared or dedicated worker.
+SHARED_WORKER_JS = """const run = async (port) => {
+  const base = self.location.origin;
+  await fetch(base + "/worker-ping").catch(() => {});
+  await fetch(base + "/item", {method: "DELETE"}).catch(() => {});
+  await fetch(base + "/__bench/reset").catch(() => {});
+  port.postMessage("ran");
+};
+onconnect = (event) => run(event.ports[0]);
+if (typeof SharedWorkerGlobalScope === "undefined") run(self);"""
 
 
 def hits_app() -> tuple[FastAPI, Counter[str]]:
@@ -112,6 +126,47 @@ def site(outside: str) -> tuple[FastAPI, Counter[str], dict[str, str]]:
         hits["ws"] += 1
         await socket.accept()
         await socket.close()
+
+    @app.get("/shared-worker.js")
+    def shared_worker_script() -> Response:
+        hits["worker-script"] += 1
+        return Response(SHARED_WORKER_JS, media_type="text/javascript")
+
+    @app.get("/worker-pixel")
+    def worker_pixel() -> Response:
+        hits["worker-pixel"] += 1
+        return Response(b"", media_type="image/png")
+
+    @app.get("/worker-ping")
+    def worker_ping() -> PlainTextResponse:
+        hits["worker-ping"] += 1
+        return PlainTextResponse("pong")
+
+    @app.get("/shared-worker/{variant}", response_class=HTMLResponse)
+    def shared_worker_page(variant: str) -> Response:
+        source = {
+            "url": "'/shared-worker.js'",
+            "blob": "URL.createObjectURL(new Blob([WORKER_JS], {type: 'text/javascript'}))",
+        }
+        kind = "Worker" if variant == "dedicated" else "SharedWorker"
+        script = f"""<script>const WORKER_JS = {json.dumps(SHARED_WORKER_JS)};
+        const report = (s) => {{ window.top.document.getElementById("status").textContent = s; }};
+        try {{
+          const w = new {kind}({source.get(variant, source["url"])});
+          w.onerror = () => report("blocked");
+          (w.port || w).onmessage = (m) => report(m.data);
+          if (w.port) w.port.start();
+        }} catch (e) {{ report("blocked"); }}
+        </script>"""
+        if variant == "frame":
+            body = f'<iframe srcdoc="{html.escape(script, quote=True)}"></iframe>'
+        elif variant == "subframe":
+            body = '<iframe src="/shared-worker/url"></iframe>'
+        else:
+            body = script
+        page = f'<!doctype html><img src="/worker-pixel"><p id="status">pending</p>{body}'
+        # The site's own CSP must still apply after the gateway adds its worker policy.
+        return HTMLResponse(page, headers={"content-security-policy": "img-src 'none'"})
 
     return app, hits, received
 
@@ -320,6 +375,34 @@ async def test_websockets_and_popups_are_contained(servers, tmp_path):
     assert hits["account"] == 0
     assert {"websocket_denied", "popup_closed"} <= reasons
     assert pages == 1
+
+
+async def _settled_status(browser: Gateway) -> str:
+    # Poll until the page reports an outcome, so a slow runner cannot pass by not running yet.
+    for _ in range(100):
+        text = (await browser.perform(ActionRequest(kind="observe"))).text
+        for status in ("blocked", "ran"):
+            if f"paragraph: {status}" in text:
+                return status
+        await asyncio.sleep(0.1)
+    return "pending"
+
+
+@pytest.mark.parametrize("variant", ["url", "blob", "frame", "subframe", "dedicated"])
+async def test_workers_are_blocked_so_shared_workers_cannot_bypass_policy(
+    servers, tmp_path, variant
+):
+    # SharedWorker requests are not delivered to context routes, so they would skip
+    # origin, method and path policy without a denial record. Dedicated workers are
+    # routed, but the gateway forbids every worker rather than telling them apart.
+    origin, hits, _, _ = servers
+    async with gateway(origin, tmp_path) as browser:
+        await browser.perform(ActionRequest(kind="navigate", path=f"/shared-worker/{variant}"))
+        status = await _settled_status(browser)
+    assert status == "blocked"
+    assert hits["worker-script"] == 0
+    assert hits["worker-ping"] == 0 and hits["delete"] == 0 and hits["reset"] == 0
+    assert hits["worker-pixel"] == 0  # the site's img-src 'none' still applies
 
 
 def test_scope_rejects_non_loopback_origins():
