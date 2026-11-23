@@ -70,7 +70,7 @@ class Arms:
 
     def __post_init__(self) -> None:
         if (
-            not self.widths
+            (not self.widths and not self.vague_control)
             or len(set(self.widths)) != len(self.widths)
             or any(type(width) is not int or width not in (1, 3, 5, 7) for width in self.widths)
         ):
