@@ -202,3 +202,11 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Demo run.** Seeded shop: the verifier reports `reproduced` (`cart.total_reflects_quantity: fail`), and the gate publishes 1 finding. Clean shop: `not_reproduced`, with all 5 cart oracles passing. The Markdown report showed `&quot;` entities, so quotes are no longer HTML-escaped there. `<`, `>` and `&` still are.
 
 **Human review.** None yet.
+
+## Episode: handoff notes for Waseem's agents (2026-11-22, Elad, Claude Code)
+
+**Specification.** Elad asked for detailed notes for Waseem's coding agents before pausing development.
+
+**Generated change.** Added `docs/HANDOFF_TO_WASEEM.md` and a pointer to it in `AGENTS.md`. The notes cover the PR stack and merge order, the #15/#16 `retry_safe` fix, the files of Waseem's that #26 changed, the interfaces for #3, #5, #6, #7, #10 and #12, known gotchas, and the open joint decisions. I checked the facts against the branches: control counts per journey, evidence path format, the detector's `MISSED` set, the API run command and the factory signature. Docs only; no code changed.
+
+**Human review.** None yet.
