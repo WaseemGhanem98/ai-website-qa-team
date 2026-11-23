@@ -74,6 +74,10 @@ _ROLES = frozenset(
 )
 _SAFE_METHODS = frozenset({"GET", "HEAD"})
 _POST_TYPES = frozenset({"document", "xhr", "fetch"})
+# Shared workers' requests never reach context routes, so policy could not see them.
+# Every served document forbids workers. Policies only combine more strictly, and
+# about:blank, srcdoc, data: and blob: documents inherit the policy of their creator.
+_WORKER_POLICY = "worker-src 'none'"
 
 ActionKind = Literal["navigate", "click", "fill", "select", "press", "observe", "screenshot"]
 Outcome = Literal["ok", "blocked", "error"]
@@ -519,7 +523,12 @@ class Gateway:
             if 300 <= response.status < 400:
                 await self._redirect(route, response.headers.get("location"), response)
                 return
+            headers = response.headers
             if request.resource_type == "document":
+                site_policy = headers.get("content-security-policy")
+                headers["content-security-policy"] = (
+                    f"{site_policy}, {_WORKER_POLICY}" if site_policy else _WORKER_POLICY
+                )
                 disposition = response.headers.get("content-disposition", "")
                 if disposition.strip().lower().startswith("attachment"):
                     await self._refuse(route, "download_blocked")
@@ -529,7 +538,7 @@ class Gateway:
                     if self._redirect_pending:
                         self._landing = request.url
                     self._redirect_pending = False
-            await route.fulfill(response=response)
+            await route.fulfill(response=response, headers=headers)
         finally:
             with _suppress_browser_errors():
                 await response.dispose()

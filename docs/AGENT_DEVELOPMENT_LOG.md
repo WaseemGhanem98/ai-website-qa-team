@@ -330,3 +330,31 @@ Full-suite red run: 226 passed, one existing xfail, and the gateway popup contai
 No code changed and no tests ran locally.
 
 **Human review.** None yet.
+
+## Episode: shared workers bypassed the gateway's request policy (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad asked me to continue development in his areas while the joint decisions wait on Waseem. I started from the open review nit "requests from service workers or web workers get the reason `popup_closed`".
+
+**The nit, checked with probes (scratch scripts, not committed).**
+- A dedicated `Worker`'s requests are routed and attributed to the managed page. Policy applied normally: `origin_out_of_scope`, `method_denied` and `path_denied` were all recorded. The nit is wrong for dedicated workers.
+- Service workers never register, because the context is created with `service_workers="block"`.
+- **A `SharedWorker`'s requests never reach the context route.** From the shop origin, a shared worker's `DELETE /item` and `GET /__bench/reset` both reached the server, with no denial line. Its cross-origin fetch failed inside Chromium before reaching the outside server. The gateway did not stop it, so it is not counted as a defense.
+
+**Red, then green.**
+- Added `tests/browser/test_gateway.py::test_workers_are_blocked_so_shared_workers_cannot_bypass_policy`, with five variants: `url`, `blob`, `frame` (srcdoc), `subframe` (network-loaded iframe) and `dedicated`. Each page writes `blocked` or `ran` into its DOM, and the test polls for one of them, so a slow runner cannot pass by not having run yet.
+- Red: `uv run pytest -q tests/browser/test_gateway.py -k workers_are_blocked` failed all five variants with `assert 'ran' == 'blocked'`.
+- Fix (`src/browser/gateway.py`): every fulfilled document response gets `Content-Security-Policy: worker-src 'none'`, comma-joined with the site's own policy so both are enforced. about:blank, srcdoc, data: and blob: documents inherit it. This also blocks dedicated workers. No benchmark uses workers.
+- Green: 24 passed in `tests/browser/test_gateway.py`.
+
+**Mutation checks.**
+- Replacing the site's CSP instead of combining it failed the site-policy check (`hits["worker-pixel"]`, the site's `img-src 'none'`).
+- Adding the policy only to main-frame documents failed the `subframe` variant.
+- Dropping `set-cookie` in the rewrite did **not** fail a cookie assertion I had added. The cookies were still set, so `route.fetch` evidently stores them in the context's jar before fulfill. That assertion guarded nothing, and I removed it.
+
+**Not covered.** A blocked worker is a browser CSP violation, so it does not appear as a `Denial` in `network.jsonl`. Other unrouted request paths (for example `navigator.sendBeacon` or prefetch) were not probed in this episode.
+
+**Full checks.** `uv run pytest -q`: 231 passed, 1 skipped, 1 xfailed (the existing strict attribution xfail). `ruff check`, `ruff format --check` (after formatting the new test) and `mypy` (52 files) passed.
+
+**Joint review.** This is a security change to the gateway, so it needs Waseem's review. It is based on #32 because #32 carries his popup-ownership fix to the same route handler.
+
+**Human review.** None yet.
