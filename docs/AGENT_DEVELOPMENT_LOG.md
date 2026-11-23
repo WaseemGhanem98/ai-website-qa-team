@@ -312,3 +312,21 @@ Full-suite red run: 226 passed, one existing xfail, and the gateway popup contai
 - Making the probe always fail broke the discount-only and clean-counterpart cases.
 
 **Human review.** None yet.
+
+## Episode: check-in on #34 CI and Waseem's responses (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad asked me to resume work and check for anything new from Waseem first.
+
+**Checks.**
+- `gh pr list` and the issue and review comment APIs since 2026-11-23: Waseem has posted no comments or reviews since Elad's #32 review (18:46 UTC). The only reviews on his PRs are from the Codex bot. His branch heads have not moved.
+- `docs/BUDGET_AND_ESCALATION.md` on #32: the approval API has no network routes yet. It plans a 409 for expired or already-decided records, but with no reason codes, and nothing refuses a decision whose actor is the requesting worker. The web escalation views stay blocked.
+- CI on #34 (`c98bf61`): both the push and pull_request runs passed in about 7 minutes.
+
+**Outward action.** With Elad's go-ahead, I posted a comment on #34 asking Waseem three things:
+1. Accept or amend the replay-assertion contract. If he accepts, the next step is a PR for his review that adds an optional `assertion` field on `Finding`.
+2. Confirm 409 reason codes and the self-approval refusal in the approval API.
+3. Address the #30 recall denominator issue reproduced in the #32 review.
+
+No code changed and no tests ran locally.
+
+**Human review.** None yet.
