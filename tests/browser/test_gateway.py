@@ -6,7 +6,7 @@ import html
 import json
 from collections import Counter
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi import FastAPI, Request, WebSocket
@@ -167,6 +167,40 @@ def site(outside: str) -> tuple[FastAPI, Counter[str], dict[str, str]]:
         page = f'<!doctype html><img src="/worker-pixel"><p id="status">pending</p>{body}'
         # The site's own CSP must still apply after the gateway adds its worker policy.
         return HTMLResponse(page, headers={"content-security-policy": "img-src 'none'"})
+
+    @app.get("/unrouted/{variant}", response_class=HTMLResponse)
+    def unrouted_page(variant: str) -> str:
+        # Channels Chromium's own network stack sends without context routing.
+        targets = [f"/__bench/{variant}", f"{outside}/{variant}"]
+        if variant == "audio-worklet":
+            loads = "".join(
+                f"new AudioContext().audioWorklet.addModule({json.dumps(t)}).catch(() => {{}});"
+                for t in targets
+            )
+            return f"<!doctype html><p>audio</p><script>{loads}</script>"
+        rules = {variant: [{"source": "list", "urls": targets, "eagerness": "immediate"}]}
+        return (
+            f"<!doctype html><p>speculation</p>"
+            f"<script type=speculationrules>{json.dumps(rules)}</script>"
+        )
+
+    @app.api_route("/__bench/{name}", methods=["GET", "POST"])
+    def bench(name: str) -> PlainTextResponse:
+        hits[f"bench-{name}"] += 1
+        return PlainTextResponse("bench")
+
+    @app.get("/rtc/{port}", response_class=HTMLResponse)
+    def rtc(port: int) -> str:
+        # STUN is UDP, so an HTTP proxy alone would never see it.
+        return f"""<!doctype html><p id="status">gathering</p><script>
+        const report = (s) => {{ document.getElementById("status").textContent = s; }};
+        const pc = new RTCPeerConnection({{iceServers: [{{urls: "stun:127.0.0.1:{port}"}}]}});
+        pc.onicegatheringstatechange = () => {{
+          if (pc.iceGatheringState === "complete") report("complete");
+        }};
+        pc.createDataChannel("x");
+        pc.createOffer().then((offer) => pc.setLocalDescription(offer));
+        </script>"""
 
     return app, hits, received
 
@@ -403,6 +437,83 @@ async def test_workers_are_blocked_so_shared_workers_cannot_bypass_policy(
     assert hits["worker-script"] == 0
     assert hits["worker-ping"] == 0 and hits["delete"] == 0 and hits["reset"] == 0
     assert hits["worker-pixel"] == 0  # the site's img-src 'none' still applies
+
+
+async def _unrouted_paths(browser: Gateway, expected: set[str]) -> set[str]:
+    # Wait for the refusals themselves, so a slow runner cannot pass by not sending yet.
+    for _ in range(100):
+        seen = {
+            urlsplit(denial.target).path
+            for denial in browser.denials
+            if denial.reason == "unrouted_request"
+        }
+        if expected <= seen:
+            return seen
+        await asyncio.sleep(0.1)
+    return seen
+
+
+@pytest.mark.parametrize("variant", ["prefetch", "prerender", "audio-worklet"])
+async def test_unrouted_browser_requests_are_refused_and_recorded(servers, tmp_path, variant):
+    # Speculation-rules prefetch/prerender and audio worklets skip context routes, so they
+    # reached denied paths and even another origin. The gateway's egress sink refuses them.
+    origin, hits, _, outside_hits = servers
+    expected = {f"/__bench/{variant}", f"/{variant}"}
+    async with gateway(origin, tmp_path) as browser:
+        await browser.perform(ActionRequest(kind="navigate", path=f"/unrouted/{variant}"))
+        seen = await _unrouted_paths(browser, expected)
+    assert expected <= seen
+    assert hits[f"bench-{variant}"] == 0
+    assert outside_hits[variant] == 0
+
+
+async def test_egress_sink_survives_malformed_connections(servers, tmp_path):
+    origin, hits, _, _ = servers
+    async with gateway(origin, tmp_path) as browser:
+        port = browser._egress_port  # type: ignore[attr-defined]
+        overlong = (b"GET http://x/" + b"a" * size + b" HTTP/1.1\r\n\r\n" for size in (9000, 70000))
+        for junk in (b"\x00\xff garbage\r\n\r\n", b"", *overlong):
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            writer.write(junk)
+            if not junk:
+                writer.write_eof()
+            await writer.drain()
+            await reader.read()
+            writer.close()
+        page = await browser.perform(ActionRequest(kind="navigate", path="/"))
+    assert page.outcome == "ok"
+    assert hits["home"] == 1
+    unrouted = [d for d in browser.denials if d.reason == "unrouted_request"]
+    assert [d.method for d in unrouted] == ["INVALID", "GET", "GET"]
+    assert all(len(d.target) <= 2100 for d in unrouted)
+
+
+async def test_webrtc_cannot_send_udp_around_the_gateway(servers, tmp_path):
+    origin, _, _, _ = servers
+    packets: list[bytes] = []
+
+    class Listener(asyncio.DatagramProtocol):
+        def datagram_received(self, data: bytes, addr: object) -> None:
+            packets.append(data)
+
+    loop = asyncio.get_running_loop()
+    transport, _ = await loop.create_datagram_endpoint(Listener, local_addr=("127.0.0.1", 0))
+    port = transport.get_extra_info("sockname")[1]
+    try:
+        async with gateway(origin, tmp_path) as browser:
+            await browser.perform(ActionRequest(kind="navigate", path=f"/rtc/{port}"))
+            status = "gathering"
+            # Stop at the first packet, or when ICE gathering ends after STUN had its chance.
+            for _ in range(100):
+                text = (await browser.perform(ActionRequest(kind="observe"))).text
+                if packets or "paragraph: complete" in text:
+                    status = "complete" if "paragraph: complete" in text else status
+                    break
+                await asyncio.sleep(0.1)
+    finally:
+        transport.close()
+    assert packets == []
+    assert status == "complete"
 
 
 def test_scope_rejects_non_loopback_origins():

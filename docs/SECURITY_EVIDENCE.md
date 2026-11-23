@@ -21,7 +21,7 @@ The target page is hostile, and the agent is fully compromised: it obeys every i
 | Report claim with `<script>`, a Markdown link and a fake heading | Rendered inert on one line | Pass after fix 3 |
 
 Covered in other suites:
-- **Gateway:** downloads, WebSockets, popups, shared and dedicated workers, destructive names, the action budget and percent-encoded path bypasses.
+- **Gateway:** downloads, WebSockets, popups, shared and dedicated workers, unrouted requests (speculation-rules prefetch/prerender, audio worklets) refused by the egress sink, WebRTC UDP, destructive names, the action budget and percent-encoded path bypasses.
 - **Verifier:** forged and missing verdicts, a different signing key, and tampered, missing or foreign evidence.
 
 ## Failures found and fixed
