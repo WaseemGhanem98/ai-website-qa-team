@@ -317,6 +317,7 @@ async def test_websockets_and_popups_are_contained(servers, tmp_path):
         reasons = {d.reason for d in browser.denials}
         pages = browser.open_pages
     assert hits["ws"] == 0
+    assert hits["account"] == 0
     assert {"websocket_denied", "popup_closed"} <= reasons
     assert pages == 1
 

@@ -326,6 +326,8 @@ class Gateway:
                 result = await self._dispatch(page, request)
         finally:
             self._current = None
+        if self._background:
+            await asyncio.gather(*self._background, return_exceptions=True)
         self._log(request, result)
         return result
 
@@ -492,6 +494,17 @@ class Gateway:
 
     async def _route(self, route: Route) -> None:
         request = route.request
+        # Context routes can receive a new page's first navigation before its
+        # Page event (and sometimes before its Frame object). Deny before fetch.
+        try:
+            owned = request.frame.page is self._page
+        except PlaywrightError:
+            owned = False
+        if not owned:
+            self._deny("popup_closed", request.method, request.resource_type, request.url)
+            with _suppress_browser_errors():
+                await route.abort("blockedbyclient")
+            return
         reason = self._request_denial(request)
         if reason is not None:
             await self._refuse(route, reason)
@@ -499,7 +512,8 @@ class Gateway:
         try:
             response = await route.fetch(max_redirects=0, timeout=self.scope.action_timeout_ms)
         except PlaywrightError:
-            await route.abort("failed")
+            with _suppress_browser_errors():
+                await route.abort("failed")
             return
         try:
             if 300 <= response.status < 400:
@@ -517,7 +531,8 @@ class Gateway:
                     self._redirect_pending = False
             await route.fulfill(response=response)
         finally:
-            await response.dispose()
+            with _suppress_browser_errors():
+                await response.dispose()
 
     def _request_denial(self, request: Request) -> str | None:
         if not self._in_scope(request.url):
