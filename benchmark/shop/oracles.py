@@ -6,25 +6,12 @@ It returns `inconclusive` when its own script cannot run, so a broken check is n
 
 import re
 from collections.abc import Awaitable, Callable
-from typing import Literal
 
 from src.browser.gateway import ActionRequest, ActionResult, Gateway, Locator
-from src.control_plane.models import StrictModel
+from src.verification.models import OracleVerdict, Severity
 
 USERNAME = "qa-user"
 PASSWORD_REF = "qa_password"
-
-
-class OracleVerdict(StrictModel):
-    oracle: str
-    status: Literal["pass", "fail", "inconclusive"]
-    expected: str
-    observed: str
-    action_ids: tuple[int, ...]
-
-    @property
-    def passed(self) -> bool:
-        return self.status == "pass"
 
 
 class _Inconclusive(Exception):
@@ -225,3 +212,35 @@ async def run_oracle(oracle: str, gateway: Gateway) -> OracleVerdict:
         observed=observed,
         action_ids=tuple(run.ids),
     )
+
+
+_SEVERITY: dict[str, Severity] = {
+    "login.valid_credentials_grant_access": "critical",
+    "login.invalid_password_rejected": "critical",
+    "login.logout_ends_session": "high",
+    "search.case_insensitive_match": "medium",
+    "search.returns_all_matches": "medium",
+    "search.empty_query_prompts": "medium",
+    "search.no_results_message": "low",
+    "cart.total_reflects_quantity": "high",
+    "cart.remove_removes_selected_item": "high",
+    "cart.rejects_non_positive_quantity": "medium",
+    "cart.persists_across_pages": "high",
+    "cart.discount_applied_once": "high",
+}
+
+
+class ShopOracleSuite:
+    """The shop's oracles in the shape the verifier expects."""
+
+    def for_journey(self, journey: str) -> tuple[str, ...]:
+        return tuple(sorted(name for name in ORACLES if name.startswith(f"{journey}.")))
+
+    def severity(self, oracle: str) -> Severity:
+        return _SEVERITY[oracle]
+
+    async def run(self, oracle: str, gateway: Gateway) -> OracleVerdict:
+        return await run_oracle(oracle, gateway)
+
+
+SHOP_ORACLES = ShopOracleSuite()

@@ -10,7 +10,7 @@ Source: user-supplied final-project requirements on 2026-11-21; instructor appro
 | Dispatch and queue | SQLite transactional FIFO | Multi-task scheduling, quotas / Waseem |
 | Start/monitor/kill/resume | Coroutine start, state, cancel, deadline and restart retry | OS supervision, checkpoints, monitoring / Waseem |
 | Shared state/artifacts | SQLite and attempt PNG/ZIP paths | Access control, history, retention / both |
-| Independent fan-in verification | Explicit unverified candidate result | Clean actor/context reproduction gate / Elad |
+| Independent fan-in verification | Fresh-context verifier, signed verdicts and enforced gate with tests for false claims, contamination and tampered evidence | Wire into the control plane pipeline / Waseem with Elad |
 | Cost ledger | Zero-cost deterministic result field only | Durable reservations, reconciliation, failure costs / Waseem |
 | Human escalation | Not implemented | Durable approval/expiry interface / both |
 | Meaningful coordination | Serial foundation only | Specialist pipeline + arbitration / Waseem |

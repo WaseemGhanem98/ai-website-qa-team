@@ -18,8 +18,8 @@ flowchart TD
   D --> A[Local artifacts — implemented]
   T --> A
   P --> A
-  A --> V[Independent verifier — planned]
-  V --> R[Report fan-in gate — planned]
+  A --> V[Independent verifier — implemented, not wired]
+  V --> R[Report fan-in gate — implemented, not wired]
   CP --> C[Shared cost ledger — planned]
   CP --> H[Human escalation — planned]
   E[Evaluation runner — planned] --> API

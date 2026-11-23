@@ -28,8 +28,8 @@ User authenticates (planned), proves/attests authorization and chooses a scoped 
 | FR-04 | Support team-built and production harnesses | Same task contract exercised by both | Planned; instructor confirmation |
 | FR-05 | Run Login, Search and Cart journeys | Healthy and defective oracles per journey | Login implemented; others planned |
 | FR-06 | Capture screenshots, action traces and reproduction steps | Artifact files tied to attempt | Local Login implemented |
-| FR-07 | Independently verify at fan-in | Separate actor/context rejects unreproduced claims | Planned |
-| FR-08 | Generate evidence-linked severity reports | JSON and UI distinguish verified/candidate/failure | Candidate JSON implemented; UI planned |
+| FR-07 | Independently verify at fan-in | Separate actor/context rejects unreproduced claims | Verifier and signed-verdict gate implemented and tested against the shop; not yet wired into the control plane |
+| FR-08 | Generate evidence-linked severity reports | JSON and UI distinguish verified/candidate/failure | Structured report and Markdown rendering implemented; UI planned |
 | FR-09 | Reserve and reconcile aggregate worker cost | Concurrent requests cannot overspend | Planned; current worker records zero |
 | FR-10 | Human escalation and approval | Durable request, response, expiry and audit trail | Planned |
 | FR-11 | Parallel specialist pipeline with arbitration | Multiple workers, clean verifier and fan-in gate | Planned |
