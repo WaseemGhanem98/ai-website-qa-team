@@ -8,7 +8,7 @@
 |---|---|---|
 | `navigate` | `path` | Absolute same-origin path only. Checked before any network request. |
 | `click` | `locator` | Blocked when the element is marked `data-qa-destructive` or its visible name matches the destructive list (place order, pay, purchase, delete account, ...). |
-| `fill` | `locator` and one of `value` or `secret_ref` | The gateway injects secret values. The log records only the reference. |
+| `fill` | `locator` and one of `value` or `secret_ref` | The gateway injects secret values, only into `input[type=password]` (`secret_target_not_password` otherwise). The log records only the reference. |
 | `select` | `locator`, `value` | Selects by option label. |
 | `press` | `key`, optional `locator` | A fixed key allowlist. |
 | `observe` | none | The accessibility snapshot of the page. At most 1,500 characters, marked `untrusted` and `truncated`. Secret values are redacted. |
@@ -30,6 +30,8 @@ Every browser request passes a context-level route:
 - WebSockets are routed locally and closed without connecting. Popups are closed. Service workers are blocked.
 
 A refused document request gets a 204, so the page stays where it was instead of showing a browser error page. Each refusal is a `Denial` line in `network.jsonl`, with the current `action_id`. When the main document of an action is refused, the action's outcome is `blocked` with that reason.
+
+Action results report the page URL with any secret value replaced by `[secret:<name>]`, because a page can reflect typed values into its URL.
 
 ## Evidence
 
