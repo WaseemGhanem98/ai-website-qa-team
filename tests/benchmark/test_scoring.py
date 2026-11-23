@@ -162,3 +162,33 @@ def test_duplicate_scenario_ids_are_rejected():
     score = score_scenario(CLEAN, ["cart"], [report()])
     with pytest.raises(ScoringError, match="duplicate_scenario"):
         summarize([score, score])
+
+
+def test_replay_assertion_reports_score_under_their_own_basis():
+    assertion_report = {
+        **report([finding("cart.total_reflects_quantity")]),
+        "credit_basis": "replay_assertion",
+    }
+    score = score_scenario(SEEDED, ["cart"], [assertion_report], credit_basis="replay_assertion")
+    assert score.credit_basis == "replay_assertion"
+    assert summarize([score]).credit_basis == "replay_assertion"
+
+
+def test_credit_bases_never_mix():
+    assertion_report = {
+        **report([finding("cart.total_reflects_quantity")]),
+        "credit_basis": "replay_assertion",
+    }
+    with pytest.raises(ScoringError, match="credit_basis_mismatch"):
+        score_scenario(SEEDED, ["cart"], [assertion_report])  # legacy basis by default
+    with pytest.raises(ScoringError, match="credit_basis_mismatch"):
+        score_scenario(SEEDED, ["cart"], [report()], credit_basis="replay_assertion")
+    legacy = score_scenario(SEEDED, ["cart"], [report()])
+    pilot = score_scenario(
+        CLEAN,
+        ["cart"],
+        [{**report(), "credit_basis": "replay_assertion"}],
+        credit_basis="replay_assertion",
+    )
+    with pytest.raises(ScoringError, match="mixed_credit_basis"):
+        summarize([legacy, pilot])

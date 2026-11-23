@@ -19,7 +19,14 @@ from pydantic import ValidationError
 
 from src.browser.gateway import ActionRequest, EvidenceRef, Gateway, Scope
 from src.control_plane.evidence import EvidenceError, read_attempt_actions
-from src.verification.models import Candidate, OracleSuite, OracleVerdict, Verdict
+from src.verification.models import (
+    AssertionSuite,
+    Candidate,
+    CreditBasis,
+    OracleSuite,
+    OracleVerdict,
+    Verdict,
+)
 
 _REPLAYABLE = ("kind", "path", "locator", "value", "secret_ref", "key", "label")
 
@@ -62,7 +69,13 @@ class Verifier:
         oracles: OracleSuite,
         reset: Callable[[], Awaitable[None]],
         signer: VerdictSigner,
+        credit_basis: CreditBasis = "journey_oracle",
+        assertions: AssertionSuite | None = None,
     ):
+        if credit_basis == "replay_assertion" and assertions is None:
+            raise ValueError("assertion_suite_required")
+        self.credit_basis = credit_basis
+        self.assertions = assertions
         self.scope = scope
         self.detector_root = detector_artifacts.resolve()
         self.verifier_root = verifier_artifacts.resolve()
@@ -87,6 +100,8 @@ class Verifier:
             return self._signed(base, verdict="rejected_evidence", reason="evidence_unreadable")
         except _Rejected as rejection:
             return self._signed(base, verdict="rejected_evidence", reason=str(rejection))
+        if self.credit_basis == "replay_assertion":
+            return await self._verify_assertion(candidate, actions, base, verifier_job)
 
         evidence: list[EvidenceRef] = []
         runs: list[OracleVerdict] = []
@@ -137,6 +152,58 @@ class Verifier:
             oracles_run=_summary(runs),
             replay_status=replay_status,
             evidence=tuple(evidence),
+        )
+
+    async def _verify_assertion(
+        self,
+        candidate: Candidate,
+        actions: list[ActionRequest],
+        base: Mapping[str, object],
+        verifier_job: str,
+    ) -> Verdict:
+        """Credit only the candidate's own assertion, probed read-only on its replayed state."""
+        assertion = candidate.assertion
+        signed = {**base, "credit_basis": "replay_assertion", "assertion": assertion}
+        suite = self.assertions
+        assert suite is not None
+        if assertion is None or not suite.supports(candidate.journey, assertion.property):
+            return self._signed(signed, verdict="inconclusive", reason="unsupported_assertion")
+        evidence: list[EvidenceRef] = []
+        try:
+            await self.reset()
+            async with self._gateway(verifier_job, 1) as browser:
+                diverged = False
+                for action in actions:
+                    diverged = diverged or (await browser.perform(action)).outcome != "ok"
+                seen = await browser.perform(ActionRequest(kind="observe"))
+                shot = await browser.perform(ActionRequest(kind="screenshot", label="assertion"))
+                if shot.evidence is not None:
+                    evidence.append(shot.evidence)
+        except (PlaywrightError, OSError, RuntimeError):
+            return self._signed(
+                signed, verdict="infra_error", reason="verification_infrastructure_failed"
+            )
+        replayed = {"replay_status": "replay_diverged" if diverged else "replayed"}
+        recorded = {**signed, **replayed, "evidence": tuple(evidence)}
+        if diverged:
+            return self._signed(recorded, verdict="inconclusive", reason="replay_diverged")
+        if seen.truncated:
+            return self._signed(recorded, verdict="inconclusive", reason="observation_truncated")
+        check = suite.probe(assertion, seen.text)
+        if check.status == "inconclusive":
+            return self._signed(recorded, verdict="inconclusive", reason=check.reason)
+        if check.status == "pass":
+            return self._signed(
+                recorded, verdict="not_reproduced", expected=check.expected, observed=check.observed
+            )
+        oracle = suite.oracle_for(assertion.property)
+        return self._signed(
+            recorded,
+            verdict="reproduced",
+            oracle_id=oracle,
+            severity=self.oracles.severity(oracle),
+            expected=check.expected,
+            observed=check.observed,
         )
 
     def _checked_actions(self, candidate: Candidate) -> list[ActionRequest]:

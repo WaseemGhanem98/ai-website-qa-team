@@ -8,7 +8,7 @@ from pathlib import Path
 from src.browser.gateway import EvidenceRef
 from src.control_plane.models import StrictModel
 from src.verification.gate import GateOutcome
-from src.verification.models import Candidate, Severity
+from src.verification.models import Candidate, CreditBasis, Severity
 
 _UNTRUSTED = "[untrusted detector claim] "
 
@@ -41,6 +41,7 @@ class Report(StrictModel):
     verified: tuple[ReportFinding, ...]
     unresolved: tuple[UnresolvedFinding, ...]
     counts: dict[str, int]
+    credit_basis: CreditBasis = "journey_oracle"
 
 
 def build_report(outcome: GateOutcome, *, detector_artifacts: Path) -> Report:
@@ -77,6 +78,7 @@ def build_report(outcome: GateOutcome, *, detector_artifacts: Path) -> Report:
         verified=verified,
         unresolved=unresolved,
         counts={"verified": len(verified), "unresolved": len(unresolved)},
+        credit_basis=outcome.credit_basis,
     )
 
 
