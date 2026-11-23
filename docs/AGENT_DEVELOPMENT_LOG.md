@@ -485,3 +485,35 @@ No code changed and no tests ran locally.
 **Tests.** Documentation only; no tests run.
 
 **Human review.** Elad sent the summary himself. Whether he edited it first is not recorded, and the committed PDF is the exported version.
+
+## Episode: login rate limiting for the web tier (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad asked me to continue on his areas. `docs/WEB_FRONTEND.md` listed login rate limiting as not done, so this adds it to the web tier.
+
+**Red, then green.**
+- `uv run pytest -q tests/frontend/test_web.py -k "lock or reset or spraying"` failed all three new tests with `TypeError: create_web() got an unexpected keyword argument 'clock'`:
+  - `test_repeated_failures_lock_the_username_even_for_the_right_password`
+  - `test_success_resets_the_username_count`
+  - `test_one_client_spraying_many_usernames_is_limited_and_it_persists`
+- Implemented:
+  - a `login_failures` table in `UserStore`;
+  - `LoginLimits`: 5 per username and 20 per client address, per 15 minutes;
+  - `create_web(clock=..., login_limits=...)`;
+  - a `POST /login` that refuses with 429 before checking the password, counts unknown usernames like real ones, and clears only the username's count on success.
+- Green: 16 web-tier tests passed.
+- Added `test_failure_rows_are_bounded_and_expired_rows_are_purged` for the 64-character key bound and the purge on write.
+
+**Mutation checks.**
+- Checking the limit after the password failed the lockout and spraying tests.
+- Dropping the table on startup failed the persistence part of the spraying test.
+- Counting only existing accounts failed the lockout and spraying tests.
+- Windows that never expire failed the lockout and spraying tests.
+- Unbounded keys failed the bound test.
+- No purge failed the bound test.
+- **A success that also clears the client count first survived.** In the spraying test, the client is already blocked before the sprayer's own login, so the reset never ran. I added `test_logging_in_to_your_own_account_does_not_reset_the_client_count` (19 failures, own login, one more failure, then 429), and the same mutation then failed it.
+
+**Full checks.** `uv run pytest -q`: 236 passed, 1 skipped, 1 xfailed (the existing strict attribution xfail). `ruff check`, `ruff format --check` and `mypy` (52 files) passed.
+
+**Not covered.** Behind a reverse proxy, all users share one client address. Forwarded headers are deliberately not trusted. Anyone who knows a username can lock it for 15 minutes. Both are documented in `docs/WEB_FRONTEND.md`.
+
+**Human review.** None yet.

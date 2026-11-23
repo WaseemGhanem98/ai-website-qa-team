@@ -313,3 +313,95 @@ def test_evidence_reader_serves_only_hashed_screenshots_inside_its_root(tmp_path
     ]
     for candidate, who in rejected:
         assert _read_evidence(candidate, base.resolve(), "a" * 32, who) is None, candidate
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 1_000_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def limited_web(tmp_path: Path, clock: FakeClock):
+    users = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+    for name, password, tenant in (ALICE, BOB):
+        if users.authenticate(name, password) is None:
+            users.add(name, password, tenant)
+    return create_web(
+        users=users,
+        api_url="http://127.0.0.1:9",  # never called by the login form
+        target_url="http://127.0.0.1:8001",
+        artifacts=tmp_path / "artifacts",
+        clock=clock,
+    )
+
+
+def attempt(client: TestClient, username: str, password: str) -> int:
+    return client.post(
+        "/login", data={"username": username, "password": password}, follow_redirects=False
+    ).status_code
+
+
+def test_repeated_failures_lock_the_username_even_for_the_right_password(tmp_path):
+    clock = FakeClock()
+    with TestClient(limited_web(tmp_path, clock)) as client:
+        assert [attempt(client, "alice", "wrong-password!") for _ in range(5)] == [401] * 5
+        locked = client.post("/login", data={"username": "alice", "password": ALICE[1]})
+        assert locked.status_code == 429 and "Too many attempts" in locked.text
+        assert "sid" not in client.cookies and "qa_session" not in str(client.cookies)
+        assert attempt(client, "bob", BOB[1]) == 303  # another account is unaffected
+        # Unknown names lock the same way, so the limit does not reveal which accounts exist.
+        assert [attempt(client, "nobody", "wrong-password!") for _ in range(6)] == [401] * 5 + [429]
+        clock.now += 15 * 60 + 1
+        assert attempt(client, "alice", ALICE[1]) == 303
+
+
+def test_success_resets_the_username_count(tmp_path):
+    clock = FakeClock()
+    with TestClient(limited_web(tmp_path, clock)) as client:
+        for _ in range(2):
+            assert [attempt(client, "alice", "wrong-password!") for _ in range(4)] == [401] * 4
+            assert attempt(client, "alice", ALICE[1]) == 303
+
+
+def test_one_client_spraying_many_usernames_is_limited_and_it_persists(tmp_path):
+    clock = FakeClock()
+    with TestClient(limited_web(tmp_path, clock)) as client:
+        codes = [attempt(client, f"user{n:02d}", "wrong-password!") for n in range(20)]
+        assert codes == [401] * 20
+        # A successful login of the attacker's own account must not reset the client count.
+        assert attempt(client, "bob", BOB[1]) == 429
+    # A restart keeps the counts: they live in the web tier's database.
+    with TestClient(limited_web(tmp_path, clock)) as client:
+        assert attempt(client, "alice", ALICE[1]) == 429
+        clock.now += 15 * 60 + 1
+        assert attempt(client, "alice", ALICE[1]) == 303
+
+
+def test_failure_rows_are_bounded_and_expired_rows_are_purged(tmp_path):
+    import sqlite3
+
+    from frontend.web.users import LoginLimits
+
+    db = tmp_path / "web.sqlite3"
+    store = UserStore(str(db), iterations=1000)
+    limits = LoginLimits()
+    store.record_login_failure("x" * 10_000, "y" * 10_000, 0.0, limits)
+    with sqlite3.connect(db) as conn:
+        keys = [row[0] for row in conn.execute("SELECT key FROM login_failures")]
+    assert len(keys) == 2 and max(len(key) for key in keys) <= 80
+    # Any later write purges rows whose window has expired.
+    store.record_login_failure("alice", "127.0.0.1", limits.window_seconds + 1, limits)
+    with sqlite3.connect(db) as conn:
+        keys = sorted(row[0] for row in conn.execute("SELECT key FROM login_failures"))
+    assert keys == ["client:127.0.0.1", "user:alice"]
+
+
+def test_logging_in_to_your_own_account_does_not_reset_the_client_count(tmp_path):
+    clock = FakeClock()
+    with TestClient(limited_web(tmp_path, clock)) as client:
+        assert [attempt(client, f"user{n:02d}", "wrong-password!") for n in range(19)] == [401] * 19
+        assert attempt(client, "bob", BOB[1]) == 303  # the sprayer's own account, under the limit
+        assert attempt(client, "user19", "wrong-password!") == 401  # the 20th failure
+        assert attempt(client, "alice", ALICE[1]) == 429
