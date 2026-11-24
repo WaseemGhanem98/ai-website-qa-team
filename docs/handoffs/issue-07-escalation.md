@@ -1,0 +1,104 @@
+# #7: Cost reservations and human escalation
+
+Read [README.md](README.md) first. It has the rules, the branch to start from and the open decisions.
+
+## Goal (from the issue)
+
+> Concurrent requests/retries cannot oversubscribe; uncertain charges survive restart; denial/expiry blocks the exact action.
+
+#9's acceptance also needs this: Elad's web tier must show escalations and test "approval expiry" end to end. **Elad's escalation views are blocked on the API routes below.**
+
+## What exists (at `389bff7`)
+
+- **`src/control_plane/budget.py`: `BudgetLedger`.**
+  - `reserve` → `mark_sent` → `settle`, or `release` before sending;
+  - uncertain holds that survive restart;
+  - `reconcile` with an actor and a receipt digest;
+  - job and run caps checked in one write transaction;
+  - an overrun freezes further spend.
+
+  It is attempt-fenced against the queue's lease when attempt binding is on.
+- **`src/control_plane/escalation.py`: `Escalations`.**
+  - `ApprovalScope(tenant, job, worker, attempt, action, resource, amount_microusd)`;
+  - `request(scope, ttl_seconds)`, `list_pending(tenant=)`, `decide(key, tenant=, actor=, decision=)`, `consume(key, scope)` (single use, exact scope, before expiry), `cancel_attempt(scope)` and `history(key, tenant=)`.
+- **`src/control_plane/model_run.py`.** `ModelRunPolicy` and `ModelRunApproval`, which freeze one run's provider, model, rate card, ceilings and request count (#44).
+- **`docs/BUDGET_AND_ESCALATION.md`.** Includes a **proposed operator API**:
+  - `GET /operator/approvals`;
+  - `POST /operator/approvals/{id}/decision`;
+  - `GET /operator/approvals/{id}/history`.
+
+  Tenant and actor come from the session. Unknown or out-of-tenant IDs get 404; expired or already-decided ones get 409.
+- **What is not wired:**
+  - `src/api/app.py` has no approval routes;
+  - `ControlPlane.cancel` (`src/control_plane/engine.py`) doesn't call `Escalations.cancel_attempt`, so cancelling a job doesn't revoke its unused grants (the doc says so too);
+  - the public API never constructs a ledger.
+
+## Start here
+
+**Read first:** `docs/BUDGET_AND_ESCALATION.md`, `src/control_plane/escalation.py`, `src/control_plane/budget.py`, `src/control_plane/engine.py` (`cancel`), `src/api/app.py`, `frontend/web/client.py` (how the web tier calls the API today).
+
+**Interfaces you'll use:**
+
+```python
+# src/control_plane/escalation.py
+scope = ApprovalScope(tenant, job, worker, attempt, action, resource, amount_microusd)
+esc = Escalations(path, require_live_attempt=False)
+key = esc.request(scope, ttl_seconds=...)
+esc.list_pending(tenant=...) -> list[Approval]          # Approval(id, scope, state, expires_at)
+esc.decide(key, tenant=..., actor=..., decision="approved" | "denied")
+esc.consume(key, scope)                                  # once, exact scope, before expiry
+esc.cancel_attempt(scope) -> int                         # revokes unused grants for the attempt
+esc.history(key, tenant=...) -> list[ApprovalEvent]      # (event, actor, utc_epoch)
+
+# src/api/app.py
+create_app(db_path, *, auto_dispatch=True, benchmark_url=None, artifacts=None,
+           concurrency=None, benchmark=None)
+```
+
+API tests use `with TestClient(create_app(str(tmp_path / "api.sqlite3"), auto_dispatch=False)) as client:` (`tests/api/test_api.py`).
+
+**What the web tier will need from your routes** (Elad builds the pages):
+- pending approvals for one tenant, with action, resource, amount and expiry as a UTC epoch;
+- approve and deny that return the new state;
+- history.
+
+The web tier already handles login, sessions, CSRF and per-tenant job ownership (it answers 404 for another tenant's job). Its API client sends JSON with no auth header today, so whatever you choose for API trust, Elad adds it to `frontend/web/client.py`.
+
+**Focused tests:**
+
+```bash
+uv run pytest -q tests/control_plane tests/api tests/harnesses
+```
+
+**Pitfalls:**
+- `ApprovalScope` validates every field as an identifier and rejects attempt 0 (`invalid_attempt`).
+- Approval state lives in its own tables (`approvals`, `approval_events`, `approval_cancelled_attempts`). If it shares the queue's SQLite file, use the same transaction helper (`policy_db.transaction`) so attempt fencing stays atomic.
+- Expiry is checked against `time()`. Don't sleep in tests: patch the clock the way `tests/control_plane/test_governance.py::test_approval_scope_deny_expiry_and_cancel_survive_restart` does (`monkeypatch.setattr("src.control_plane.escalation.time", ...)`).
+
+## What's left
+
+- [ ] **Cancel revokes grants.** Test first: request an approval for a running job's attempt, cancel the job through `ControlPlane.cancel`, and assert `consume` now raises and `history` shows the revocation. Then wire `cancel_attempt` into the cancel path. Mutation check: remove the call and the test must fail.
+- [ ] **Operator routes in `src/api/app.py`,** matching the proposal in `BUDGET_AND_ESCALATION.md`. Tests first, with `TestClient`:
+  - list pending for one tenant only;
+  - approve and deny;
+  - 404 for another tenant's ID;
+  - 409 on a second decision and on an expired one;
+  - history ordered with actor and time.
+
+  Tenant and actor are request fields the **web tier** supplies. The API has no user authentication of its own today, and the web tier owns login, sessions and CSRF (`frontend/web/app.py`). So decide, and write down in the PR, how the API trusts the web tier. One option is a shared operator token read from an environment variable and compared in constant time, with the API bound to loopback. This is an API schema and security change, so it needs Elad's review.
+- [ ] **Hand the shape to Elad.** Once the routes exist, post on the PR:
+  - the exact request and response JSON;
+  - how tenant and actor are passed;
+  - how the web tier should authenticate.
+
+  Elad builds the web views (list pending, approve and deny buttons, expiry shown) and the end-to-end expiry test in `tests/frontend/`. Don't edit `frontend/`.
+- [ ] **One escalation the demo can show.** #12 needs "one human escalation" shown live. Use a scripted, zero-cost worker that requests approval before a named action, so the demo doesn't depend on a model run. Make it a test in `tests/control_plane/`: the worker blocks until approval, proceeds on approve, and stops on deny or expiry.
+
+## Don't
+
+- Don't let any approval bypass the ledger or the gateway. `BUDGET_AND_ESCALATION.md` already states this. Keep a test for it.
+- Don't add a key-entry or credential field to any route.
+
+## Done means
+
+Cancel revokes grants. The operator routes exist with tenant, 404 and 409 behavior tested. Elad has the shape he needs. The four checks pass with red and green runs and the mutation check logged.

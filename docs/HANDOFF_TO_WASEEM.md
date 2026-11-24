@@ -2,6 +2,8 @@
 
 This file is for Waseem and any coding agent working for him (Claude Code, Codex). It covers what Elad's side built, where it sits, how your pending work plugs into it, and what is still undecided. Elad is pausing new development until you have reviewed. Code it describes lives on open PR branches, not on `main`, so check out the branch named in each section before reading the code.
 
+> **Updated 2026-11-24.** For agent work on #3, #5, #6, #7, #10 or #12, start with [`docs/handoffs/`](handoffs/README.md). It has one brief per issue, written against #44's head, and a current PR map. Sections 1 to 4 below describe the Nov 22 state and are kept for history; sections 5 to 7 still apply.
+
 Repository rules in `AGENTS.md` still come first. Nothing here grants new authority: no paid model calls, no non-loopback targets, and no pushes to someone else's branch without asking.
 
 ## 1. If you read nothing else
