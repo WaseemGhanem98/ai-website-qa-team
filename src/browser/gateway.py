@@ -11,9 +11,11 @@ import hashlib
 import html
 import json
 import re
+import shlex
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import TracebackType
 from typing import IO, Literal, Self
 from urllib.parse import unquote, urljoin, urlsplit
@@ -231,10 +233,12 @@ class Gateway:
         attempt: int,
         artifacts: Path,
         secrets: Mapping[str, str] | None = None,
+        isolate_network: bool = False,
     ):
         if not re.fullmatch(r"[0-9a-f]{32}", job_id) or attempt < 1:
             raise ValueError("invalid_attempt_identity")
         self.scope = scope
+        self._isolate_network = isolate_network
         self.job_id = job_id
         self.attempt = attempt
         self.root = artifacts.resolve()
@@ -278,16 +282,35 @@ class Gateway:
             self._playwright = await async_playwright().start()
             # Raw switches, not Playwright's proxy option: that option would also send
             # route.fetch through the sink. "<-loopback>" removes Chromium's implicit bypass.
-            self._browser = await self._playwright.chromium.launch(
-                headless=True,
-                chromium_sandbox=True,
-                args=[
-                    f"--proxy-server=http://127.0.0.1:{self._egress_port}",
-                    "--proxy-bypass-list=<-loopback>",
-                    # WebRTC's STUN/TURN is UDP, which no HTTP proxy sees. Forbid it.
-                    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-                ],
-            )
+            with (
+                TemporaryDirectory(prefix="qa-chromium-")
+                if self._isolate_network
+                else contextlib.nullcontext(None)
+            ) as wrapper_dir:
+                executable = None
+                if wrapper_dir is not None:
+                    # Chromium keeps its native sandbox. Playwright's trusted route.fetch
+                    # stays outside this network namespace and fulfills allowed requests.
+                    executable = Path(wrapper_dir) / "chromium"
+                    target = shlex.quote(self._playwright.chromium.executable_path)
+                    executable.write_text(
+                        "#!/bin/sh\nexec /usr/bin/unshare --user --map-current-user "
+                        f'--net -- {target} "$@"\n',
+                        encoding="utf-8",
+                    )
+                    executable.chmod(0o700)
+                self._browser = await self._playwright.chromium.launch(
+                    executable_path=executable,
+                    env={"PATH": "/usr/bin:/bin", "HOME": wrapper_dir} if wrapper_dir else None,
+                    headless=True,
+                    chromium_sandbox=True,
+                    args=[
+                        f"--proxy-server=http://127.0.0.1:{self._egress_port}",
+                        "--proxy-bypass-list=<-loopback>",
+                        # WebRTC's STUN/TURN is UDP, which no HTTP proxy sees. Forbid it.
+                        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                    ],
+                )
             context = await self._browser.new_context(
                 service_workers="block", accept_downloads=False
             )

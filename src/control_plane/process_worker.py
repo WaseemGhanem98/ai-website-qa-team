@@ -48,60 +48,62 @@ class ProcessWorker:
         assert current is not None
         self._tasks[task.id] = current
         try:
-            with TemporaryDirectory(prefix="qa-worker-") as scratch:
-                request = Path(scratch) / "request.json"
-                output = Path(scratch) / "result.json"
-                request.write_text(
-                    json.dumps(
-                        {
-                            "job": task.model_dump(mode="json"),
-                            "factory": self.factory,
-                            "config": self.config,
-                            "supervisor_pid": os.getpid(),
-                        }
-                    ),
-                    encoding="utf-8",
-                )
-                launch = asyncio.create_task(
-                    asyncio.create_subprocess_exec(
-                        sys.executable,
-                        "-m",
-                        "src.control_plane.process_entry",
-                        str(request),
-                        str(output),
-                        start_new_session=True,
-                        env={key: value for key, value in os.environ.items() if key in _ENV_NAMES},
-                        stdin=asyncio.subprocess.DEVNULL,
-                        stdout=asyncio.subprocess.DEVNULL,
-                        stderr=asyncio.subprocess.DEVNULL,
-                    )
-                )
-                try:
-                    process = await asyncio.shield(launch)
-                    if await process.wait() != 0:
-                        raise RuntimeError("worker_process_failed")
-                except asyncio.CancelledError:
-                    # Cancellation can race subprocess launch. Reap any process that started
-                    # before releasing the attempt, even if shutdown cancels cleanup again.
-                    cleanup = asyncio.create_task(self._terminate(launch))
-                    while not cleanup.done():
-                        with suppress(asyncio.CancelledError):
-                            await asyncio.shield(cleanup)
-                    cleanup.result()
-                    raise
-                with output.open("rb") as handle:
-                    payload = handle.read(_RESULT_LIMIT + 1)
-                if len(payload) > _RESULT_LIMIT:
-                    raise ValueError("worker_result_too_large")
-                result = Result.model_validate_json(payload)
-                attempt_dir = self.artifacts / task.id / str(task.attempt)
-                for reference in result.artifacts:
-                    path = Path(reference).resolve(strict=True)
-                    if not path.is_relative_to(attempt_dir) or not path.is_file():
-                        raise ValueError("artifact_outside_attempt")
-                return result
+            return await self._start_attempt(task)
         finally:
             self._tasks.pop(task.id, None)
+
+    async def _start_attempt(self, task: Job) -> Result:
+        with TemporaryDirectory(prefix="qa-worker-") as scratch:
+            request = Path(scratch) / "request.json"
+            output = Path(scratch) / "result.json"
+            request.write_text(
+                json.dumps(
+                    {
+                        "job": task.model_dump(mode="json"),
+                        "factory": self.factory,
+                        "config": self.config,
+                        "supervisor_pid": os.getpid(),
+                    }
+                ),
+                encoding="utf-8",
+            )
+            await self._run_process(
+                sys.executable, "-m", "src.control_plane.process_entry", str(request), str(output)
+            )
+            with output.open("rb") as handle:
+                payload = handle.read(_RESULT_LIMIT + 1)
+            if len(payload) > _RESULT_LIMIT:
+                raise ValueError("worker_result_too_large")
+            result = Result.model_validate_json(payload)
+            attempt_dir = self.artifacts / task.id / str(task.attempt)
+            for reference in result.artifacts:
+                path = Path(reference).resolve(strict=True)
+                if not path.is_relative_to(attempt_dir) or not path.is_file():
+                    raise ValueError("artifact_outside_attempt")
+            return result
+
+    async def _run_process(self, *command: str) -> None:
+        launch = asyncio.create_task(
+            asyncio.create_subprocess_exec(
+                *command,
+                start_new_session=True,
+                env={key: value for key, value in os.environ.items() if key in _ENV_NAMES},
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+        )
+        try:
+            process = await asyncio.shield(launch)
+            if await process.wait() != 0:
+                raise RuntimeError("worker_process_failed")
+        except asyncio.CancelledError:
+            cleanup = asyncio.create_task(self._terminate(launch))
+            while not cleanup.done():
+                with suppress(asyncio.CancelledError):
+                    await asyncio.shield(cleanup)
+            cleanup.result()
+            raise
 
     @staticmethod
     async def _terminate(launch: asyncio.Task[asyncio.subprocess.Process]) -> None:

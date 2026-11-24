@@ -45,7 +45,7 @@ class TeamAgentWorker:
                     timeout_seconds=task.request.timeout_seconds,
                 )
             )
-            projected = self._project(task, result)
+            projected = project_team_result(task, result, self._gateway_artifacts)
         except asyncio.CancelledError:
             self._states[task.id] = "cancelled"
             raise
@@ -61,61 +61,6 @@ class TeamAgentWorker:
         finally:
             self._active.pop(task.id, None)
 
-    def _project(self, task: Job, result: AttemptResult) -> Result:
-        artifacts = [result.evidence_ref, result.trace_ref]
-        findings: list[Finding] = []
-        root = self._gateway_artifacts
-        if root is not None:
-            try:
-                screenshot, trace = self._checked_artifacts(root, task, result)
-                artifacts = [str(screenshot), str(trace)]
-            except (CandidateError, EvidenceError):
-                raise HarnessError("invalid_team_evidence") from None
-            if result.outcome == "bug_candidate":
-                findings.append(
-                    Finding(
-                        finding_id="f1",
-                        journey=task.request.journey,
-                        title=f"{task.request.journey.capitalize()} candidate",
-                        claim=result.observed[:500],
-                        evidence_ref=result.evidence_ref,
-                        assertion=result.assertion,
-                    )
-                )
-        elif result.cost_microusd:
-            raise HarnessError("v1_result_requires_zero_cost")
-        return Result(
-            journey=task.request.journey,
-            outcome=result.outcome,
-            expected=result.expected,
-            observed=result.observed,
-            reproduction_steps=list(result.steps),
-            severity="high" if findings or result.outcome == "bug_candidate" else "none",
-            artifacts=artifacts,
-            findings=findings,
-            cost_microusd=result.cost_microusd,
-            input_tokens=result.input_tokens,
-            output_tokens=result.output_tokens,
-        )
-
-    @staticmethod
-    def _checked_artifacts(root: Path, task: Job, result: AttemptResult) -> tuple[Path, Path]:
-        candidate = candidate_from_evidence(
-            artifacts=root,
-            job_id=task.id,
-            attempt=task.attempt,
-            finding_id="f1",
-            journey=task.request.journey,
-            title="Team harness evidence",
-            claim=result.observed[:500],
-            evidence_ref=result.evidence_ref,
-        )
-        shot = attempt_file(root, task.id, task.attempt, root / candidate.evidence[0].path)
-        trace = attempt_file(root, task.id, task.attempt, Path(result.trace_ref))
-        if trace != root.resolve() / task.id / str(task.attempt) / "agent.jsonl":
-            raise EvidenceError("invalid_agent_trace")
-        return shot, trace
-
     async def status(self, job_id: str) -> str:
         return self._states.get(job_id, "unknown")
 
@@ -128,3 +73,58 @@ class TeamAgentWorker:
         if job_id in self._active:
             raise HarnessError("attempt_already_running")
         self._states[job_id] = "ready_to_restart"
+
+
+def project_team_result(task: Job, result: AttemptResult, root: Path | None) -> Result:
+    artifacts = [result.evidence_ref, result.trace_ref]
+    findings: list[Finding] = []
+    if root is not None:
+        try:
+            screenshot, trace = _checked_artifacts(root, task, result)
+            artifacts = [str(screenshot), str(trace)]
+        except (CandidateError, EvidenceError):
+            raise HarnessError("invalid_team_evidence") from None
+        if result.outcome == "bug_candidate":
+            findings.append(
+                Finding(
+                    finding_id="f1",
+                    journey=task.request.journey,
+                    title=f"{task.request.journey.capitalize()} candidate",
+                    claim=result.observed[:500],
+                    evidence_ref=result.evidence_ref,
+                    assertion=result.assertion,
+                )
+            )
+    elif result.cost_microusd:
+        raise HarnessError("v1_result_requires_zero_cost")
+    return Result(
+        journey=task.request.journey,
+        outcome=result.outcome,
+        expected=result.expected,
+        observed=result.observed,
+        reproduction_steps=list(result.steps),
+        severity="high" if findings or result.outcome == "bug_candidate" else "none",
+        artifacts=artifacts,
+        findings=findings,
+        cost_microusd=result.cost_microusd,
+        input_tokens=result.input_tokens,
+        output_tokens=result.output_tokens,
+    )
+
+
+def _checked_artifacts(root: Path, task: Job, result: AttemptResult) -> tuple[Path, Path]:
+    candidate = candidate_from_evidence(
+        artifacts=root,
+        job_id=task.id,
+        attempt=task.attempt,
+        finding_id="f1",
+        journey=task.request.journey,
+        title="Team harness evidence",
+        claim=result.observed[:500],
+        evidence_ref=result.evidence_ref,
+    )
+    shot = attempt_file(root, task.id, task.attempt, root / candidate.evidence[0].path)
+    trace = attempt_file(root, task.id, task.attempt, Path(result.trace_ref))
+    if trace != root.resolve() / task.id / str(task.attempt) / "agent.jsonl":
+        raise EvidenceError("invalid_agent_trace")
+    return shot, trace

@@ -62,6 +62,7 @@ def gateway_factory(
     artifacts: Path,
     secrets: Mapping[str, str],
     controls: Mapping[str, tuple[ActionRequest, ...]],
+    isolate_network: bool = False,
 ) -> Callable[[Any], AbstractAsyncContextManager[GatewayTools]]:
     """A trusted, attempt-bound browser factory in the shape the #15 harness expects."""
 
@@ -75,6 +76,7 @@ def gateway_factory(
             attempt=assignment.attempt,
             artifacts=artifacts,
             secrets=secrets,
+            isolate_network=isolate_network,
         ) as gateway:
             yield GatewayTools(gateway, controls)
 
