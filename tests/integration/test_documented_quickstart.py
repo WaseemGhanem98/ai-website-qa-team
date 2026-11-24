@@ -160,5 +160,8 @@ async def test_documented_quickstart_reaches_a_verified_cart_finding(tmp_path):
     assert "Verified findings (1)" in text, text
     assert "cart.total_reflects_quantity" in text
     assert "Expected: Total: $24.00" in text and "Observed: Total: $12.00" in text
-    assert text.index("Verified findings") < text.index("Detector result")
+    # The detector section is titled "Detector result" before verification reports and
+    # "Detector's raw output" after (web/detector-section-label). Either way it follows.
+    detector = "Detector's raw output" if "Detector's raw output" in text else "Detector result"
+    assert text.index("Verified findings") < text.index(detector)
     assert loaded and all(loaded)
