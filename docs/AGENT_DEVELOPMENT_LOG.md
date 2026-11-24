@@ -517,3 +517,32 @@ No code changed and no tests ran locally.
 **Not covered.** Behind a reverse proxy, all users share one client address. Forwarded headers are deliberately not trusted. Anyone who knows a username can lock it for 15 minutes. Both are documented in `docs/WEB_FRONTEND.md`.
 
 **Human review.** None yet.
+
+## Episode: the documented quickstart as an end-to-end test (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad asked me to keep working on his areas. The last "Not done" item in `docs/WEB_FRONTEND.md` was an outside-user onboarding test.
+
+**Test.** `tests/integration/test_documented_quickstart.py` reads the `bash` block under "Run it" in `docs/WEB_FRONTEND.md` and runs each command as a real process:
+- Only the documented ports are swapped for free ones, and `uv run` for the test's interpreter.
+- It feeds the password prompt from the user-creation command.
+- It runs from a throwaway checkout, using symlinks to `src`, `benchmark`, `frontend` and `scripts`, so the documented default `var/` paths stay in the test's directory.
+- A real sandboxed Chromium then does what the doc says: logs in as the documented user, starts a Cart job, and waits until the page shows a verified finding or a terminal failure. The test checks the oracle, the expected and observed totals, that verified findings come before the detector result, and that the verifier's screenshots load.
+
+**What it found.** Two problems that only an outside user following the doc would hit:
+1. **The first run failed.** The API answered `POST /jobs` with 422 and the page said the control plane refused the job. The doc's web command relied on `run_web`'s built-in `--target` default, `http://127.0.0.1:8001`, which matches the shop only on the documented ports. The doc now passes `--target` explicitly and says it must equal the API's `QA_BENCHMARK_URL`.
+2. **The second run failed.** The job went to `FAILED` (`worker_failed`) within about 20 ms. The control plane starts workers with `python -m src.control_plane.process_entry` and an allowlisted environment that excludes `PYTHONPATH`, so workers find the code only when started from the repository root. That is a deliberate isolation choice in the control plane, and I did not change it. The doc now says to run the commands from the repository root, and the test mirrors a checkout instead of setting `PYTHONPATH`.
+
+While debugging, the test waited 150 s for a finding on a job that had already failed. It now stops as soon as the page shows a finding, a failed state or a refused job.
+
+**Green.** The test passed in about 8 s.
+
+**Red checks** (each defect put back, then restored):
+- the runner from before #36 (Login only): failed at selecting Cart;
+- the doc's web command without `--target`: failed with "The control plane refused the job";
+- the doc seeding no defect: failed with a completed Cart job and no verified finding.
+
+**Full checks** (Python 3.12, as in CI). `uv run pytest -q`: 237 passed, 1 skipped, 1 xfailed (the existing strict attribution xfail). `ruff check`, `ruff format --check` and `mypy` passed.
+
+**Not covered.** A real outside user has not tried the quickstart. The test proves the documented commands work, not that a newcomer finds them clear.
+
+**Human review.** None yet.
