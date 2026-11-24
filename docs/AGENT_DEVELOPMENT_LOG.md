@@ -311,3 +311,21 @@ Full-suite red run: 226 passed, one existing xfail, and the gateway popup contai
 **Not done.** Neither review is an approval. No change was pushed to Waseem's branches.
 
 **Human review.** None yet.
+
+## Episode: reviewing Waseem's #44 from the browser and reporting side (2026-11-24, Elad, Claude Code)
+
+**Specification.** Elad asked to fix whatever was needed and keep going. #44 (draft, based on #42) carries #38, #41 and #43 and changes Elad's report wording and gateway lifecycle. It asks for his review.
+
+**Review ([comment](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/44#issuecomment-7123349325)).**
+- Wording (`468a187`): agreed that `rejected_evidence` must not read as "found no bug". The three new gate codes are in both reason lists, and the drift test still holds.
+- Chromium temp home (`817d591`): kept until `_close`, including on a failed launch. This resolves the issue flagged on #42.
+- Reproduced the 11 namespace tests in `mcr.microsoft.com/playwright/python:v1.65.2-noble` under emulated `linux/amd64`, with bubblewrap 0.9.0 and `systempaths=unconfined`: 11 passed. Mutation checks on `test_gateway_chromium_has_its_own_network_namespace`:
+  - Removing `--net` from the wrapper fails it.
+  - Leaking the temp home fails it.
+  - Removing only `.cleanup()` passes. That mutation is equivalent, because the `TemporaryDirectory` finalizer still deletes the folder.
+- Finding, reproduced: the detector sandbox works only on x86_64. On native arm64 the `/usr/lib64` bind fails. With that worked around, the arm64 loader is not mounted, so the sandbox cannot exec Python. The availability check returns False, so everything fails closed and the tests skip.
+- Unconfirmed: hosted CI cannot run these tests as configured. Ubuntu 22.04's bubblewrap 0.6.1 lacks `--disable-userns`. Ubuntu 24.04 would likely also need the AppArmor user-namespace restriction lifted. That is a joint CI decision.
+
+**Not done.** Not an approval. The provider, model, price and cap were not reviewed or decided. Nothing was pushed to Waseem's branches.
+
+**Human review.** None yet.
