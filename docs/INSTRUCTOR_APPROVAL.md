@@ -37,6 +37,10 @@ The spec asked for approval of four things, so these are now approved:
 3. **Verification:** deterministic oracles, run by a separate verifier in a fresh browser, as the independent fan-in verification.
 4. **Evaluation design:** matched single-agent and multi-agent trials (1, 3, 5 and 7 agents) under equal budgets.
 
+### Summary sent to a TA
+
+On 2026-11-23 Elad emailed a TA a 5-page summary of the spec: [`docs/spec/AI-Website-QA-Team-Spec-Summary.pdf`](spec/AI-Website-QA-Team-Spec-Summary.pdf), SHA-256 `f38ce790881a8058003ae2e99652ba8c8e34c6c629eca13e826edabe9c17ea25`. It repeats the four approval points and questions 1–5 with their defaults. No reply is recorded yet.
+
 ### The spec's questions
 
 The spec said that where the instructor did not object, the team would proceed with the default shown. Only question 6 got a specific answer (reported by Elad on 2026-11-23). The defaults stand for the rest:
