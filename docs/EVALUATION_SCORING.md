@@ -48,14 +48,9 @@ This follows Waseem's design in `docs/ATTRIBUTION_PROPOSAL.md`. It is on Cart on
     - a subject that doesn't match the replayed state (item missing, or a different quantity);
     - an ambiguous state (a discount line, or a non-positive quantity);
     - a truncated observation.
-  - The verdict signs the credit basis and the exact assertion.
+  - The verdict signs the credit basis, exact assertion and candidate digest (identity, text, cited action IDs and evidence references).
 - **Gate.** `Gate(signer, credit_basis=...)` publishes only verdicts of its own basis, whose signed assertion equals the candidate's.
 - **Scoring.** Reports and scores carry `credit_basis`. `score_scenario(..., credit_basis=...)` rejects reports of another basis, and `summarize` rejects mixed bases.
 - **Tests.** `tests/verification/test_replay_assertion.py` follows the proposal's acceptance table. The quantity claim against the discount-only seed gets no credit. Two active defects credit only the asserted one. The legacy strict xfail is unchanged.
 
-Not yet wired:
-- `Finding` (control plane) has no `assertion` field, so the API's verification service still runs the legacy basis.
-- The team harness's report tool does not offer assertions.
-- Only one property exists, and carts too long for the 1,500-character observation are inconclusive.
-
-These need the joint contract decision before they are added.
+The opt-in offline team harness can submit the public Cart assertion. The verification service transfers it from the stored finding when configured for replay attribution. The default API, web quickstart and historical evaluation runner use journey-level credit. The pilot still supports one property, and carts too long for the 1,500-character observation remain inconclusive. Pilot promotion and shared-contract changes require joint review.

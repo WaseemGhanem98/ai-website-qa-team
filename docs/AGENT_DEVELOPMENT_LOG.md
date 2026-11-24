@@ -546,3 +546,17 @@ While debugging, the test waited 150 s for a finding on a job that had already f
 **Not covered.** A real outside user has not tried the quickstart. The test proves the documented commands work, not that a newcomer finds them clear.
 
 **Human review.** None yet.
+
+## Offline integration and trust-boundary review (2026-11-23, Codex)
+
+**Request.** Review PRs #32–#39, build a separate offline candidate, reproduce material findings, and prepare but do not launch a live model. The original checkout's Git metadata was read-only for fetch and GitHub DNS was unavailable in the default shell sandbox. Used an authorized isolated clone and GitHub PR reads. Verified each merge base. Cherry-picked #33 and #34–#39 with source attribution and kept both append-only log entries on conflicts. Excluded #25 and the separate rejected-claims branch. The new review, provenance and remaining gates are in [OFFLINE_INTEGRATION_REVIEW](OFFLINE_INTEGRATION_REVIEW.md).
+
+**Red and green.** The commands below used the installed Python 3.12.12 project environment. Browser cases ran with the Chromium sandbox and loopback services, with an otherwise cleared process environment.
+
+- `python -m pytest -q tests/evaluation/test_runner.py::test_failed_seeded_trial_stays_in_recall_denominator` reproduced Elad's #32 finding, reporting one eligible defect instead of two. Green: all seven runner tests passed, including headline recall 0.5 and completed-only recall 1.0.
+- `python -m pytest -q tests/verification/test_replay_assertion.py::test_gate_requires_exact_candidate_for_attribution` produced one published finding for a changed candidate. Green: the exact-candidate and existing mismatch tests both passed.
+- `python -m pytest -q "tests/harnesses/test_first_model_smoke.py::test_single_cart_smoke_with_mock_provider_transport[True-True]"` initially reported the missing assertion configuration. Added opt-in model tool, stored finding, candidate transfer and matched verifier/gate wiring for the Cart pilot.
+- `python -m pytest -q tests/frontend/test_web.py::test_documented_web_runner_disables_proxy_header_rewriting` failed because the web runner passed no proxy-header configuration to Uvicorn. Green: one configuration test passed. A separate Chromium test passed against the documented web stack, returning 401 on five synthetic failures and 429 on the next attempt.
+- `python -m pytest -q tests/control_plane/test_release_boundaries.py -k attempt_bound_mock_requests` gave three failures because the adapter did not accept a lease binding. Green: three cases passed, covering wrong owner, cancelled attempt, and expired lease, with no additional HTTP transport calls and a retained uncertain hold after restart.
+
+**Environment and authority.** Offline lock sync in a fresh environment lacked the cached Playwright 1.65.2 wheel. Tests used the installed lock-matching Playwright, isolated app directories and fresh SQLite state. The named gstack skills were unavailable locally. Used direct Git diff, red/green commands and real Chromium. An unprivileged user/network/mount namespace probe exited successfully, but no combined secure worker launch was established. No live execution, paid requests, deployments, external benchmark traffic or branch merges. Elad's earlier PR #32 feedback is recorded and addressed. Human review of the resulting candidate and new shared boundary changes is still pending.

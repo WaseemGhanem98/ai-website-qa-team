@@ -1,6 +1,6 @@
 # Course requirements traceability
 
-Source: user-supplied final-project requirements on 2026-11-21; instructor approval has not been supplied.
+Source: user-supplied final-project requirements on 2026-11-21. The workload and updated-spec approvals are recorded in [Instructor approval](INSTRUCTOR_APPROVAL.md).
 
 | Requirement / rubric | Current evidence | Remaining work / owner |
 |---|---|---|

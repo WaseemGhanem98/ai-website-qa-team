@@ -3,7 +3,7 @@
 Columbia University · Agentic Engineering · TischTeam
 Waseem Ghanem (`WaseemGhanem98`) and Elad Hirsh (`Eladhirsh`)
 
-A proposed autonomous website QA product with an L4 control plane coordinating team-built and production agent harnesses. **The alternative Website QA workload and interpretation of the team-built harness require instructor approval.**
+A proposed autonomous website QA product with an L4 control plane coordinating team-built and production agent harnesses. The workload and updated course spec approvals are recorded in [Instructor approval](docs/INSTRUCTOR_APPROVAL.md).
 
 ## Current scope
 

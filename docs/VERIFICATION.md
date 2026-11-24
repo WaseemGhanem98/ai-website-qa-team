@@ -29,7 +29,7 @@ flowchart TD
 
 ## Gate (`src/verification/gate.py`)
 
-A candidate is verified only when a verdict with the same job, attempt and finding ID has a valid signature and says `reproduced`. Every other case lands in `unresolved` with a reason: `not_verified`, `invalid_verdict_signature`, `wrong_job`, or the verdict kind.
+A candidate is verified only when a verdict with the same job, attempt and finding ID has a valid signature and says `reproduced`. The gate also checks the configured credit basis. Replay attribution requires the exact assertion and candidate digest to match. Every other case lands in `unresolved` with a reason: `not_verified`, `invalid_verdict_signature`, `wrong_job`, or the verdict kind.
 
 ## Report (`src/reporting/report.py`)
 

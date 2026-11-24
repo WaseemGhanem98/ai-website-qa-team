@@ -162,3 +162,30 @@ async def test_documented_quickstart_reaches_a_verified_cart_finding(tmp_path):
     assert "Expected: Total: $24.00" in text and "Observed: Total: $12.00" in text
     assert text.index("Verified findings") < text.index("Detector result")
     assert loaded and all(loaded)
+
+
+async def test_documented_web_login_throttles_in_chromium(tmp_path):
+    password = secrets.token_urlsafe(18)
+    with _documented_stack(tmp_path, password) as address:
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch(headless=True, chromium_sandbox=True)
+            try:
+                page = await browser.new_page()
+                await page.goto(f"{address}/login")
+                for value, expected in [(password + "-wrong", 401)] * 5 + [(password, 429)]:
+                    await page.get_by_label("Username").fill("alice")
+                    await page.get_by_label("Password").fill(value)
+                    async with page.expect_response(
+                        lambda response: (
+                            response.url == f"{address}/login" and response.request.method == "POST"
+                        )
+                    ) as submitted:
+                        await page.get_by_role("button", name="Log in").click()
+                    assert (await submitted.value).status == expected
+                await (
+                    page.get_by_role("alert")
+                    .get_by_text("Too many attempts", exact=False)
+                    .wait_for()
+                )
+            finally:
+                await browser.close()
