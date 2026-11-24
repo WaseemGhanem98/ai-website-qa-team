@@ -354,3 +354,26 @@ Full-suite red run: 226 passed, one existing xfail, and the gateway popup contai
 **Not covered.** Behind a reverse proxy, all users share one client address. Forwarded headers are deliberately not trusted. Anyone who knows a username can lock it for 15 minutes. Both are documented in `docs/WEB_FRONTEND.md`.
 
 **Human review.** None yet.
+
+## Episode: rejected claims on the web report (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad asked to continue development. The approved spec's demo shows "one false claim is rejected by the verifier", but the web report printed every unresolved claim as one line with a raw code, such as `Phantom discount: not_reproduced`.
+
+**Change.** `frontend/web/app.py` splits unresolved claims into two sections after the verified findings:
+- **Rejected by the verifier:** `not_reproduced` and `rejected_evidence`.
+- **Not verified:** everything else.
+
+Each item shows a plain-language reason, its journey and the claim as escaped untrusted text. An unknown reason code goes under "Not verified" with its code shown, never under "Rejected". `docs/VERIFICATION.md` describes the split.
+
+**Red run.** `uv run pytest -q tests/frontend/test_web.py -k "rejected_claims or neither_section"`. `test_rejected_claims_are_shown_apart_from_findings_and_undecided_claims` failed with `ValueError: substring not found`: the page had no "Rejected by the verifier" heading. `test_report_without_unresolved_claims_shows_neither_section` passed before and after; it guards against empty sections.
+
+**Green run.** Same command: 2 passed. `tests/frontend/test_web.py`: 20 passed. Full checks on Python 3.12: `uv run pytest -q` 238 passed, 1 skipped, 1 xfailed; `ruff check`, `ruff format --check` and `mypy` clean.
+
+**Mutation checks.** Each was caught by the new test, then reverted:
+- unknown reasons counted as rejections;
+- the claim rendered unescaped;
+- the rejected section dropped.
+
+**Not done.** No scripted worker makes a false claim, so no end-to-end run shows a rejection yet. The tests render the report directly. The Markdown report (`src/reporting/report.py`) keeps a single "Unresolved candidates" list.
+
+**Human review.** None yet.

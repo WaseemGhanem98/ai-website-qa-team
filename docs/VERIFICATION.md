@@ -67,5 +67,10 @@ With `QA_BENCHMARK_KIND=shop` (or `create_app(benchmark="shop")`), the API runs 
 - **Endpoint:** `GET /jobs/{id}/report` returns 409 until the report exists, and 501 when the target has no verifier (the login fixture). `/health` returns 503 if the service stops.
 - **No reset in the API:** see ADR-011.
 
-The web job page shows the verified findings (severity, oracle, expected and observed values, steps, the untrusted claim) and the unresolved candidates. It keeps refreshing until the report exists.
+The web job page shows the verified findings (severity, oracle, expected and observed values, steps, the untrusted claim). Below them it splits the unresolved candidates in two:
+
+- **Rejected by the verifier:** `not_reproduced` and `rejected_evidence`, the cases where the verifier decided the claim is wrong.
+- **Not verified:** every other reason, including any reason code the page doesn't know.
+
+Each item gives a plain-language reason and the claim as untrusted text. An unknown reason is never shown as a rejection. The page keeps refreshing until the report exists.
 
