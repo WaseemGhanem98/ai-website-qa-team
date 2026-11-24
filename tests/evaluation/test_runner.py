@@ -143,7 +143,8 @@ async def test_budget_violation_or_timeout_never_counted_as_behavioral_failure(t
     assert arm["scored_trials"] == 0
     assert arm["worker_counts"]["timeout"] == 1
     assert arm["worker_counts"]["infrastructure_failure"] == 1
-    assert arm["metrics"]["recall"] is None
+    assert arm["metrics"]["recall"] == 0
+    assert arm["metrics"]["recall_completed_only"] is None
     assert arm["cost_microusd"] == 21
     assert arm["workers_without_usage"] == 1
 
@@ -210,3 +211,36 @@ async def test_receipts_identify_matched_arms_even_when_trial_seeds_collide(tmp_
         assert all("scenario_id" not in row and "defects" not in row for row in rows)
         schedules.append(schedule)
     assert schedules[0] == schedules[1]
+
+
+async def test_failed_seeded_trial_stays_in_recall_denominator(tmp_path):
+    experiment = plan(tmp_path, repetitions=1, arms=Arms((1,)))
+    seeded_miss = Scenario(id="seeded-miss", defects=("cart.remove_wrong_item",))
+    experiment.manifest.write_text(
+        Manifest(version=1, scenarios=(SEEDED, seeded_miss)).model_dump_json()
+    )
+
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            if scenario.id == seeded_miss.id:
+                return WorkerReceipt(outcome="infrastructure_failure")
+            return WorkerReceipt(
+                outcome="completed", objectives=("cart",), reports=(fixture_report(verified=True),)
+            )
+
+        yield execute
+
+    root = tmp_path / "out"
+    run = await run_experiment(experiment, prepare, root)
+    arm = run["arms"]["agents-1"]
+    assert arm["metrics"]["eligible"] == 2
+    assert arm["metrics"]["detected"] == 1
+    assert arm["metrics"]["recall"] == 0.5
+    assert arm["metrics"]["recall_completed_only"] == 1.0
+    failed = next(
+        row
+        for path in root.glob("*/trial-*.json")
+        if not (row := json.loads(path.read_text()))["scored"]
+    )
+    assert failed["assigned_recall"] == {"detected": 0, "eligible": 1, "recall": 0.0}

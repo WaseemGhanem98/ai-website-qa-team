@@ -249,6 +249,7 @@ class Totals:
     latencies: list[float]
     attempted: int = 0
     infrastructure: int = 0
+    assigned_eligible: int = 0
     reliable: int = 0
     assigned_objectives: int = 0
     completed_objectives: int = 0
@@ -257,6 +258,16 @@ class Totals:
     missing_usage: int = 0
 
     def report(self) -> dict[str, object]:
+        conditional = summarize(self.scores)
+        metrics = conditional.model_dump(mode="json")
+        metrics.update(
+            eligible=self.assigned_eligible,
+            recall=conditional.detected / self.assigned_eligible
+            if self.assigned_eligible
+            else None,
+            recall_completed_only=conditional.recall,
+            eligible_completed_only=conditional.eligible,
+        )
         return {
             "attempted_trials": self.attempted,
             "p50_seconds": median(self.latencies) if self.latencies else None,
@@ -275,7 +286,7 @@ class Totals:
             "cost_microusd": self.cost,
             "uncertain_microusd": self.uncertain,
             "workers_without_usage": self.missing_usage,
-            "metrics": summarize(self.scores).model_dump(mode="json"),
+            "metrics": metrics,
         }
 
 
@@ -339,6 +350,9 @@ async def _trial(
         and len(completed) == trial.width
         and all(set(receipt.objectives) == set(experiment.journeys) for receipt in completed)
     )
+    assigned_eligible = len(score_scenario(scenario, experiment.journeys, ()).eligible)
+    detected = len(score.detected) if score is not None else 0
+    totals.assigned_eligible += assigned_eligible
     totals.attempted += 1
     totals.infrastructure += int(infrastructure)
     totals.reliable += int(reliable)
@@ -370,6 +384,11 @@ async def _trial(
             "infrastructure_failure": infrastructure,
             "completed_objectives": objectives,
             "metrics": summarize([score]).model_dump(mode="json") if score is not None else None,
+            "assigned_recall": {
+                "detected": detected,
+                "eligible": assigned_eligible,
+                "recall": detected / assigned_eligible if assigned_eligible else None,
+            },
             "workers": [
                 worker.public_receipt(task)
                 for task, worker in zip(assignments, workers, strict=bool(workers))
@@ -411,6 +430,7 @@ async def run_experiment(
         "run_id": run_id,
         "mode": "offline_fixture",
         "credit_basis": "journey_oracle",
+        "recall_denominator": "assigned_journeys_per_attempt",
         "manifest_sha256": digest,
         "configuration_sha256": fingerprint,
         "seed": experiment.seed,
