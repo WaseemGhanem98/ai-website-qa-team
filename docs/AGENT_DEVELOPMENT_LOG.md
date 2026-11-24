@@ -282,3 +282,17 @@ Human review of the integration candidate: pending. Prior approvals for #15 and 
 The loopback pipeline, verifier, API reporting and vague-control selection passed 27 tests with the original one strict xfail. It includes concurrent scripted Search/Cart workers using the ledger, persisted attempt-owned artifacts, and separately signed reports. A final approval regression reopened the store with default settings after cancellation. It initially consumed the approval because the live-attempt flag was process-local. A SQLite migration now persists the flag on each scoped approval. The final focused boundary/harness/policy/evaluator suite passed 56 tests. Ruff lint and format and mypy passed on 52 source files.
 
 Full-suite red run: 226 passed, one existing xfail, and the gateway popup containment case failed. Its same-origin popup reached the synthetic account endpoint before the Page event. A targeted run reproduced the missing denial, then the strengthened canary assertion reproduced one account hit. This candidate proposes an explicitly joint-reviewed gateway fix: reject requests without a proven managed page before fetch, settle scheduled popup closes before returning an action, and handle target-closed errors in fetch cleanup. The regression retains all prior assertions and adds zero popup endpoint hits. An offline timeout probe separately confirmed an actual TIMED_OUT job, closed mock gateway and retained 26 micro-USD synthetic in-flight reservation.
+
+## Episode: refreshing the boundary-of-trust card (2026-11-24, Elad, Claude Code)
+
+**Specification.** Elad asked to fix whatever is needed and keep going. The approved spec lists a boundary-of-trust card as a deliverable. The card on #32 still said the gateway was "not yet used by the Login worker or harnesses", that verification's "control-plane wiring" was planned, and that auth was missing.
+
+**Change.** `docs/BOUNDARY_OF_TRUST.md`, docs only:
+- Updated the four rows in Elad's areas: User → API (web tier), Worker → tools, Detector → verifier and Artifacts → reader. Each claim was checked against #32's code, and each fix still in an open PR is named by its PR.
+- Replaced "missing auth" in the residual risks.
+- Added a table of validation results from #35, #36 and #38.
+- Waseem's three rows are flagged for him, not edited.
+
+**Tests.** Documentation only; no tests run.
+
+**Human review.** None yet.
