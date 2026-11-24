@@ -127,6 +127,8 @@ uv run python -m frontend.web.users alice --tenant team-a
 uv run python -m scripts.run_web --port 8003 --api http://127.0.0.1:8000
 ```
 
+- Run every command from the repository root. `ProcessWorker` starts workers with `python -m` and an env allowlist that drops `PYTHONPATH`, so from another directory jobs fail with `worker_failed` within milliseconds.
+- `run_web --target` defaults to `http://127.0.0.1:8001`, the same as the API's `QA_BENCHMARK_URL`. If you move the shop, change both, or the API refuses every job.
 - `demo_pipeline` runs the whole chain offline, once seeded and once clean, and writes Markdown reports.
 - The next two commands start the shop and the API in shop mode (from the #26 branch).
 - `frontend.web.users` creates a web user; it prompts for a password.

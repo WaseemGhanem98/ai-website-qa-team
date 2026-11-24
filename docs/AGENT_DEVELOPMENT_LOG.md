@@ -80,3 +80,9 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Generated change.** Added `docs/HANDOFF_TO_WASEEM.md` and a pointer to it in `AGENTS.md`. The notes cover the PR stack and merge order, the #15/#16 `retry_safe` fix, the files of Waseem's that #26 changed, the interfaces for #3, #5, #6, #7, #10 and #12, known gotchas, and the open joint decisions. I checked the facts against the branches: control counts per journey, evidence path format, the detector's `MISSED` set, the API run command and the factory signature. Docs only; no code changed.
 
 **Human review.** None yet.
+
+## Episode: demo caveats in the handoff notes
+
+- **Change:** `docs/HANDOFF_TO_WASEEM.md` §4.5 now says to run the demo from the repository root and to keep `run_web --target` equal to the API's `QA_BENCHMARK_URL`. Both caveats came from `tests/integration/test_documented_quickstart.py` (PR #39): a job started from another directory failed with `worker_failed`, and with mismatched ports the API refused the job.
+- **Checks:** docs only. The 8001 defaults were confirmed in `src/api/app.py:34` and `scripts/run_web.py:51`.
+- **Human review:** none yet.
