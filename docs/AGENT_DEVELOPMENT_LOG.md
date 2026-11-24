@@ -126,4 +126,4 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 
 **Tests.** Documentation only; no tests run.
 
-**Human review.** Elad read the summary before sending it.
+**Human review.** Elad sent the summary himself. Whether he edited it first is not recorded, and the committed PDF is the exported version.
