@@ -105,3 +105,13 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Tests.** Documentation only; no tests run.
 
 **Human review.** None yet.
+
+## Episode: recording the submission deadline (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad reported the answer to the spec's question 6: the final project is due 2026-12-11, and no format is required.
+
+**Change.** `docs/INSTRUCTOR_APPROVAL.md` (question 6) and `docs/COURSE_REQUIREMENTS.md` record the deadline and that no format is required. The spec's milestones still have no dates.
+
+**Tests.** Documentation only; no tests run.
+
+**Human review.** None yet.
