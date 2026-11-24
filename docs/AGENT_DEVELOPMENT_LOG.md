@@ -616,6 +616,20 @@ Each item shows a plain-language reason, its journey and the claim as escaped un
 - the claim rendered unescaped;
 - the rejected section dropped.
 
-**Not done.** No scripted worker makes a false claim, so no end-to-end run shows a rejection yet. The tests render the report directly. The Markdown report (`src/reporting/report.py`) keeps a single "Unresolved candidates" list.
+**Not done (first commit).** The tests rendered the report directly, and the Markdown report kept a single "Unresolved candidates" list. Both are addressed below.
+
+**Follow-up: the Markdown report and a real rejection, end to end.**
+- `render_markdown` in `src/reporting/report.py` now uses the same two sections. Its header counts are "Rejected: R. Not verified: U."; `Report.counts` is unchanged.
+- The wording lives in `REJECTED_REASONS` and `UNDECIDED_REASONS`. The web tier keeps an identical copy, since it imports nothing from `src/`, and a test checks the copies match.
+- **Red run:** `uv run pytest -q tests/verification/test_verifier.py -k "both_reports or same_way"`.
+  - `test_false_claim_reaches_both_reports_as_rejected` failed with `ValueError: substring not found`: the Markdown had no "Rejected by the verifier" section.
+  - `test_web_and_markdown_reports_explain_reasons_the_same_way` failed with `AttributeError`: no `REJECTED_REASONS` existed yet.
+- **Green run:** verifier, adversarial and web tests: 47 passed, 1 xfailed. `test_markdown_never_shows_an_unknown_reason_as_a_rejection` was added afterwards as a guard, not test-first.
+- **End to end:** `test_false_claim_reaches_both_reports_as_rejected` runs a false Cart claim through the gateway against the clean shop, then through the real verifier (`not_reproduced`), the signed gate and `build_report`. It renders both the web report and the Markdown, and asserts the claim appears only under "Rejected by the verifier".
+- **Mutation checks,** each caught and then reverted:
+  - unknown reasons counted as rejections;
+  - the claim left unescaped (caught by the adversarial suite);
+  - the rejected section mislabeled;
+  - Markdown wording drifting from the web copy.
 
 **Human review.** None yet.
