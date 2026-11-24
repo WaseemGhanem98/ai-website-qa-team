@@ -6,6 +6,8 @@ from time import time
 from typing import Literal
 from uuid import uuid4
 
+from src.control_plane.attempts import Attempt
+from src.control_plane.models import State
 from src.control_plane.policy_db import identifier, nonnegative, transaction
 
 
@@ -60,6 +62,9 @@ class BudgetLedger:
                 input_rate INTEGER NOT NULL, output_rate INTEGER NOT NULL,
                 held INTEGER NOT NULL, actual INTEGER, input_tokens INTEGER, output_tokens INTEGER,
                 state TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL)""")
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(budget_reservations)")}
+            if "attempt_number" not in columns:
+                db.execute("ALTER TABLE budget_reservations ADD COLUMN attempt_number INTEGER")
             db.execute(
                 "CREATE INDEX IF NOT EXISTS budget_by_job ON budget_reservations(tenant, job)"
             )
@@ -95,12 +100,24 @@ class BudgetLedger:
             if saved["run"] != account.run or saved["cap"] != job_cap:
                 raise BudgetError("budget_already_configured")
 
-    def reserve(self, account: Account, rates: RateCard, max_input: int, max_output: int) -> str:
+    def reserve(
+        self,
+        account: Account,
+        rates: RateCard,
+        max_input: int,
+        max_output: int,
+        *,
+        attempt: Attempt | None = None,
+    ) -> str:
+        """Reserve a hold. A leased request becomes uncertain in the same transaction."""
         amount = rates.price(max_input, max_output)
         nonnegative(amount)
         if amount == 0:
             raise BudgetError("positive_reservation_required")
         with transaction(self.path) as db:
+            now = time()
+            if attempt is not None:
+                self._require_active_attempt(db, account, attempt, now)
             job = db.execute(
                 "SELECT * FROM budget_jobs WHERE tenant=? AND job=?", (account.tenant, account.job)
             ).fetchone()
@@ -118,11 +135,10 @@ class BudgetLedger:
                     raise BudgetError("insufficient_budget")
             self._check_anomaly(db, account)
             key = uuid4().hex
-            now = time()
             db.execute(
                 """INSERT INTO budget_reservations(
-                  id,tenant,job,run,provider,model,version,input_rate,output_rate,held,state,created,updated)
-                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                  id,tenant,job,run,provider,model,version,input_rate,output_rate,held,state,created,updated,
+                  attempt_number) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     key,
                     account.tenant,
@@ -134,12 +150,30 @@ class BudgetLedger:
                     rates.input_rate,
                     rates.output_rate,
                     amount,
-                    "reserved",
+                    "uncertain" if attempt is not None else "reserved",
                     now,
                     now,
+                    attempt.number if attempt is not None else None,
                 ),
             )
             return key
+
+    @staticmethod
+    def _require_active_attempt(
+        db: sqlite3.Connection, account: Account, attempt: Attempt, now: float
+    ) -> None:
+        if (
+            account.job != attempt.job_id
+            or db.execute(
+                """SELECT 1 FROM attempts AS a JOIN jobs AS j ON j.id = a.job_id
+               WHERE a.job_id = ? AND a.number = ? AND a.owner = ?
+                 AND a.state = ? AND a.lease_until > ?
+                 AND j.attempt = a.number AND j.state = ?""",
+                (account.job, attempt.number, attempt.owner, State.RUNNING, now, State.RUNNING),
+            ).fetchone()
+            is None
+        ):
+            raise BudgetError("attempt_inactive")
 
     def mark_sent(self, key: str) -> None:
         self._move_reserved(key, "uncertain")

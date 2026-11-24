@@ -3,6 +3,7 @@
 import asyncio
 from contextvars import ContextVar
 
+from src.control_plane.attempts import Attempt
 from src.control_plane.budget import Account, BudgetError, BudgetLedger, RateCard
 from src.harnesses.contracts import HarnessError, JsonObject, Model, ModelCall, Pricing
 
@@ -24,7 +25,15 @@ def consume_reserved_call(model: object) -> None:
 
 
 class BudgetedModel:
-    def __init__(self, model: Model, ledger: BudgetLedger, account: Account, rates: RateCard):
+    def __init__(
+        self,
+        model: Model,
+        ledger: BudgetLedger,
+        account: Account,
+        rates: RateCard,
+        *,
+        attempt: Attempt | None = None,
+    ):
         declared_card = getattr(model, "rate_card", None)
         if declared_card is not None and declared_card != rates:
             raise ValueError("rate_card_mismatch")
@@ -38,6 +47,7 @@ class BudgetedModel:
         self._ledger = ledger
         self.account = account
         self._rates = rates
+        self._attempt = attempt
         self.pricing: Pricing = policy
 
     async def call(
@@ -49,10 +59,12 @@ class BudgetedModel:
                 self._rates,
                 self.pricing.max_input_tokens,
                 self.pricing.max_output_tokens,
+                attempt=self._attempt,
             )
             # Persist uncertainty before any await or provider I/O. Never release on
             # transport error, timeout, cancellation, or process loss.
-            self._ledger.mark_sent(key)
+            if self._attempt is None:
+                self._ledger.mark_sent(key)
         except BudgetError as error:
             raise HarnessError(str(error)) from None
         token = _reservation.set((self._model, asyncio.current_task()))

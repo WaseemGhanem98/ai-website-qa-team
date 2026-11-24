@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -6,9 +7,11 @@ import httpx
 import pytest
 
 from src.browser.gateway import EvidenceRef
+from src.control_plane.budget import Account, BudgetLedger
 from src.control_plane.escalation import ApprovalError, ApprovalScope, Escalations
 from src.control_plane.models import JobRequest, State
 from src.control_plane.store import Store
+from src.harnesses.budgeted_model import BudgetedModel
 from src.harnesses.contracts import AttemptResult, HarnessError
 from src.harnesses.openai_model import OpenAIModel
 from src.harnesses.team_worker import TeamAgentWorker
@@ -198,3 +201,43 @@ def test_gate_does_not_reuse_verdict_for_duplicate_finding_identity(tmp_path):
     report = Gate(signer).publish(job.id, [honest, duplicate], [verdict])
     assert not report.verified
     assert {item.reason for item in report.unresolved} == {"duplicate_finding_identity"}
+
+
+@pytest.mark.parametrize("invalid", ["owner", "cancelled", "expired"])
+async def test_attempt_bound_mock_requests_refuse_inactive_leases(tmp_path, monkeypatch, invalid):
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-boundary-key")
+    path = str(tmp_path / "attempt-bound.sqlite3")
+    store = Store(path)
+    job = store.create(JobRequest(target_url="http://127.0.0.1:8001", authorized=True))
+    _, attempt = store.claim_attempt("trusted-fixture", lease_seconds=5)
+    ledger = BudgetLedger(path)
+    account = Account("synthetic", job.id)
+    requests = []
+
+    def transport(request):
+        requests.append(request)
+        assert ledger.totals(account) == (hold, None)
+        return httpx.Response(503)
+
+    adapter = OpenAIModel(transport=httpx.MockTransport(transport))
+    hold = adapter.pricing.reservation
+    ledger.configure(account, job_cap=4 * hold)
+    model = BudgetedModel(adapter, ledger, account, adapter.rate_card, attempt=attempt)
+    with pytest.raises(HarnessError, match="^provider_request_failed$"):
+        await model.call("synthetic", [], [])
+
+    if invalid == "owner":
+        model = BudgetedModel(
+            adapter, ledger, account, adapter.rate_card, attempt=replace(attempt, owner="foreign")
+        )
+    elif invalid == "cancelled":
+        store.transition(job.id, State.CANCELLED)
+    else:
+        with store.connect() as db:
+            db.execute("UPDATE attempts SET lease_until = 0 WHERE job_id = ?", (job.id,))
+        assert store.recover_expired() == 1
+
+    with pytest.raises(HarnessError, match="^attempt_inactive$"):
+        await model.call("synthetic", [], [])
+    assert len(requests) == 1
+    assert BudgetLedger(path).totals(account) == (hold, None)
