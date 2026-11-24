@@ -64,7 +64,7 @@ def _parse(argv: Sequence[str] | None, environ: Mapping[str, str]) -> argparse.N
 
 def main() -> None:
     args = _parse(None, os.environ)
-    uvicorn.run(_create(args), host="127.0.0.1", port=args.port)
+    uvicorn.run(_create(args), host="127.0.0.1", port=args.port, proxy_headers=False)
 
 
 def _create(args: argparse.Namespace) -> FastAPI:

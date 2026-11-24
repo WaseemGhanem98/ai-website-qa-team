@@ -5,6 +5,7 @@ import re
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -405,3 +406,14 @@ def test_logging_in_to_your_own_account_does_not_reset_the_client_count(tmp_path
         assert attempt(client, "bob", BOB[1]) == 303  # the sprayer's own account, under the limit
         assert attempt(client, "user19", "wrong-password!") == 401  # the 20th failure
         assert attempt(client, "alice", ALICE[1]) == 429
+
+
+def test_documented_web_runner_disables_proxy_header_rewriting(monkeypatch):
+    from scripts import run_web
+
+    calls = []
+    monkeypatch.setattr(run_web, "_create", lambda _: object())
+    monkeypatch.setattr(run_web, "_parse", lambda *_: SimpleNamespace(port=8003))
+    monkeypatch.setattr(run_web.uvicorn, "run", lambda app, **kwargs: calls.append(kwargs))
+    run_web.main()
+    assert calls == [{"host": "127.0.0.1", "port": 8003, "proxy_headers": False}]
