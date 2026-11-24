@@ -6,8 +6,7 @@ from time import time
 from typing import Literal
 from uuid import uuid4
 
-from src.control_plane.attempts import Attempt
-from src.control_plane.models import State
+from src.control_plane.attempts import Attempt, live_attempt
 from src.control_plane.policy_db import identifier, nonnegative, transaction
 
 
@@ -162,17 +161,7 @@ class BudgetLedger:
     def _require_active_attempt(
         db: sqlite3.Connection, account: Account, attempt: Attempt, now: float
     ) -> None:
-        if (
-            account.job != attempt.job_id
-            or db.execute(
-                """SELECT 1 FROM attempts AS a JOIN jobs AS j ON j.id = a.job_id
-               WHERE a.job_id = ? AND a.number = ? AND a.owner = ?
-                 AND a.state = ? AND a.lease_until > ?
-                 AND j.attempt = a.number AND j.state = ?""",
-                (account.job, attempt.number, attempt.owner, State.RUNNING, now, State.RUNNING),
-            ).fetchone()
-            is None
-        ):
+        if account.job != attempt.job_id or not live_attempt(db, attempt, now):
             raise BudgetError("attempt_inactive")
 
     def mark_sent(self, key: str) -> None:

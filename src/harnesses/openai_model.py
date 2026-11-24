@@ -25,14 +25,24 @@ class OpenAIModel:
 
     rate_card = RateCard("openai", _MODEL, "conservative-2026-11-22", 1, 5)
 
-    def __init__(self, *, transport: httpx.AsyncBaseTransport | None = None):
+    def __init__(
+        self,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        mock_credential: str | None = None,
+    ):
+        if not isinstance(transport, httpx.MockTransport):
+            raise ValueError("real_provider_disabled")
+        self._mock_credential = mock_credential
         self._transport = transport
 
     async def call(
         self, system: str, history: list[JsonObject], tools: list[JsonObject]
     ) -> ModelCall:
         consume_reserved_call(self)
-        api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+        api_key = self._mock_credential
+        if api_key is None:
+            api_key = os.environ.get("OPENAI_API_KEY", "").strip()
         if not api_key:
             raise HarnessError("provider_not_configured")
         payload = {

@@ -49,6 +49,43 @@ def _function(name: str, description: str, properties: JsonObject) -> JsonObject
     }
 
 
+def model_tools(
+    controls: tuple[str, ...], assertion_properties: tuple[str, ...], *, actions_open: bool
+) -> list[JsonObject]:
+    report_tool = _function(
+        "report",
+        "Finish with the action number of a supporting observation that has evidence.",
+        {
+            "outcome": {"type": "string", "enum": ["passed", "bug_candidate"]},
+            "evidence_action": {"type": "integer"},
+        },
+    )
+    report_tools = [report_tool]
+    if assertion_properties:
+        report_tools.append(
+            _function(
+                "report_assertion",
+                "Report a bug candidate about the cart total equaling the sum of price "
+                "times quantity. Supply the observed item, quantity and supporting action.",
+                {
+                    "evidence_action": {"type": "integer"},
+                    "property": {"type": "string", "enum": list(assertion_properties)},
+                    "item": {"type": "string"},
+                    "quantity": {"type": "integer"},
+                },
+            )
+        )
+    action_tools = [
+        _function("observe", "Inspect the current benchmark screen.", {}),
+        _function(
+            "activate",
+            "Use one preauthorized benchmark control.",
+            {"control": {"type": "string", "enum": list(controls)}},
+        ),
+    ]
+    return [*report_tools, *action_tools] if actions_open else report_tools
+
+
 def _event(trace: TextIO, event: str, **fields: str | int) -> None:
     trace.write(json.dumps({"utc": datetime.now(UTC).isoformat(), "event": event, **fields}) + "\n")
     trace.flush()
@@ -131,37 +168,6 @@ class AgentHarness:
         trace_ref: str,
         deadline: float,
     ) -> AttemptResult:
-        report_tool = _function(
-            "report",
-            "Finish with the action number of a supporting observation that has evidence.",
-            {
-                "outcome": {"type": "string", "enum": ["passed", "bug_candidate"]},
-                "evidence_action": {"type": "integer"},
-            },
-        )
-        report_tools = [report_tool]
-        if self.assertion_properties:
-            report_tools.append(
-                _function(
-                    "report_assertion",
-                    "Report a bug candidate about the cart total equaling the sum of price "
-                    "times quantity. Supply the observed item, quantity and supporting action.",
-                    {
-                        "evidence_action": {"type": "integer"},
-                        "property": {"type": "string", "enum": list(self.assertion_properties)},
-                        "item": {"type": "string"},
-                        "quantity": {"type": "integer"},
-                    },
-                )
-            )
-        action_tools = [
-            _function("observe", "Inspect the current benchmark screen.", {}),
-            _function(
-                "activate",
-                "Use one preauthorized benchmark control.",
-                {"control": {"type": "string", "enum": list(self.controls)}},
-            ),
-        ]
         history: list[JsonObject] = [{"role": "user", "content": assignment.objective}]
         observations: list[Observation] = []
         steps: list[str] = []
@@ -174,7 +180,7 @@ class AgentHarness:
             if spent + pricing.reservation > self.limits.cost_microusd:
                 raise HarnessError("cost_budget_exhausted")
             actions_open = len(steps) < self.limits.actions and turn < self.limits.turns
-            tools = [*report_tools, *action_tools] if actions_open else report_tools
+            tools = model_tools(self.controls, self.assertion_properties, actions_open=actions_open)
             _event(trace, "model_reserved", turn=turn, microusd=pricing.reservation)
             response = await self.model.call(SYSTEM, history, tools)
             charge = pricing.charge(response.input_tokens, response.output_tokens)
@@ -206,7 +212,7 @@ class AgentHarness:
                 raise HarnessError("malformed_tool_arguments")
 
             if response.name in {"report", "report_assertion"}:
-                report, assertion = self._parse_report(response.name, args)
+                report, assertion = parse_report(response.name, args, self.assertion_properties)
                 index = report.evidence_action
                 if not activations or index < activations[0] or index > len(observations):
                     raise HarnessError("invalid_report_evidence")
@@ -290,17 +296,20 @@ class AgentHarness:
             )
         raise HarnessError("model_turn_budget_exhausted")
 
-    def _parse_report(self, name: str, args: JsonObject) -> tuple[Report, Assertion | None]:
-        try:
-            if name == "report":
-                return Report.model_validate(args), None
-            raw = AssertionReport.model_validate(args)
-            if raw.property not in self.assertion_properties:
-                raise HarnessError("assertion_not_offered")
-            assertion = Assertion.model_validate(raw.model_dump(exclude={"evidence_action"}))
-            return Report(outcome="bug_candidate", evidence_action=raw.evidence_action), assertion
-        except ValueError:
-            raise HarnessError("invalid_report") from None
+
+def parse_report(
+    name: str, args: JsonObject, assertion_properties: tuple[str, ...]
+) -> tuple[Report, Assertion | None]:
+    try:
+        if name == "report":
+            return Report.model_validate(args), None
+        raw = AssertionReport.model_validate(args)
+        if raw.property not in assertion_properties:
+            raise HarnessError("assertion_not_offered")
+        assertion = Assertion.model_validate(raw.model_dump(exclude={"evidence_action"}))
+        return Report(outcome="bug_candidate", evidence_action=raw.evidence_action), assertion
+    except ValueError:
+        raise HarnessError("invalid_report") from None
 
 
 def _unique_keys(pairs: list[tuple[str, object]]) -> JsonObject:

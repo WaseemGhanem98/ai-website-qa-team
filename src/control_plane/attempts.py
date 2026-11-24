@@ -1,3 +1,4 @@
+import sqlite3
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -17,6 +18,19 @@ class Attempt:
     stopped_at: float | None
     error_code: str | None
     result: Result | None
+
+
+def live_attempt(db: sqlite3.Connection, attempt: Attempt, now: float) -> bool:
+    return (
+        db.execute(
+            """SELECT 1 FROM attempts AS a JOIN jobs AS j ON j.id = a.job_id
+           WHERE a.job_id = ? AND a.number = ? AND a.owner = ?
+             AND a.state = ? AND a.lease_until > ?
+             AND j.attempt = a.number AND j.state = ?""",
+            (attempt.job_id, attempt.number, attempt.owner, State.RUNNING, now, State.RUNNING),
+        ).fetchone()
+        is not None
+    )
 
 
 class Outcome(StrEnum):
