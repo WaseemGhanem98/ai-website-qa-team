@@ -633,3 +633,17 @@ Each item shows a plain-language reason, its journey and the claim as escaped un
   - Markdown wording drifting from the web copy.
 
 **Human review.** None yet.
+
+## Episode: refreshing the boundary-of-trust card (2026-11-24, Elad, Claude Code)
+
+**Specification.** Elad asked to fix whatever is needed and keep going. The approved spec lists a boundary-of-trust card as a deliverable. The card on #32 still said the gateway was "not yet used by the Login worker or harnesses", that verification's "control-plane wiring" was planned, and that auth was missing.
+
+**Change.** `docs/BOUNDARY_OF_TRUST.md`, docs only:
+- Updated the four rows in Elad's areas: User → API (web tier), Worker → tools, Detector → verifier and Artifacts → reader. Each claim was checked against #32's code, and each fix still in an open PR is named by its PR.
+- Replaced "missing auth" in the residual risks.
+- Added a table of validation results from #35, #36 and #38.
+- Waseem's three rows are flagged for him, not edited.
+
+**Tests.** Documentation only; no tests run.
+
+**Human review.** None yet.
