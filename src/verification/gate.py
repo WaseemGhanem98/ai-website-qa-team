@@ -78,6 +78,14 @@ class Gate:
                 reason = "assertion_mismatch"
                 unresolved.append(Unresolved(candidate=candidate, verdict=verdict, reason=reason))
                 continue
+            if (
+                self.credit_basis == "replay_assertion"
+                and verdict.candidate_sha256 != candidate.replay_digest()
+            ):
+                unresolved.append(
+                    Unresolved(candidate=candidate, verdict=verdict, reason="candidate_mismatch")
+                )
+                continue
             if verdict.verdict == "reproduced":
                 verified.append(Published(candidate=candidate, verdict=verdict))
             else:

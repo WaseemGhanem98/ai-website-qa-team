@@ -88,12 +88,18 @@ class Verifier:
 
     async def verify(self, candidate: Candidate) -> Verdict:
         verifier_job = uuid.uuid4().hex
-        base = {
+        base: dict[str, object] = {
             "job_id": candidate.job_id,
             "attempt": candidate.attempt,
             "finding_id": candidate.finding_id,
             "verifier_job_id": verifier_job,
         }
+        if self.credit_basis == "replay_assertion":
+            base.update(
+                credit_basis=self.credit_basis,
+                assertion=candidate.assertion,
+                candidate_sha256=candidate.replay_digest(),
+            )
         try:
             actions = self._checked_actions(candidate)
         except (OSError, RuntimeError):
@@ -163,11 +169,10 @@ class Verifier:
     ) -> Verdict:
         """Credit only the candidate's own assertion, probed read-only on its replayed state."""
         assertion = candidate.assertion
-        signed = {**base, "credit_basis": "replay_assertion", "assertion": assertion}
         suite = self.assertions
         assert suite is not None
         if assertion is None or not suite.supports(candidate.journey, assertion.property):
-            return self._signed(signed, verdict="inconclusive", reason="unsupported_assertion")
+            return self._signed(base, verdict="inconclusive", reason="unsupported_assertion")
         evidence: list[EvidenceRef] = []
         try:
             await self.reset()
@@ -181,10 +186,10 @@ class Verifier:
                     evidence.append(shot.evidence)
         except (PlaywrightError, OSError, RuntimeError):
             return self._signed(
-                signed, verdict="infra_error", reason="verification_infrastructure_failed"
+                base, verdict="infra_error", reason="verification_infrastructure_failed"
             )
         replayed = {"replay_status": "replay_diverged" if diverged else "replayed"}
-        recorded = {**signed, **replayed, "evidence": tuple(evidence)}
+        recorded = {**base, **replayed, "evidence": tuple(evidence)}
         if diverged:
             return self._signed(recorded, verdict="inconclusive", reason="replay_diverged")
         if seen.truncated:

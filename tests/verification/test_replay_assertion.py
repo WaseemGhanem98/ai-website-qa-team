@@ -159,3 +159,20 @@ def test_replay_assertion_verifier_requires_an_assertion_suite(tmp_path, signer)
             signer=signer,
             credit_basis="replay_assertion",
         )
+
+
+async def test_gate_requires_exact_candidate_for_attribution(tmp_path, signer):
+    with shop("cart.total_ignores_quantity") as (site, admin, _):
+        candidate = await claim(site, tmp_path)
+        verdict = await assertion_verifier(site, admin, tmp_path, signer).verify(candidate)
+    assert verdict.verdict == "reproduced"
+    gate = Gate(signer, credit_basis="replay_assertion")
+    for replacement in (
+        {"action_ids": candidate.action_ids[:-1]},
+        {"evidence": (candidate.evidence[0].model_copy(update={"sha256": "0" * 64}),)},
+        {"claim": "Different text"},
+    ):
+        amended = candidate.model_copy(update=replacement)
+        outcome = gate.publish(candidate.job_id, [amended], [verdict])
+        assert outcome.verified == ()
+        assert [item.reason for item in outcome.unresolved] == ["candidate_mismatch"]

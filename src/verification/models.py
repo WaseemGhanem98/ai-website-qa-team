@@ -1,5 +1,6 @@
 """Verification contracts. Detector output is a candidate; only the verifier writes verdicts."""
 
+import hashlib
 import re
 from typing import Literal, Protocol
 
@@ -70,6 +71,9 @@ class Candidate(StrictModel):
     evidence: tuple[EvidenceRef, ...] = Field(min_length=1, max_length=20)
     assertion: Assertion | None = None
 
+    def replay_digest(self) -> str:
+        return hashlib.sha256(self.model_dump_json().encode()).hexdigest()
+
     @field_validator("job_id")
     @classmethod
     def hex_job(cls, value: str) -> str:
@@ -99,6 +103,7 @@ class Verdict(StrictModel):
     replay_status: Literal["replayed", "replay_diverged", "not_run"] = "not_run"
     credit_basis: CreditBasis = "journey_oracle"
     assertion: Assertion | None = None  # signed: the exact assertion this verdict credits
+    candidate_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     verifier_job_id: str
     evidence: tuple[EvidenceRef, ...] = ()
     utc: str
