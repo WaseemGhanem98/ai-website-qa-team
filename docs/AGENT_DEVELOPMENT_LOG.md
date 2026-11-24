@@ -411,3 +411,27 @@ Each item shows a plain-language reason, its journey and the claim as escaped un
 **Credit.** Waseem's #40 found and fixed the hole first. This brings the same fix to #38 with a test of the actual behavior instead of the call's arguments.
 
 **Human review.** None yet.
+
+## Episode: the detector section stops looking unsure once the verifier reports (2026-11-24, Elad, Claude Code)
+
+**Specification.** A rehearsal of the outside-user session found that, under a reproduced finding, the job page still showed the detector's result with a "Not independently verified" warning. A clean job showed the same warning over "passed". A newcomer asked "which results were double-checked?" could read that as the tool doubting its own finding. Elad had asked to fix whatever was needed.
+
+**Change.** `frontend/web/app.py`: `_detector_body` takes the report.
+- Once a configured verifier has reported, the section is titled "Detector's raw output", with the note "Kept for reference. Only the verified findings above were independently checked."
+- Before the report exists, or when verification is not configured, the warning banner stays.
+
+`docs/WEB_FRONTEND.md` describes this.
+
+**Red run.** `uv run pytest -q tests/frontend/test_web.py -k detector_output`: `test_detector_output_is_not_flagged_as_unsure_once_the_verifier_has_reported` and `test_detector_output_keeps_its_warning_until_there_is_a_report` failed with `TypeError: _detector_body() takes 1 positional argument but 2 were given`.
+
+**Green run.** `tests/frontend/test_web.py`: 23 passed. `test_shop_journey_shows_the_verified_report` now checks, on the real stack, that the raw output follows the verified findings and that the warning is gone.
+
+**Mutation checks.**
+- Ignoring `configured` fails the keeps-warning test.
+- Always using the raw-output title fails it and `test_end_to_end_job_progress_result_and_screenshot`.
+
+A first attempt at the second mutation never applied, because the file still held the first mutant after a wrong backup path. It was redone with a checked backup.
+
+**Cross-PR note.** #39's quickstart test asserts "Detector result" after the verified findings. Combined with this change, a verified job shows "Detector's raw output". #39 is updated to accept either title, so the two can merge in either order.
+
+**Human review.** None yet.

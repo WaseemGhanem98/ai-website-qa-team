@@ -5,6 +5,7 @@ import re
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -255,8 +256,10 @@ def test_shop_journey_shows_the_verified_report(tmp_path):
     assert "Verified findings (1)" in page
     assert "cart.total_reflects_quantity" in page
     assert "Expected: Total: $24.00" in page and "Observed: Total: $12.00" in page
-    # The reproduced finding leads; the detector's unverified result comes after it.
-    assert page.index("Verified findings") < page.index("Detector result")
+    # The reproduced finding leads; the detector's raw output follows, without a warning
+    # that would read as the tool doubting a finding its verifier reproduced.
+    assert page.index("Verified findings") < page.index("Detector's raw output")
+    assert "Not independently verified" not in page
     assert {who for who, _, _ in shots} == {"Detector", "Verifier"}
     assert any("set_mug_quantity_two" in name for name in served)
     assert any("oracle-failure" in name for name in served)
@@ -490,3 +493,40 @@ def test_documented_runner_ignores_forged_forwarded_addresses(tmp_path):
         thread.join(timeout=10)
     assert codes[:20] == [401] * 20
     assert codes[20] == 429  # the 21st failure from this one client, whatever it claims
+
+
+def _detected(outcome: str) -> dict[str, Any]:
+    return {
+        "id": "c" * 32,
+        "state": "COMPLETED",
+        "trace": [],
+        "result": {
+            "outcome": outcome,
+            "severity": "high",
+            "expected": "No generic QA check fails",
+            "observed": "Subtotal does not match line items",
+            "reproduction_steps": ["open_cart"],
+            "artifacts": [],
+        },
+    }
+
+
+def test_detector_output_is_not_flagged_as_unsure_once_the_verifier_has_reported():
+    # A rehearsal of the outside-user session: under a reproduced finding, the detector's
+    # section still said "Not independently verified", which reads as the tool being unsure.
+    from frontend.web.app import _detector_body
+
+    for outcome in ("bug_candidate", "passed"):
+        reported = _detector_body(_detected(outcome), {"verified": [], "unresolved": []})
+        assert "Not independently verified" not in reported
+        assert f"Detector's raw output: {outcome}" in reported
+        assert "Only the verified findings above were independently checked." in reported
+
+
+def test_detector_output_keeps_its_warning_until_there_is_a_report():
+    from frontend.web.app import _detector_body
+
+    for report in (None, {"configured": False}):
+        page = _detector_body(_detected("bug_candidate"), report)
+        assert "Not independently verified" in page
+        assert "Detector result: bug_candidate" in page
