@@ -647,3 +647,18 @@ Each item shows a plain-language reason, its journey and the claim as escaped un
 **Tests.** Documentation only; no tests run.
 
 **Human review.** None yet.
+
+## Episode: reviewing Waseem's #40 and #42 from the browser and web side (2026-11-24, Elad, Claude Code)
+
+**Specification.** Elad asked for a review of #40's changes to his areas, then to fix whatever was needed and keep going.
+
+**#40 ([comment](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/40#issuecomment-7121520552)).**
+- `9821d9a` (`proxy_headers=False`) fixes a real hole in #38. Reproduced on a real uvicorn server against `ba15e22`: 0 of 25 forged-address failures were limited under the default, against a 429 from attempt 21 with the fix. #38 took the same fix with a behavior test (`3a79718`).
+- `cf5df69` binds verdicts to the exact candidate. Mutation check: making the gate ignore the hash fails `test_gate_requires_exact_candidate_for_attribution`.
+- The move of `Assertion` into `src/control_plane/models.py` is flagged for the joint contract review.
+
+**#42 ([comment](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/42#issuecomment-7121791667)).** Reproduced in `mcr.microsoft.com/playwright/python:v1.65.2-noble`: under `isolate_network=True`, #35's bypass paths (prefetch, prerender, audio worklet) reach nothing (0 hits) but are no longer recorded (0 `unrouted_request` denials), because Chromium's namespace cannot reach the host sink. WebRTC ICE gathering also never completes. Options (record in the namespace, or document and test both modes) are left to a joint decision. The `HOME` directory deleted while Chromium runs is labeled unconfirmed. The probe was not committed; its text is in the comment's description.
+
+**Not done.** Neither review is an approval. No change was pushed to Waseem's branches.
+
+**Human review.** None yet.
