@@ -115,3 +115,15 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Tests.** Documentation only; no tests run.
 
 **Human review.** None yet.
+
+## Episode: a spec summary for a TA (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad asked for a shortened spec to send to a TA, including everything the team needs the professor to approve.
+
+**Change.** A 5-page summary of the 9-page spec, written as a doc and exported to `docs/spec/AI-Website-QA-Team-Spec-Summary.pdf`. It leads with the four approval points and the five design questions with their defaults, and gives the 2026-12-11 deadline. Elad sent it by email himself. `docs/INSTRUCTOR_APPROVAL.md` records that and the file's hash.
+
+**Not done.** No reply from the TA is recorded.
+
+**Tests.** Documentation only; no tests run.
+
+**Human review.** Elad read the summary before sending it.
