@@ -9,7 +9,9 @@ import pytest
 
 from src.control_plane.budget import Account, BudgetLedger
 from src.control_plane.engine import ControlPlane
+from src.control_plane.escalation import Escalations
 from src.control_plane.isolated_team import IsolatedCartWorker, detector_sandbox_available
+from src.control_plane.model_run import ModelRunApproval, ModelRunPolicy
 from src.control_plane.models import JobRequest, State
 from src.control_plane.store import Store
 from src.harnesses.openai_model import OpenAIModel
@@ -30,8 +32,11 @@ def namespace():
         pytest.skip("host refused required detector namespaces")
 
 
+@pytest.mark.parametrize(
+    "defect", ["cart.total_ignores_quantity", "cart.discount_applied_twice", None]
+)
 async def test_isolated_control_plane_launch_publishes_cart_assertion(
-    namespace, tmp_path, monkeypatch
+    namespace, tmp_path, monkeypatch, defect
 ):
     secret = "synthetic-isolated-key"
     monkeypatch.setenv("OPENAI_API_KEY", secret)
@@ -90,12 +95,30 @@ async def test_isolated_control_plane_launch_publishes_cart_assertion(
             },
         )
 
-    with shop("cart.total_ignores_quantity") as (site, admin, _):
+    with shop(*([defect] if defect else [])) as (site, admin, _):
         job = store.create(
             JobRequest(target_url=site, authorized=True, journey="cart", timeout_seconds=55)
         )
         account = Account("mock", job.id, "cart-test")
         ledger.configure(account, job_cap=4 * hold, run_cap=4 * hold)
+        approvals = Escalations(db, require_live_attempt=True)
+        policy = ModelRunPolicy(max_requests=4, timeout_seconds=15, cap_microusd=4 * hold)
+
+        def grant(attempt):
+            pricing = OpenAIModel.pricing
+            scope = policy.scope(
+                account,
+                attempt,
+                OpenAIModel.rate_card,
+                pricing.max_input_tokens,
+                pricing.max_output_tokens,
+            )
+            key = approvals.request(scope, ttl_seconds=55)
+            approvals.decide(
+                key, tenant=account.tenant, actor="synthetic-operator", decision="approved"
+            )
+            return ModelRunApproval(key, policy)
+
         plane = ControlPlane(store)
         plane.register(
             IsolatedCartWorker(
@@ -106,6 +129,7 @@ async def test_isolated_control_plane_launch_publishes_cart_assertion(
                 artifacts=artifacts,
                 transport=httpx.MockTransport(transport),
                 credential=secret,
+                approval_for=grant,
             )
         )
         completed = await plane.process_one()
@@ -124,9 +148,13 @@ async def test_isolated_control_plane_launch_publishes_cart_assertion(
         assert await service.run_once() == 1
         report = reports.get(job.id, 1)
         assert report["credit_basis"] == "replay_assertion"
-        (finding,) = report["verified"]
-        assert finding["oracle_id"] == "cart.total_reflects_quantity"
-        assert finding["detector_evidence"] and finding["verifier_evidence"]
+        if defect == "cart.total_ignores_quantity":
+            (finding,) = report["verified"]
+            assert finding["oracle_id"] == "cart.total_reflects_quantity"
+            assert finding["detector_evidence"] and finding["verifier_evidence"]
+        else:
+            assert report["verified"] == []
+            assert [item["reason"] for item in report["unresolved"]] == ["not_reproduced"]
         assert secret not in json.dumps(report)
         assert all(
             secret.encode() not in file.read_bytes()
@@ -170,7 +198,14 @@ async def test_gateway_chromium_has_its_own_network_namespace(namespace, tmp_pat
                     Path(f"/proc/{pid}/ns/net").stat().st_ino
                     != Path("/proc/self/ns/net").stat().st_ino
                 )
-                assert b"synthetic-browser-canary" not in Path(f"/proc/{pid}/environ").read_bytes()
+                environment = Path(f"/proc/{pid}/environ").read_bytes()
+                assert b"synthetic-browser-canary" not in environment
+                (home,) = [
+                    entry[5:] for entry in environment.split(b"\0") if entry.startswith(b"HOME=")
+                ]
+                browser_home = Path(home.decode())
+                assert browser_home.is_dir()
+            assert not browser_home.exists()
         assert hits["home"] == 1 and hits["reset"] == 0 and outside_hits == {}
 
 
@@ -199,8 +234,10 @@ async def test_detector_cannot_reach_host_files_or_host_listener_canaries(namesp
     try:
         ports = [server.sockets[0].getsockname()[1] for server in servers]
         detector = """
-import os, socket, sys
+import os, resource, socket, sys
 from pathlib import Path
+assert resource.getrlimit(resource.RLIMIT_CORE) == (0, 0)
+assert resource.getrlimit(resource.RLIMIT_NOFILE) == (64, 64)
 assert 'OPENAI_API_KEY' not in os.environ
 assert os.readlink('/proc/self/ns/net') != sys.argv[1]
 for path in sys.argv[5:]:
@@ -327,3 +364,32 @@ time.sleep(30)
             if parent is not None and parent.returncode is None:
                 parent.kill()
                 await parent.wait()
+
+
+@pytest.mark.parametrize("variant", ["prefetch", "prerender", "audio-worklet"])
+async def test_namespaced_browser_unrouted_fixtures_have_zero_endpoint_hits(
+    namespace, tmp_path, variant
+):
+    from src.browser.gateway import ActionRequest, Gateway, Scope
+    from tests.browser.test_gateway import hits_app, site
+    from tests.conftest import benchmark_server
+
+    outside_app, outside_hits = hits_app()
+    with benchmark_server(app=outside_app) as outside:
+        app, hits, _ = site(outside)
+        with benchmark_server(app=app) as origin:
+            async with Gateway(
+                Scope(origin=origin),
+                job_id="b" * 32,
+                attempt=1,
+                artifacts=tmp_path,
+                isolate_network=True,
+            ) as gateway:
+                result = await gateway.perform(
+                    ActionRequest(kind="navigate", path=f"/unrouted/{variant}")
+                )
+                assert result.outcome == "ok"
+                assert gateway._page is not None
+                await gateway._page.wait_for_load_state("networkidle")
+    assert hits[f"bench-{variant}"] == 0
+    assert not outside_hits

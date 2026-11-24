@@ -148,7 +148,7 @@ async def test_raw_openai_call_cannot_bypass_durable_reservation(monkeypatch):
         calls.append(request)
         return httpx.Response(500)
 
-    model = OpenAIModel(transport=httpx.MockTransport(transport))
+    model = OpenAIModel(transport=httpx.MockTransport(transport), mock_credential="synthetic")
     with pytest.raises(HarnessError, match="durable_budget_required"):
         await model.call("test", [], [])
     assert calls == []
@@ -224,7 +224,9 @@ async def test_attempt_bound_mock_requests_refuse_inactive_leases(tmp_path, monk
         assert [tuple(row) for row in rows] == [(attempt.number, "uncertain")]
         return httpx.Response(503)
 
-    adapter = OpenAIModel(transport=httpx.MockTransport(transport))
+    adapter = OpenAIModel(
+        transport=httpx.MockTransport(transport), mock_credential="synthetic-boundary-key"
+    )
     hold = adapter.pricing.reservation
     ledger.configure(account, job_cap=4 * hold)
     model = BudgetedModel(adapter, ledger, account, adapter.rate_card, attempt=attempt)

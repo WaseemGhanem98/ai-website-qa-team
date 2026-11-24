@@ -88,7 +88,9 @@ async def test_single_cart_smoke_with_mock_provider_transport(
             },
         )
 
-    adapter = OpenAIModel(transport=httpx.MockTransport(transport))
+    adapter = OpenAIModel(
+        transport=httpx.MockTransport(transport), mock_credential="qa-synthetic-key"
+    )
     hold = adapter.pricing.reservation
     with shop("cart.total_ignores_quantity") as (site, admin, _):
         job = store.create(

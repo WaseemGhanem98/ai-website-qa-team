@@ -339,7 +339,7 @@ async def test_openai_wire_adapter_and_paid_accounting_with_mock_transport(tmp_p
             },
         )
 
-    model = OpenAIModel(transport=httpx.MockTransport(handle))
+    model = OpenAIModel(transport=httpx.MockTransport(handle), mock_credential="fake-key")
     harness, browser, assignment = setup(
         tmp_path, model, limits=Limits(cost_microusd=model.pricing.reservation + 96)
     )
@@ -370,7 +370,7 @@ async def test_openai_failure_keeps_reservation_and_never_executes_actions(
         requests.append(request)
         return httpx.Response(status, headers={"Location": "https://example.com"}, text="secret")
 
-    model = OpenAIModel(transport=httpx.MockTransport(handle))
+    model = OpenAIModel(transport=httpx.MockTransport(handle), mock_credential="fake-key")
     harness, browser, assignment = setup(
         tmp_path, model, limits=Limits(cost_microusd=model.pricing.reservation)
     )

@@ -1,11 +1,17 @@
 """Bind a model request path to operator-provisioned durable budget accounts."""
 
+from __future__ import annotations
+
 import asyncio
 from contextvars import ContextVar
+from typing import TYPE_CHECKING
 
 from src.control_plane.attempts import Attempt
 from src.control_plane.budget import Account, BudgetError, BudgetLedger, RateCard
 from src.harnesses.contracts import HarnessError, JsonObject, Model, ModelCall, Pricing
+
+if TYPE_CHECKING:
+    from src.control_plane.model_run import ModelRunApproval
 
 _reservation: ContextVar[tuple[object, asyncio.Task[object] | None] | None] = ContextVar(
     "durable_model_reservation",
@@ -33,6 +39,7 @@ class BudgetedModel:
         rates: RateCard,
         *,
         attempt: Attempt | None = None,
+        approval: ModelRunApproval | None = None,
     ):
         declared_card = getattr(model, "rate_card", None)
         if declared_card is not None and declared_card != rates:
@@ -48,6 +55,7 @@ class BudgetedModel:
         self.account = account
         self._rates = rates
         self._attempt = attempt
+        self._approval = approval
         self.pricing: Pricing = policy
 
     async def call(
@@ -60,6 +68,7 @@ class BudgetedModel:
                 self.pricing.max_input_tokens,
                 self.pricing.max_output_tokens,
                 attempt=self._attempt,
+                approval=self._approval,
             )
             # Persist uncertainty before any await or provider I/O. Never release on
             # transport error, timeout, cancellation, or process loss.

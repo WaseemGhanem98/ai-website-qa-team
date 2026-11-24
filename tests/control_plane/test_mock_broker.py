@@ -15,7 +15,9 @@ from src.harnesses.openai_model import OpenAIModel
 
 
 @asynccontextmanager
-async def broker_fixture(tmp_path, *, cap_factor=4, fail=None, answer='{"control":"open_cart"}'):
+async def broker_fixture(
+    tmp_path, *, cap_factor=4, fail=None, usage=None, blocked=None, answer='{"control":"open_cart"}'
+):
     path = str(tmp_path / "queue.sqlite3")
     store = Store(path)
     request = JobRequest(target_url="http://127.0.0.1:8001", authorized=True, journey="cart")
@@ -27,10 +29,16 @@ async def broker_fixture(tmp_path, *, cap_factor=4, fail=None, answer='{"control
     ledger.configure(account, job_cap=cap_factor * hold, run_cap=cap_factor * hold)
     traffic = []
 
-    def transport(request):
+    async def transport(request):
         assert request.headers["authorization"] == "Bearer synthetic-broker-canary"
         assert ledger.totals(account)[0] >= hold
         traffic.append(json.loads(request.content))
+        if blocked is not None:
+            entered, resume = blocked
+            entered.set()
+            await resume.wait()
+        if usage is not None:
+            return httpx.Response(200, content=usage)
         if fail:
             raise fail("synthetic-broker-canary")
         return httpx.Response(
@@ -167,3 +175,86 @@ async def test_provider_timeout_retains_uncertain_cost_and_sanitizes_error(tmp_p
 def test_openai_adapter_cannot_enable_real_transport():
     with pytest.raises(ValueError, match="real_provider_disabled"):
         OpenAIModel()
+
+
+async def test_mock_adapter_requires_explicit_synthetic_credential(monkeypatch):
+    from src.harnesses.budgeted_model import BudgetedModel
+    from src.harnesses.contracts import HarnessError
+
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-ambient-canary")
+
+    def unexpected(_request):
+        pytest.fail("ambient credentials must not reach the mock request")
+
+    adapter = OpenAIModel(transport=httpx.MockTransport(unexpected))
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as directory:
+        ledger = BudgetLedger(directory + "/ledger.sqlite3")
+        account = Account("mock", "job")
+        ledger.configure(account, job_cap=OpenAIModel.pricing.reservation)
+        model = BudgetedModel(adapter, ledger, account, adapter.rate_card)
+        with pytest.raises(HarnessError, match="provider_not_configured"):
+            await model.call("test", [], [])
+
+
+@pytest.mark.parametrize(
+    "usage", ['{"prompt_tokens":3}', '{"prompt_tokens":3,"prompt_tokens":0,"completion_tokens":1}']
+)
+async def test_partial_or_ambiguous_provider_usage_retains_full_hold(tmp_path, usage):
+    body = (
+        '{"model":'
+        + json.dumps(OpenAIModel.rate_card.model)
+        + ',"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":['
+        + '{"type":"function","function":{"name":"observe","arguments":"{}"}}]}}],'
+        + '"usage":'
+        + usage
+        + "}"
+    )
+    async with broker_fixture(tmp_path, usage=body) as (endpoint, _, ledger, account, _, traffic):
+        assert await send(endpoint) == {"error": "denied"}
+        assert len(traffic) == 1
+        assert ledger.totals(account) == (OpenAIModel.pricing.reservation,) * 2
+
+
+async def test_cancelled_attempt_suppresses_inflight_result_and_keeps_known_charge(tmp_path):
+    entered, resume = asyncio.Event(), asyncio.Event()
+    async with broker_fixture(tmp_path, blocked=(entered, resume)) as (
+        endpoint,
+        store,
+        ledger,
+        account,
+        _,
+        traffic,
+    ):
+        inflight = asyncio.create_task(send(endpoint))
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=2)
+            store.transition(account.job, State.CANCELLED)
+            resume.set()
+            assert await asyncio.wait_for(inflight, timeout=2) == {"error": "denied"}
+            assert await send(endpoint, seq=2) == {"error": "denied"}
+            assert ledger.totals(account) == (8, 8)
+            assert len(traffic) == 1
+        finally:
+            if not inflight.done():
+                inflight.cancel()
+                await asyncio.gather(inflight, return_exceptions=True)
+
+
+async def test_closing_broker_with_inflight_request_keeps_hold_on_reopen(tmp_path):
+    entered, resume = asyncio.Event(), asyncio.Event()
+    async with broker_fixture(tmp_path, blocked=(entered, resume)) as (
+        endpoint,
+        _,
+        ledger,
+        account,
+        _,
+        traffic,
+    ):
+        inflight = asyncio.create_task(send(endpoint))
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        assert ledger.totals(account) == (OpenAIModel.pricing.reservation,) * 2
+    await asyncio.gather(inflight, return_exceptions=True)
+    assert len(traffic) == 1
+    assert BudgetLedger(ledger.path).totals(account) == (OpenAIModel.pricing.reservation,) * 2

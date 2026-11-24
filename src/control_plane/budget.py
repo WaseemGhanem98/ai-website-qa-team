@@ -1,13 +1,19 @@
 """Per-job and optional run ceilings, with conservative in-flight accounting."""
 
+from __future__ import annotations
+
+import re
 import sqlite3
 from dataclasses import dataclass
 from time import time
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
 
 from src.control_plane.attempts import Attempt, live_attempt
 from src.control_plane.policy_db import identifier, nonnegative, transaction
+
+if TYPE_CHECKING:
+    from src.control_plane.model_run import ModelRunApproval
 
 
 class BudgetError(ValueError):
@@ -64,6 +70,9 @@ class BudgetLedger:
             columns = {row["name"] for row in db.execute("PRAGMA table_info(budget_reservations)")}
             if "attempt_number" not in columns:
                 db.execute("ALTER TABLE budget_reservations ADD COLUMN attempt_number INTEGER")
+            for field in ("approval_id", "reconciled_by", "receipt_sha256"):
+                if field not in columns:
+                    db.execute(f"ALTER TABLE budget_reservations ADD COLUMN {field} TEXT")
             db.execute(
                 "CREATE INDEX IF NOT EXISTS budget_by_job ON budget_reservations(tenant, job)"
             )
@@ -107,12 +116,15 @@ class BudgetLedger:
         max_output: int,
         *,
         attempt: Attempt | None = None,
+        approval: ModelRunApproval | None = None,
     ) -> str:
         """Reserve a hold. A leased request becomes uncertain in the same transaction."""
         amount = rates.price(max_input, max_output)
         nonnegative(amount)
         if amount == 0:
             raise BudgetError("positive_reservation_required")
+        if approval is not None and attempt is None:
+            raise BudgetError("attempt_inactive")
         with transaction(self.path) as db:
             now = time()
             if attempt is not None:
@@ -125,6 +137,7 @@ class BudgetLedger:
             job_total, run_total = self._totals(db, account)
             if job_total + amount > job["cap"]:
                 raise BudgetError("insufficient_budget")
+            run = None
             if account.run is not None:
                 run = db.execute(
                     "SELECT cap FROM budget_runs WHERE tenant=? AND run=?",
@@ -132,12 +145,22 @@ class BudgetLedger:
                 ).fetchone()
                 if run is None or run_total is None or run_total + amount > run["cap"]:
                     raise BudgetError("insufficient_budget")
+            if approval is not None:
+                assert attempt is not None
+                if (
+                    job["cap"] != approval.policy.cap_microusd
+                    or run is None
+                    or run["cap"] != approval.policy.cap_microusd
+                ):
+                    raise BudgetError("model_approval_cap_mismatch")
+                scope = approval.policy.scope(account, attempt, rates, max_input, max_output)
+                approval.authorize(db, scope, now)
             self._check_anomaly(db, account)
             key = uuid4().hex
             db.execute(
                 """INSERT INTO budget_reservations(
                   id,tenant,job,run,provider,model,version,input_rate,output_rate,held,state,created,updated,
-                  attempt_number) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                  attempt_number,approval_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     key,
                     account.tenant,
@@ -153,6 +176,7 @@ class BudgetLedger:
                     now,
                     now,
                     attempt.number if attempt is not None else None,
+                    approval.key if approval is not None else None,
                 ),
             )
             return key
@@ -185,18 +209,64 @@ class BudgetLedger:
     def settle(self, key: str, *, input_tokens: int, output_tokens: int) -> int:
         with transaction(self.path) as db:
             row = self._row(db, key)
-            if row["state"] != "uncertain":
-                raise BudgetError("invalid_reservation_transition")
-            cost = self._rate(row).price(input_tokens, output_tokens)
-            # Real usage wins even if it exceeds the original authorization.
-            if cost > 2**63 - 1:
-                raise BudgetError("usage_out_of_range")
+            return self._settle(db, row, key, input_tokens, output_tokens)
+
+    def reconcile(
+        self,
+        key: str,
+        account: Account,
+        *,
+        actor: str,
+        receipt_sha256: str,
+        input_tokens: int | None,
+        output_tokens: int | None,
+    ) -> int:
+        """Trusted offline reconciliation. Require both counts and preserve receipt provenance."""
+        identifier(actor)
+        if not re.fullmatch(r"[0-9a-f]{64}", receipt_sha256):
+            raise BudgetError("reconciliation_receipt_required")
+        if input_tokens is None or output_tokens is None:
+            raise BudgetError("reconciliation_incomplete")
+        with transaction(self.path) as db:
+            row = self._row(db, key)
+            if (row["tenant"], row["job"], row["run"]) != (
+                account.tenant,
+                account.job,
+                account.run,
+            ):
+                raise BudgetError("reconciliation_scope_mismatch")
+            cost = self._settle(db, row, key, input_tokens, output_tokens)
             db.execute(
-                """UPDATE budget_reservations SET state='settled', actual=?,input_tokens=?,
-                        output_tokens=?,updated=? WHERE id=?""",
-                (cost, input_tokens, output_tokens, time(), key),
+                "UPDATE budget_reservations SET reconciled_by=?,receipt_sha256=? WHERE id=?",
+                (actor, receipt_sha256, key),
             )
             return cost
+
+    def reconciliation(self, key: str) -> tuple[str | None, str | None]:
+        with transaction(self.path) as db:
+            row = self._row(db, key)
+            return row["reconciled_by"], row["receipt_sha256"]
+
+    @classmethod
+    def _settle(
+        cls,
+        db: sqlite3.Connection,
+        row: sqlite3.Row,
+        key: str,
+        input_tokens: int,
+        output_tokens: int,
+    ) -> int:
+        if row["state"] != "uncertain":
+            raise BudgetError("invalid_reservation_transition")
+        cost = cls._rate(row).price(input_tokens, output_tokens)
+        if cost > 2**63 - 1:
+            raise BudgetError("usage_out_of_range")
+        db.execute(
+            """UPDATE budget_reservations SET state='settled', actual=?,input_tokens=?,
+                    output_tokens=?,updated=? WHERE id=?""",
+            (cost, input_tokens, output_tokens, time(), key),
+        )
+        return cost
 
     def state(self, key: str) -> str:
         with transaction(self.path) as db:

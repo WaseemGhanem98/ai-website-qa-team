@@ -1,11 +1,11 @@
 """Single-call OpenAI adapter. The team harness owns tools, state and spend."""
 
 import json
-import os
 
 import httpx
 
 from src.control_plane.budget import RateCard
+from src.harnesses.agent import _unique_keys
 from src.harnesses.budgeted_model import consume_reserved_call
 from src.harnesses.contracts import HarnessError, JsonObject, ModelCall, Pricing
 
@@ -41,8 +41,6 @@ class OpenAIModel:
     ) -> ModelCall:
         consume_reserved_call(self)
         api_key = self._mock_credential
-        if api_key is None:
-            api_key = os.environ.get("OPENAI_API_KEY", "").strip()
         if not api_key:
             raise HarnessError("provider_not_configured")
         payload = {
@@ -77,7 +75,7 @@ class OpenAIModel:
             raise HarnessError("provider_request_failed") from None
 
         try:
-            data = json.loads(body)
+            data = json.loads(body, object_pairs_hook=_unique_keys)
             choices = data["choices"]
             if data["model"] != _MODEL or len(choices) != 1:
                 raise ValueError

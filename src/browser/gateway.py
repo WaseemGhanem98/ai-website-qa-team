@@ -266,6 +266,7 @@ class Gateway:
         self._sink: asyncio.Server | None = None
         self._sink_tasks: set[asyncio.Task[None]] = set()
         self._egress_port: int | None = None
+        self._chromium_home: TemporaryDirectory[str] | None = None
 
     # Lifecycle
 
@@ -282,35 +283,34 @@ class Gateway:
             self._playwright = await async_playwright().start()
             # Raw switches, not Playwright's proxy option: that option would also send
             # route.fetch through the sink. "<-loopback>" removes Chromium's implicit bypass.
-            with (
-                TemporaryDirectory(prefix="qa-chromium-")
-                if self._isolate_network
-                else contextlib.nullcontext(None)
-            ) as wrapper_dir:
-                executable = None
-                if wrapper_dir is not None:
-                    # Chromium keeps its native sandbox. Playwright's trusted route.fetch
-                    # stays outside this network namespace and fulfills allowed requests.
-                    executable = Path(wrapper_dir) / "chromium"
-                    target = shlex.quote(self._playwright.chromium.executable_path)
-                    executable.write_text(
-                        "#!/bin/sh\nexec /usr/bin/unshare --user --map-current-user "
-                        f'--net -- {target} "$@"\n',
-                        encoding="utf-8",
-                    )
-                    executable.chmod(0o700)
-                self._browser = await self._playwright.chromium.launch(
-                    executable_path=executable,
-                    env={"PATH": "/usr/bin:/bin", "HOME": wrapper_dir} if wrapper_dir else None,
-                    headless=True,
-                    chromium_sandbox=True,
-                    args=[
-                        f"--proxy-server=http://127.0.0.1:{self._egress_port}",
-                        "--proxy-bypass-list=<-loopback>",
-                        # WebRTC's STUN/TURN is UDP, which no HTTP proxy sees. Forbid it.
-                        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-                    ],
+            wrapper_dir = None
+            if self._isolate_network:
+                self._chromium_home = TemporaryDirectory(prefix="qa-chromium-")
+                wrapper_dir = self._chromium_home.name
+            executable = None
+            if wrapper_dir is not None:
+                # Chromium keeps its native sandbox. Playwright's trusted route.fetch
+                # stays outside this network namespace and fulfills allowed requests.
+                executable = Path(wrapper_dir) / "chromium"
+                target = shlex.quote(self._playwright.chromium.executable_path)
+                executable.write_text(
+                    "#!/bin/sh\nexec /usr/bin/unshare --user --map-current-user "
+                    f'--net -- {target} "$@"\n',
+                    encoding="utf-8",
                 )
+                executable.chmod(0o700)
+            self._browser = await self._playwright.chromium.launch(
+                executable_path=executable,
+                env={"PATH": "/usr/bin:/bin", "HOME": wrapper_dir} if wrapper_dir else None,
+                headless=True,
+                chromium_sandbox=True,
+                args=[
+                    f"--proxy-server=http://127.0.0.1:{self._egress_port}",
+                    "--proxy-bypass-list=<-loopback>",
+                    # WebRTC's STUN/TURN is UDP, which no HTTP proxy sees. Forbid it.
+                    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                ],
+            )
             context = await self._browser.new_context(
                 service_workers="block", accept_downloads=False
             )
@@ -364,6 +364,9 @@ class Gateway:
             for handle in (self._actions, self._network):
                 if handle is not None:
                     handle.close()
+            if self._chromium_home is not None:
+                self._chromium_home.cleanup()
+                self._chromium_home = None
             self._playwright = self._browser = self._context = self._page = None
 
     @property

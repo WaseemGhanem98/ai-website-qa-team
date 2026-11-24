@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 import sysconfig
+from collections.abc import Callable
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
@@ -14,8 +15,10 @@ import httpx
 from benchmark.shop.controls import SHOP_CONTROLS
 from src.browser.gateway import Scope
 from src.browser.tools import gateway_factory
+from src.control_plane.attempts import Attempt
 from src.control_plane.budget import Account, BudgetLedger
 from src.control_plane.mock_broker import MockAttemptBroker
+from src.control_plane.model_run import ModelRunApproval
 from src.control_plane.models import Job, Result
 from src.control_plane.process_worker import ProcessWorker
 from src.control_plane.store import Store
@@ -53,6 +56,11 @@ def detector_sandbox_command() -> list[str]:
         for entry in ("--ro-bind", str(purelib / name), f"/packages/{name}")
     ]
     return [
+        "/usr/bin/prlimit",
+        "--core=0:0",
+        "--nofile=64:64",
+        "--as=536870912:536870912",
+        "--",
         _BWRAP,
         "--unshare-all",
         "--unshare-user",
@@ -130,6 +138,7 @@ class IsolatedCartWorker(ProcessWorker):
         artifacts: Path,
         transport: httpx.MockTransport,
         credential: str,
+        approval_for: Callable[[Attempt], ModelRunApproval] | None = None,
     ):
         if not isinstance(transport, httpx.MockTransport):
             raise ValueError("mock_transport_required")
@@ -145,6 +154,7 @@ class IsolatedCartWorker(ProcessWorker):
         self.scope = Scope(origin=origin)
         self._transport = transport
         self._credential = credential
+        self._approval_for = approval_for
 
     async def _start_attempt(self, task: Job) -> Result:
         if (
@@ -158,6 +168,7 @@ class IsolatedCartWorker(ProcessWorker):
         (attempt,) = self.store.watch(task.id).attempts
         if attempt.worker != self.name:
             raise ValueError("isolated_cart_scope_denied")
+        approval = self._approval_for(attempt) if self._approval_for else None
         controls = SHOP_CONTROLS["cart"]
         browser_factory = gateway_factory(
             scope=self.scope,
@@ -193,6 +204,7 @@ class IsolatedCartWorker(ProcessWorker):
                     transport=self._transport,
                     credential=self._credential,
                     seconds=assignment.timeout_seconds,
+                    approval=approval,
                 )
                 async with broker.listen(scratch / "socket") as endpoint:
                     config = scratch / "config"

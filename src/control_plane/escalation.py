@@ -152,6 +152,8 @@ class Escalations:
             now = time()
             self._expire(db, tenant, now)
             row = self._row(db, key, tenant)
+            if state == "approved" and row["action"] == "model_run" and actor == row["worker"]:
+                raise ApprovalError("requester_cannot_approve")
             permitted = row["state"] == allowed
             if scope is not None and self._approval(row).scope != scope:
                 raise ApprovalError("scope_mismatch")

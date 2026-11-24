@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.browser.tools import GatewayTools
 from src.control_plane.attempts import Attempt, live_attempt
 from src.control_plane.budget import Account, BudgetLedger
+from src.control_plane.model_run import ModelRunApproval
 from src.control_plane.models import Assertion
 from src.control_plane.store import Store
 from src.harnesses.agent import SYSTEM, _unique_keys, model_tools, parse_report
@@ -63,6 +64,7 @@ class MockAttemptBroker:
         transport: httpx.MockTransport,
         credential: str,
         seconds: float,
+        approval: ModelRunApproval | None = None,
     ):
         if (
             not isinstance(transport, httpx.MockTransport)
@@ -74,7 +76,11 @@ class MockAttemptBroker:
         ):
             raise ValueError("invalid_mock_broker")
         adapter = OpenAIModel(transport=transport, mock_credential=credential)
-        self.model = BudgetedModel(adapter, ledger, account, adapter.rate_card, attempt=attempt)
+        self.model = BudgetedModel(
+            adapter, ledger, account, adapter.rate_card, attempt=attempt, approval=approval
+        )
+        self.max_turns = approval.policy.max_requests if approval else MAX_TURNS
+        self.call_timeout = approval.policy.timeout_seconds if approval else 16
         self.store = store
         self.account = account
         self.attempt = attempt
@@ -193,11 +199,13 @@ class MockAttemptBroker:
             return {"error": "denied"}
 
     async def _model(self) -> JsonObject:
-        if self.turn >= MAX_TURNS:
+        if self.turn >= self.max_turns:
             return {"error": "denied"}
         self.turn += 1
-        tools = model_tools(self.controls, (CART_ASSERTION,), actions_open=self.turn < MAX_TURNS)
-        async with asyncio.timeout(16):
+        tools = model_tools(
+            self.controls, (CART_ASSERTION,), actions_open=self.turn < self.max_turns
+        )
+        async with asyncio.timeout(self.call_timeout):
             reply = await self.model.call(SYSTEM, self.history, tools)
         if (
             not self._live()
@@ -217,7 +225,7 @@ class MockAttemptBroker:
         arguments = json.loads(reply.arguments, object_pairs_hook=_unique_keys)
         if not isinstance(arguments, dict):
             raise HarnessError("invalid_reply")
-        if reply.name in {"observe", "activate"} and self.turn < MAX_TURNS:
+        if reply.name in {"observe", "activate"} and self.turn < self.max_turns:
             control = arguments.get("control")
             if reply.name == "observe" and arguments == {}:
                 return reply.model_copy(update={"arguments": "{}"})
