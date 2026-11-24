@@ -53,7 +53,7 @@ The operator's agent ran tasks 1 to 7 in a browser on the loopback services, usi
 
 - Tasks 1 to 6 work as written.
 - The original cancel task could not be done (see above), so it was replaced.
-- Task 7 risks confusion. Below the verified finding, the page repeats the detector's result under "Not independently verified", even when the verifier reproduced it. A clean Search job shows the same banner over "passed". A newcomer may read that as the tool being unsure. Note whether the participant does.
+- Task 7 risks confusion. Below the verified finding, the page repeats the detector's result under "Not independently verified", even when the verifier reproduced it. A clean Search job shows the same banner over "passed". A newcomer may read that as the tool being unsure. #46 proposes a fix. If the session runs without it, note whether the participant is confused.
 - The detector's step list uses internal names such as `set_mug_quantity_two`, and its expected value reads "No generic QA check fails". The verified finding's own steps are in plain words.
 
 ## Recording results
