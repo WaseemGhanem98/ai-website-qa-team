@@ -403,3 +403,13 @@ While debugging, the test waited 150 s for a finding on a job that had already f
 **Credit.** Waseem's #40 found and fixed the hole first. This brings the same fix to #38 with a test of the actual behavior instead of the call's arguments.
 
 **Human review.** None yet.
+
+## Episode: the quickstart test accepts either detector-section title (2026-11-24, Elad, Claude Code)
+
+**Specification.** #46 titles the detector section "Detector's raw output" once the verifier has reported. This test asserted "Detector result" after the verified findings, so it would fail if #46 merged first.
+
+**Change.** `tests/integration/test_documented_quickstart.py` looks for whichever title is present and still requires it to come after the verified findings.
+
+**Tests.** With this branch and #46's merged locally, the quickstart and web tests pass (24). On this branch alone, full suite with Python 3.12: 238 passed, 1 skipped, 1 xfailed. `ruff check`, `ruff format --check` and `mypy` are clean.
+
+**Human review.** None yet.
