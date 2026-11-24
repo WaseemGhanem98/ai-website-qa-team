@@ -1,6 +1,6 @@
 # First real-model experiment runbook
 
-**Status: blocked for live execution.** This is a one-job smoke test for the real provider boundary. It is separate from the single-versus-multi study and grants no authorization to spend or send data to a provider.
+**Status: NOT READY FOR API KEY.** See [First-model launch readiness](FIRST_MODEL_LAUNCH_READINESS.md) for the current decision and host evidence. This is a one-job smoke test for the real provider boundary. It is separate from the single-versus-multi study and grants no authorization to spend or send data to a provider.
 
 ## Scope to approve
 

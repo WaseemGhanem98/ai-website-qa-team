@@ -662,3 +662,15 @@ Each item shows a plain-language reason, its journey and the claim as escaped un
 **Not done.** Neither review is an approval. No change was pushed to Waseem's branches.
 
 **Human review.** None yet.
+
+## First-model launch readiness review (Codex)
+
+Verified GitHub state for #32, #40, #41, #42 and #43, including Elad's comments and the #41/#38 stack update. Created a separate branch from #42 at `d210a4f538cd378c6adeb31310c57ca75d3b4f43`. Cherry-picked compatible #41 and #43 deltas and the new #38 server test with source attribution. Kept both sides of append-only log conflicts and preserved the existing forwarded-header defense. The [readiness decision](FIRST_MODEL_LAUNCH_READINESS.md) contains pinned provenance and remaining joint review items. The gstack skills were unavailable. Used direct test-first and browser checks instead.
+
+- Red: the report implied evidence rejection established a bug-free page. The mock adapter also accepted an ambient synthetic credential. Both focused regressions passed after the reporting correction and removal of ambient credential lookup. Legacy mock tests now supply explicit synthetic credentials.
+- Red: `tests/control_plane/test_first_model_policy.py` first failed to import the missing policy. Added the transactional run grant and scoped reconciliation. The self-approval check initially failed, then passed after forbidding requester approval for model-run grants.
+- Red: duplicate JSON usage fields settled against the last token value. The adapter now rejects ambiguous JSON, and duplicate or incomplete usage retains the full hold. Tested cancellation with a complete in-flight response and broker shutdown with an unresolved request.
+- Red: the detector lacked the requested descriptor and core limits, and Chromium's temporary home could outlive teardown after being removed prematurely at launch. Added hard per-process limits and lifetime-owned cleanup. Host probe confirmed a route-less separate namespace, absent host `CAP_NET_ADMIN`, and visible writable memory/PID cgroup controls, without a configured launch subtree or an exposed CPU controller. No host configuration changed.
+- The real-provider switch remains disabled. No provider wall-clock or billing assumptions were tested. No key was read, requested, or provisioned. Existing human review on source PRs was considered. Human review of this candidate is pending.
+
+Focused validation passed with 36 broker, approval, namespace and replay cases. A separate local browser, report, quickstart and broker selection passed with 69 tests and the preserved strict journey-level expected failure. The approved mock launch settled four turns per fixture and published only the seeded quantity-total assertion. The browser canaries observed zero unauthorized endpoint hits in all three isolated unrouted-channel cases. Ruff, format checking, mypy and whitespace checks passed.
