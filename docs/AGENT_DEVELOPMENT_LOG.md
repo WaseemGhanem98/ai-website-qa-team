@@ -413,3 +413,27 @@ While debugging, the test waited 150 s for a finding on a job that had already f
 **Tests.** With this branch and #46's merged locally, the quickstart and web tests pass (24). On this branch alone, full suite with Python 3.12: 238 passed, 1 skipped, 1 xfailed. `ruff check`, `ruff format --check` and `mypy` are clean.
 
 **Human review.** None yet.
+
+## Episode: the quickstart test checks which server answered (2026-11-24, Elad, Claude Code)
+
+**Specification.** Hosted CI run 45402332339 on `edfa10b` failed in `test_documented_quickstart_reaches_a_verified_cart_finding`: `Locator.fill: Timeout 30000ms exceeded`, waiting for `get_by_label("Username")` right after `goto` succeeded. The web tier's `/login` always renders that field, so some other server answered on its port. The other CI run of the same commit passed, and 15 local runs passed. The failed job was re-run.
+
+**Cause: unconfirmed.** CI kept no server logs. What is reproduced is the test harness's weakness:
+- `_free_port` probed and released one port at a time, so two documented ports could get the same number.
+- `_wait_http` accepted any HTTP answer.
+
+A scratch reproduction forced the web port to equal the shop admin port. Before the fix, the web tier failed to bind and readiness still passed on the admin's answer. Here that was caught by the process-liveness check, because the web tier had already exited; on a slower host it could reach the browser.
+
+**Change.** `tests/integration/test_documented_quickstart.py`:
+- `_free_ports` keeps every probe bound until all are chosen.
+- `_wait_http(url, deadline, expect=...)` returns only when the body contains a marker for the expected server: the API's `/health` mode, the shop's title, the admin's `/health` defect count and the web tier's login field. On timeout it names the URL and the last answer.
+
+**Red run.** `uv run pytest -q tests/integration/test_documented_quickstart.py -k "distinct or readiness"`:
+- `test_quickstart_ports_are_distinct` failed with `NameError: name '_free_ports' is not defined`.
+- `test_readiness_refuses_a_server_that_is_not_the_expected_one` failed with `TypeError: _wait_http() got an unexpected keyword argument 'expect'`.
+
+**Green run.** The module passed (3). The forced collision now fails at readiness: `.../login never answered with 'name="username"'; last answer: '{"detail":"Not Found"}'`. That takes the full 90-second deadline, because readiness does not watch for an exited server.
+
+**Mutation check.** Making `_wait_http` accept any answer fails the readiness test. The distinct-ports test cannot force the OS to repeat a port, so it only checks the result.
+
+**Human review.** None yet.
