@@ -408,6 +408,54 @@ def test_logging_in_to_your_own_account_does_not_reset_the_client_count(tmp_path
         assert attempt(client, "alice", ALICE[1]) == 429
 
 
+def _unresolved(title: str, reason: str, claim: str = "Total looks wrong") -> dict[str, str]:
+    return {
+        "finding_id": title.lower().replace(" ", "-"),
+        "journey": "cart",
+        "title": title,
+        "claim": "[untrusted detector claim] " + claim,
+        "reason": reason,
+    }
+
+
+def test_rejected_claims_are_shown_apart_from_findings_and_undecided_claims():
+    from frontend.web.app import _report_body
+
+    job = {"id": "a" * 32, "state": "COMPLETED"}
+    report = {
+        "verified": [],
+        "unresolved": [
+            _unresolved("Phantom discount", "not_reproduced", "<script>alert(1)</script>"),
+            _unresolved("Edited screenshot", "rejected_evidence"),
+            _unresolved("Verifier crashed", "infra_error"),
+            _unresolved("Strange code", "some_new_reason"),
+        ],
+    }
+    page = _report_body(job, report)
+    verified, rejected, undecided = (
+        page.index("Verified findings (0)"),
+        page.index("Rejected by the verifier (2)"),
+        page.index("Not verified (2)"),
+    )
+    assert verified < rejected < undecided
+    rejected_part, undecided_part = page[rejected:undecided], page[undecided:]
+    # A rejected claim says why, in words, and shows the claim as untrusted text.
+    assert "Phantom discount" in rejected_part and "Edited screenshot" in rejected_part
+    assert "fresh browser" in rejected_part and "checks passed" in rejected_part
+    assert "evidence" in rejected_part
+    assert "&lt;script&gt;" in rejected_part and "<script>" not in page
+    assert "Verifier crashed" in undecided_part and "Strange code" in undecided_part
+    assert "some_new_reason" in undecided_part  # unknown reasons still show their code
+    assert "not_reproduced" not in page and "Unresolved candidates" not in page
+
+
+def test_report_without_unresolved_claims_shows_neither_section():
+    from frontend.web.app import _report_body
+
+    page = _report_body({"id": "a" * 32, "state": "COMPLETED"}, {"verified": [], "unresolved": []})
+    assert "Rejected by the verifier" not in page and "Not verified" not in page
+
+
 def test_documented_runner_ignores_forged_forwarded_addresses(tmp_path):
     # Every local client connects from 127.0.0.1, which uvicorn trusts for X-Forwarded-For
     # by default. If the runner honoured it, each request could pick its own client key.
@@ -459,3 +507,4 @@ def test_documented_web_runner_disables_proxy_header_rewriting(monkeypatch):
     (config,) = calls
     assert config.app is app
     assert (config.host, config.port, config.proxy_headers) == ("127.0.0.1", 8003, False)
+

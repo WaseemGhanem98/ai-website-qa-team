@@ -360,12 +360,47 @@ def _report_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
             f'<p class="warn">{escape(finding["claim"])}</p>{shots}</section>'
         )
     unresolved = report.get("unresolved", [])
-    if unresolved:
-        items = "".join(
-            f"<li>{escape(item['title'])}: {escape(item['reason'])}</li>" for item in unresolved
+    rejected = [item for item in unresolved if item["reason"] in _REJECTED]
+    undecided = [item for item in unresolved if item["reason"] not in _REJECTED]
+    if rejected:
+        parts.append(
+            f"<h2>Rejected by the verifier ({len(rejected)})</h2>"
+            "<p>The verifier checked these claims and found no bug.</p>"
+            + _claims(rejected, _REJECTED)
         )
-        parts.append(f"<h2>Unresolved candidates ({len(unresolved)})</h2><ul>{items}</ul>")
+    if undecided:
+        parts.append(
+            f"<h2>Not verified ({len(undecided)})</h2>"
+            "<p>These claims got no reproduced verdict, so they are not findings.</p>"
+            + _claims(undecided, _UNDECIDED)
+        )
     return "".join(parts)
+
+
+# Verdicts where the verifier decided the claim is wrong.
+_REJECTED = {
+    "not_reproduced": "Replayed in a fresh browser: the journey's checks passed.",
+    "rejected_evidence": "Its evidence was missing, modified or from another attempt.",
+}
+# Everything else that kept a claim out of the report.
+_UNDECIDED = {
+    "inconclusive": "The verifier could not decide.",
+    "infra_error": "Verification failed for an infrastructure reason.",
+    "not_verified": "No verdict was recorded.",
+    "invalid_verdict_signature": "The verdict's signature did not check out.",
+    "duplicate_finding_identity": "Two claims used the same finding id.",
+    "wrong_job": "The claim belongs to another job.",
+}
+
+
+def _claims(items: list[dict[str, Any]], reasons: dict[str, str]) -> str:
+    rows = "".join(
+        f"<li><strong>{escape(item['title'])}</strong> ({escape(item['journey'])}): "
+        f"{escape(reasons.get(item['reason'], 'Reason: ' + item['reason']))}"
+        f'<br><span class="warn">{escape(item["claim"])}</span></li>'
+        for item in items
+    )
+    return f"<ul>{rows}</ul>"
 
 
 def _csrf(session: Session) -> str:
