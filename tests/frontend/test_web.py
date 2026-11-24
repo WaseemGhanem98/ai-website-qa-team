@@ -441,7 +441,7 @@ def test_rejected_claims_are_shown_apart_from_findings_and_undecided_claims():
     rejected_part, undecided_part = page[rejected:undecided], page[undecided:]
     # A rejected claim says why, in words, and shows the claim as untrusted text.
     assert "Phantom discount" in rejected_part and "Edited screenshot" in rejected_part
-    assert "fresh browser" in rejected_part and "checks passed" in rejected_part
+    assert "fresh browser" in rejected_part and "did not reproduce" in rejected_part
     assert "evidence" in rejected_part
     assert "&lt;script&gt;" in rejected_part and "<script>" not in page
     assert "Verifier crashed" in undecided_part and "Strange code" in undecided_part
@@ -508,3 +508,12 @@ def test_documented_web_runner_disables_proxy_header_rewriting(monkeypatch):
     assert config.app is app
     assert (config.host, config.port, config.proxy_headers) == ("127.0.0.1", 8003, False)
 
+
+def test_evidence_rejection_does_not_claim_the_site_was_clear():
+    from frontend.web.app import _report_body
+
+    job = {"id": "a" * 32, "state": "COMPLETED"}
+    page = _report_body(job, {"unresolved": [_unresolved("Edited", "rejected_evidence")]})
+    assert "Rejected by the verifier (1)" in page
+    assert "evidence was missing" in page
+    assert "found no bug" not in page

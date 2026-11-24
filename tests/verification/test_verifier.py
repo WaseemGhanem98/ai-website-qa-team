@@ -143,7 +143,7 @@ async def test_false_claim_reaches_both_reports_as_rejected(tmp_path, signer):
     for text in (markdown, page):
         rejected = text.index("Rejected by the verifier")
         assert text.index("Cart total ignores quantity") > rejected, text
-        assert "checks passed" in text[rejected:] and "not_reproduced" not in text
+        assert "did not reproduce" in text[rejected:] and "not_reproduced" not in text
     assert "## Not verified" not in markdown and "<h2>Not verified" not in page
     assert "Rejected: 1. Not verified: 0." in markdown
 

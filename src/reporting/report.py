@@ -15,7 +15,7 @@ _UNTRUSTED = "[untrusted detector claim] "
 # Gate reasons where the verifier decided the claim is wrong. The web tier keeps an identical
 # copy (frontend/web/app.py), checked by a test, because it imports nothing from src.
 REJECTED_REASONS = {
-    "not_reproduced": "Replayed in a fresh browser: the journey's checks passed.",
+    "not_reproduced": "The claimed issue did not reproduce in a fresh browser.",
     "rejected_evidence": "Its evidence was missing, modified or from another attempt.",
 }
 # Every other reason that kept a claim out of the verified findings.
@@ -26,6 +26,9 @@ UNDECIDED_REASONS = {
     "invalid_verdict_signature": "The verdict's signature did not check out.",
     "duplicate_finding_identity": "Two claims used the same finding id.",
     "wrong_job": "The claim belongs to another job.",
+    "candidate_mismatch": "The verdict belongs to a different candidate.",
+    "assertion_mismatch": "The verdict covers a different assertion.",
+    "credit_basis_mismatch": "The verdict uses a different verification policy.",
 }
 
 

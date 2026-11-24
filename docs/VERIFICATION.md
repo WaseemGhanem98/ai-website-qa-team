@@ -69,7 +69,7 @@ With `QA_BENCHMARK_KIND=shop` (or `create_app(benchmark="shop")`), the API runs 
 
 The web job page shows the verified findings (severity, oracle, expected and observed values, steps, the untrusted claim). Below them it splits the unresolved candidates in two:
 
-- **Rejected by the verifier:** `not_reproduced` and `rejected_evidence`, the cases where the verifier decided the claim is wrong.
+- **Rejected by the verifier:** `not_reproduced` and `rejected_evidence`, a fresh replay did not reproduce the claim or the evidence failed provenance or integrity checks. Evidence rejection establishes that the claim could not be published.
 - **Not verified:** every other reason, including any reason code the page doesn't know.
 
 Each item gives a plain-language reason and the claim as untrusted text. An unknown reason is never shown as a rejection. The page keeps refreshing until the report exists.

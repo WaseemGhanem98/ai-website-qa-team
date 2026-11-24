@@ -365,7 +365,7 @@ def _report_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
     if rejected:
         parts.append(
             f"<h2>Rejected by the verifier ({len(rejected)})</h2>"
-            "<p>The verifier checked these claims and found no bug.</p>"
+            "<p>These claims failed reproduction or did not meet the evidence checks.</p>"
             + _claims(rejected, _REJECTED)
         )
     if undecided:
@@ -379,7 +379,7 @@ def _report_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
 
 # Verdicts where the verifier decided the claim is wrong.
 _REJECTED = {
-    "not_reproduced": "Replayed in a fresh browser: the journey's checks passed.",
+    "not_reproduced": "The claimed issue did not reproduce in a fresh browser.",
     "rejected_evidence": "Its evidence was missing, modified or from another attempt.",
 }
 # Everything else that kept a claim out of the report.
@@ -390,6 +390,9 @@ _UNDECIDED = {
     "invalid_verdict_signature": "The verdict's signature did not check out.",
     "duplicate_finding_identity": "Two claims used the same finding id.",
     "wrong_job": "The claim belongs to another job.",
+    "candidate_mismatch": "The verdict belongs to a different candidate.",
+    "assertion_mismatch": "The verdict covers a different assertion.",
+    "credit_basis_mismatch": "The verdict uses a different verification policy.",
 }
 
 
