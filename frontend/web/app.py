@@ -449,9 +449,9 @@ def _detector_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
                 '<p class="warn">Not independently verified. This is the detector\'s result, '
                 "not a reproduced finding.</p>"
             )
+        parts.append(heading)
         parts.append(
-            heading
-            + f"<p>Severity: {escape(result['severity'])}</p>"
+            f"<p>Severity: {escape(result['severity'])}</p>"
             f"<p>Expected: {escape(result['expected'])}<br>Observed: {escape(result['observed'])}"
             f"</p><ol>{steps}</ol>{shots}"
         )
