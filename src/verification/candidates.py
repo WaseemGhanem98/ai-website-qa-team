@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from src.browser.gateway import EvidenceRef
 from src.control_plane.evidence import EvidenceError, attempt_file, read_attempt_actions
-from src.verification.models import Candidate, Journey
+from src.verification.models import Assertion, Candidate, Journey
 
 _REFERENCE = re.compile(
     r"(?P<path>[0-9a-f]{32}/\d+/[0-9]{3}-[a-z0-9_-]{1,40}\.png)"
@@ -37,6 +37,7 @@ def candidate_from_evidence(
     title: str,
     claim: str,
     evidence_ref: str | None,
+    assertion: Assertion | None = None,
 ) -> Candidate:
     if not evidence_ref or len(evidence_ref) > 300:
         raise CandidateError("malformed_evidence_ref")
@@ -93,6 +94,7 @@ def candidate_from_evidence(
             claim=claim[:500],
             action_ids=cited,
             evidence=(proof,),
+            assertion=assertion,
         )
     except ValidationError:
         raise CandidateError("invalid_candidate") from None

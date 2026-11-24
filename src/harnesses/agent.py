@@ -5,9 +5,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TextIO
 
-from src.control_plane.models import JobRequest
+from src.control_plane.models import Assertion, JobRequest
 from src.harnesses.budgeted_model import BudgetedModel
 from src.harnesses.contracts import (
+    AssertionReport,
     Assignment,
     AttemptResult,
     BrowserFactory,
@@ -65,6 +66,7 @@ class AgentHarness:
         controls: tuple[str, ...],
         limits: Limits,
         trace_root: Path,
+        assertion_properties: tuple[str, ...] = (),
     ):
         self.origin = JobRequest(target_url=origin, authorized=True).target_url
         if (
@@ -78,6 +80,7 @@ class AgentHarness:
         self.browser = browser
         self.limits = limits
         self.trace_root = trace_root
+        self.assertion_properties = assertion_properties
 
     async def run(self, assignment: Assignment) -> AttemptResult:
         if assignment.origin != self.origin:
@@ -136,6 +139,21 @@ class AgentHarness:
                 "evidence_action": {"type": "integer"},
             },
         )
+        report_tools = [report_tool]
+        if self.assertion_properties:
+            report_tools.append(
+                _function(
+                    "report_assertion",
+                    "Report a bug candidate about the cart total equaling the sum of price "
+                    "times quantity. Supply the observed item, quantity and supporting action.",
+                    {
+                        "evidence_action": {"type": "integer"},
+                        "property": {"type": "string", "enum": list(self.assertion_properties)},
+                        "item": {"type": "string"},
+                        "quantity": {"type": "integer"},
+                    },
+                )
+            )
         action_tools = [
             _function("observe", "Inspect the current benchmark screen.", {}),
             _function(
@@ -156,7 +174,7 @@ class AgentHarness:
             if spent + pricing.reservation > self.limits.cost_microusd:
                 raise HarnessError("cost_budget_exhausted")
             actions_open = len(steps) < self.limits.actions and turn < self.limits.turns
-            tools = [report_tool, *action_tools] if actions_open else [report_tool]
+            tools = [*report_tools, *action_tools] if actions_open else report_tools
             _event(trace, "model_reserved", turn=turn, microusd=pricing.reservation)
             response = await self.model.call(SYSTEM, history, tools)
             charge = pricing.charge(response.input_tokens, response.output_tokens)
@@ -187,11 +205,8 @@ class AgentHarness:
             if not isinstance(args, dict):
                 raise HarnessError("malformed_tool_arguments")
 
-            if response.name == "report":
-                try:
-                    report = Report.model_validate(args)
-                except ValueError:
-                    raise HarnessError("invalid_report") from None
+            if response.name in {"report", "report_assertion"}:
+                report, assertion = self._parse_report(response.name, args)
                 index = report.evidence_action
                 if not activations or index < activations[0] or index > len(observations):
                     raise HarnessError("invalid_report_evidence")
@@ -209,6 +224,7 @@ class AgentHarness:
                     cost_microusd=spent,
                     input_tokens=input_tokens,
                     output_tokens=output_tokens,
+                    assertion=assertion,
                 )
 
             if response.name not in {"observe", "activate"}:
@@ -273,6 +289,18 @@ class AgentHarness:
                 ]
             )
         raise HarnessError("model_turn_budget_exhausted")
+
+    def _parse_report(self, name: str, args: JsonObject) -> tuple[Report, Assertion | None]:
+        try:
+            if name == "report":
+                return Report.model_validate(args), None
+            raw = AssertionReport.model_validate(args)
+            if raw.property not in self.assertion_properties:
+                raise HarnessError("assertion_not_offered")
+            assertion = Assertion.model_validate(raw.model_dump(exclude={"evidence_action"}))
+            return Report(outcome="bug_candidate", evidence_action=raw.evidence_action), assertion
+        except ValueError:
+            raise HarnessError("invalid_report") from None
 
 
 def _unique_keys(pairs: list[tuple[str, object]]) -> JsonObject:

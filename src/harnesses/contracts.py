@@ -7,6 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.control_plane.models import Assertion
+
 type JsonObject = dict[str, object]
 
 
@@ -89,6 +91,10 @@ class Report(Strict):
     evidence_action: int = Field(ge=1)
 
 
+class AssertionReport(Assertion):
+    evidence_action: int = Field(strict=True, ge=1)
+
+
 class AttemptResult(Strict):
     outcome: Literal["passed", "bug_candidate"]
     expected: str
@@ -100,4 +106,5 @@ class AttemptResult(Strict):
     cost_microusd: int
     input_tokens: int
     output_tokens: int
+    assertion: Assertion | None = None
     verification: Literal["not_independently_verified"] = "not_independently_verified"

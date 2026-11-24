@@ -46,6 +46,14 @@ class JobRequest(StrictModel):
         return value.rstrip("/")
 
 
+class Assertion(StrictModel):
+    """A public property and typed operands submitted by the detector."""
+
+    property: str = Field(pattern=r"^[a-z]+\.[a-z_]{1,48}$")
+    item: str = Field(min_length=1, max_length=60)
+    quantity: int = Field(strict=True, ge=1, le=99)
+
+
 class Finding(StrictModel):
     """A detector's candidate bug. Untrusted until the verifier reproduces it (Contract v2)."""
 
@@ -54,6 +62,7 @@ class Finding(StrictModel):
     title: str = Field(min_length=1, max_length=120)
     claim: str = Field(default="", max_length=500)
     evidence_ref: str = Field(min_length=1, max_length=300)  # gateway "<path>#actions=a-b"
+    assertion: Assertion | None = None
 
 
 class Result(StrictModel):

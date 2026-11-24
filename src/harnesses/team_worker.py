@@ -79,6 +79,7 @@ class TeamAgentWorker:
                         title=f"{task.request.journey.capitalize()} candidate",
                         claim=result.observed[:500],
                         evidence_ref=result.evidence_ref,
+                        assertion=result.assertion,
                     )
                 )
         elif result.cost_microusd:

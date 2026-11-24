@@ -20,12 +20,15 @@ from src.harnesses.team_worker import TeamAgentWorker
 from src.verification.gate import Gate
 from src.verification.service import ReportStore, VerificationService
 from src.verification.verifier import VerdictSigner
+from tests.verification.test_replay_assertion import assertion_verifier
 from tests.verification.test_verifier import shop, verifier
 
 
-@pytest.mark.parametrize("allow_reservation", [True, False])
+@pytest.mark.parametrize(
+    ("allow_reservation", "replay_assertion"), [(True, False), (False, False), (True, True)]
+)
 async def test_single_cart_smoke_with_mock_provider_transport(
-    tmp_path, monkeypatch, allow_reservation
+    tmp_path, monkeypatch, allow_reservation, replay_assertion
 ):
     monkeypatch.setenv("OPENAI_API_KEY", "qa-synthetic-key")
     database = str(tmp_path / "queue.sqlite3")
@@ -38,6 +41,16 @@ async def test_single_cart_smoke_with_mock_provider_transport(
         ("activate", {"control": "set_mug_quantity_two"}),
         ("report", {"outcome": "bug_candidate", "evidence_action": 3}),
     ]
+    if replay_assertion:
+        script[-1] = (
+            "report_assertion",
+            {
+                "evidence_action": 3,
+                "property": "cart.line_quantity_total",
+                "item": "Ceramic Mug",
+                "quantity": 2,
+            },
+        )
     turns = []
 
     def transport(request):
@@ -94,6 +107,7 @@ async def test_single_cart_smoke_with_mock_provider_transport(
             controls=tuple(controls),
             limits=Limits(turns=4, actions=3, cost_microusd=4 * hold),
             trace_root=artifacts,
+            **({"assertion_properties": ("cart.line_quantity_total",)} if replay_assertion else {}),
         )
         plane = ControlPlane(store)
         plane.register(TeamAgentWorker(harness, gateway_artifacts=artifacts))
@@ -113,19 +127,31 @@ async def test_single_cart_smoke_with_mock_provider_transport(
         assert (completed.result.input_tokens, completed.result.output_tokens) == (24, 4)
         assert completed.result.cost_microusd == 44
         assert ledger.totals(account) == (44, 44)
-        assert turns == ["activate", "activate", "activate", "report"]
+        assert turns == ["activate", "activate", "activate", script[-1][0]]
+        if replay_assertion:
+            assert completed.result.findings[0].assertion.model_dump() == {
+                "property": "cart.line_quantity_total",
+                "item": "Ceramic Mug",
+                "quantity": 2,
+            }
 
         signer = VerdictSigner.generate()
         reports = ReportStore(database)
+        basis = "replay_assertion" if replay_assertion else "journey_oracle"
         service = VerificationService(
             reports=reports,
-            verifier=verifier(site, admin, tmp_path, signer),
-            gate=Gate(signer),
+            verifier=(
+                assertion_verifier(site, admin, tmp_path, signer)
+                if replay_assertion
+                else verifier(site, admin, tmp_path, signer)
+            ),
+            gate=Gate(signer, credit_basis=basis),
             artifacts=artifacts,
         )
         assert await service.run_once() == 1
         report = reports.get(job.id, completed.attempt)
         assert report["job_id"] == job.id and report["attempt"] == 1
+        assert report["credit_basis"] == basis
         (finding,) = report["verified"]
         assert finding["oracle_id"] == "cart.total_reflects_quantity"
         assert finding["detector_evidence"] and finding["verifier_evidence"]

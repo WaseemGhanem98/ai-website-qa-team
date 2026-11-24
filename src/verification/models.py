@@ -7,6 +7,7 @@ from typing import Literal, Protocol
 from pydantic import Field, field_validator
 
 from src.browser.gateway import EvidenceRef, Gateway
+from src.control_plane.models import Assertion as Assertion
 from src.control_plane.models import StrictModel
 
 Journey = Literal["login", "search", "cart"]
@@ -29,14 +30,6 @@ class OracleVerdict(StrictModel):
 
 
 CreditBasis = Literal["journey_oracle", "replay_assertion"]
-
-
-class Assertion(StrictModel):
-    """A public behavior property the detector commits to, with typed operands. Untrusted."""
-
-    property: str = Field(pattern=r"^[a-z]+\.[a-z_]{1,48}$")
-    item: str = Field(min_length=1, max_length=60)
-    quantity: int = Field(ge=1, le=99)
 
 
 class AssertionCheck(StrictModel):

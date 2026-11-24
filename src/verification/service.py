@@ -70,6 +70,8 @@ class ReportStore:
 
 class VerificationService:
     def __init__(self, *, reports: ReportStore, verifier: Verifier, gate: Gate, artifacts: Path):
+        if verifier.credit_basis != gate.credit_basis:
+            raise ValueError("credit_basis_mismatch")
         self.reports = reports
         self.verifier = verifier
         self.gate = gate
@@ -93,6 +95,11 @@ class VerificationService:
                             title=finding.title,
                             claim=finding.claim,
                             evidence_ref=finding.evidence_ref,
+                            assertion=(
+                                finding.assertion
+                                if self.gate.credit_basis == "replay_assertion"
+                                else None
+                            ),
                         )
                     )
                 except CandidateError as error:
