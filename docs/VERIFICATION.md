@@ -74,3 +74,5 @@ The web job page shows the verified findings (severity, oracle, expected and obs
 
 Each item gives a plain-language reason and the claim as untrusted text. An unknown reason is never shown as a rejection. The page keeps refreshing until the report exists.
 
+The Markdown report (`render_markdown`, used by `scripts.demo_pipeline`) uses the same two sections and the same wording. The web tier imports nothing from `src/`, so it keeps its own copy of the wording. `test_web_and_markdown_reports_explain_reasons_the_same_way` keeps the two copies identical.
+

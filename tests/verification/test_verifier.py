@@ -128,6 +128,26 @@ async def test_detector_state_does_not_leak_into_verification(tmp_path, signer):
     assert resets[1:] == [1] * (len(resets) - 1)
 
 
+async def test_false_claim_reaches_both_reports_as_rejected(tmp_path, signer):
+    from frontend.web.app import _report_body
+
+    with shop() as (site, admin, _):
+        candidate = await detect_cart_claim(site, tmp_path / "detector")
+        verdict = await verifier(site, admin, tmp_path, signer).verify(candidate)
+    report = build_report(
+        Gate(signer).publish(JOB, [candidate], [verdict]), detector_artifacts=tmp_path / "detector"
+    )
+    assert report.verified == () and [u.reason for u in report.unresolved] == ["not_reproduced"]
+    markdown = render_markdown(report)
+    page = _report_body({"id": JOB, "state": "COMPLETED"}, report.model_dump(mode="json"))
+    for text in (markdown, page):
+        rejected = text.index("Rejected by the verifier")
+        assert text.index("Cart total ignores quantity") > rejected, text
+        assert "checks passed" in text[rejected:] and "not_reproduced" not in text
+    assert "## Not verified" not in markdown and "<h2>Not verified" not in page
+    assert "Rejected: 1. Not verified: 0." in markdown
+
+
 @pytest.mark.parametrize("tamper", ["missing", "modified", "foreign_path", "unknown_action"])
 async def test_bad_evidence_fails_closed(tmp_path, signer, tamper):
     with shop("cart.total_ignores_quantity") as (site, admin, _):
@@ -196,3 +216,34 @@ async def test_unrelated_claim_is_not_credited_with_another_defect(tmp_path, sig
         candidate = await detect_cart_claim(site, tmp_path / "detector")
         verdict = await verifier(site, admin, tmp_path, signer).verify(candidate)
     assert verdict.verdict != "reproduced", verdict.oracle_id
+
+
+def test_web_and_markdown_reports_explain_reasons_the_same_way():
+    # The web tier talks to the API over HTTP and imports nothing from src, so it keeps
+    # its own copy of the wording. This keeps the two copies from drifting apart.
+    from frontend.web import app as web
+    from src.reporting import report
+
+    assert web._REJECTED == report.REJECTED_REASONS
+    assert web._UNDECIDED == report.UNDECIDED_REASONS
+
+
+def test_markdown_never_shows_an_unknown_reason_as_a_rejection():
+    from src.reporting.report import Report, UnresolvedFinding
+
+    def item(title: str, reason: str) -> UnresolvedFinding:
+        return UnresolvedFinding(
+            finding_id=title, journey="cart", title=title, claim="claim", reason=reason
+        )
+
+    report = Report(
+        job_id=JOB,
+        generated_at="2026-11-24T00:00:00+00:00",
+        verified=(),
+        unresolved=(item("Edited", "rejected_evidence"), item("Novel", "some_new_reason")),
+        counts={"verified": 0, "unresolved": 2},
+    )
+    text = render_markdown(report)
+    rejected, undecided = text.index("## Rejected by the verifier"), text.index("## Not verified")
+    assert rejected < text.index("Edited") < undecided < text.index("Novel")
+    assert "Reason: some\\_new\\_reason." in text or "Reason: some_new_reason." in text

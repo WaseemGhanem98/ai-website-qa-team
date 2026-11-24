@@ -12,6 +12,22 @@ from src.verification.models import Candidate, Severity
 
 _UNTRUSTED = "[untrusted detector claim] "
 
+# Gate reasons where the verifier decided the claim is wrong. The web tier keeps an identical
+# copy (frontend/web/app.py), checked by a test, because it imports nothing from src.
+REJECTED_REASONS = {
+    "not_reproduced": "Replayed in a fresh browser: the journey's checks passed.",
+    "rejected_evidence": "Its evidence was missing, modified or from another attempt.",
+}
+# Every other reason that kept a claim out of the verified findings.
+UNDECIDED_REASONS = {
+    "inconclusive": "The verifier could not decide.",
+    "infra_error": "Verification failed for an infrastructure reason.",
+    "not_verified": "No verdict was recorded.",
+    "invalid_verdict_signature": "The verdict's signature did not check out.",
+    "duplicate_finding_identity": "Two claims used the same finding id.",
+    "wrong_job": "The claim belongs to another job.",
+}
+
 
 class ReportFinding(StrictModel):
     finding_id: str
@@ -121,11 +137,13 @@ def _describe(entry: dict[str, object]) -> str:
 
 
 def render_markdown(report: Report) -> str:
+    rejected = [item for item in report.unresolved if item.reason in REJECTED_REASONS]
+    undecided = [item for item in report.unresolved if item.reason not in REJECTED_REASONS]
     lines = [
         f"# QA report for job {report.job_id}",
         "",
         f"Generated {report.generated_at}. Verified: {report.counts['verified']}. "
-        f"Unresolved: {report.counts['unresolved']}.",
+        f"Rejected: {len(rejected)}. Not verified: {len(undecided)}.",
         "",
         "## Verified findings",
         "",
@@ -151,11 +169,17 @@ def render_markdown(report: Report) -> str:
             ),
             "",
         ]
-    lines += ["## Unresolved candidates", ""]
-    if not report.unresolved:
-        lines += ["None.", ""]
-    for item in report.unresolved:
-        lines.append(f"- {_md(item.title)} ({item.journey}): {item.reason}. {_md(item.claim)}")
+    for heading, items, reasons in (
+        ("Rejected by the verifier", rejected, REJECTED_REASONS),
+        ("Not verified", undecided, UNDECIDED_REASONS),
+    ):
+        if items:
+            lines += [f"## {heading}", ""]
+        for item in items:
+            why = reasons.get(item.reason, f"Reason: {item.reason}.")
+            lines.append(f"- {_md(item.title)} ({item.journey}): {_md(why)} {_md(item.claim)}")
+        if items:
+            lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
 
