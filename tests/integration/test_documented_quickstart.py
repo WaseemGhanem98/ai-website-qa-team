@@ -19,7 +19,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
@@ -74,10 +74,22 @@ def _localize(command: str, ports: dict[str, str]) -> tuple[dict[str, str], list
     return env, [sys.executable, "-m", *words]  # e.g. `uv run uvicorn ...`
 
 
-def _wait_http(url: str, deadline: float, *, expect: str) -> None:
-    """Wait until `url` answers with `expect` in its body: the right server, not just any."""
+def _wait_http(
+    url: str,
+    deadline: float,
+    *,
+    expect: str,
+    servers: Sequence[tuple[subprocess.Popen[bytes], Path]] = (),
+) -> None:
+    """Wait until `url` answers with `expect` in its body: the right server, not just any.
+
+    Stops at once, with that server's log, if any of `servers` has exited.
+    """
     seen = "nothing"
     while time.monotonic() < deadline:
+        for process, log in servers:
+            if process.poll() is not None:
+                raise AssertionError(f"a server exited while waiting for {url}:\n{log.read_text()}")
         try:
             with urllib.request.urlopen(url, timeout=2) as response:
                 body = response.read().decode(errors="replace")
@@ -129,7 +141,8 @@ def _documented_stack(workdir: Path, password: str) -> Iterator[str]:
                 servers.append((process, log))
         deadline = time.monotonic() + 90
         for doc_port, (path, expect) in READY.items():
-            _wait_http(f"http://127.0.0.1:{ports[doc_port]}{path}", deadline, expect=expect)
+            url = f"http://127.0.0.1:{ports[doc_port]}{path}"
+            _wait_http(url, deadline, expect=expect, servers=servers)
         for process, log in servers:
             assert process.poll() is None, log.read_text()
         yield re.sub(r"\b(800[0-3])\b", lambda m: ports[m.group(1)], page)
@@ -218,3 +231,26 @@ def test_readiness_refuses_a_server_that_is_not_the_expected_one(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_readiness_stops_as_soon_as_a_server_has_exited(tmp_path):
+    # A server that fails to bind exits at once. Waiting out the deadline hid that for 90s.
+    log = tmp_path / "server.log"
+    with log.open("wb") as out:
+        crashed = subprocess.Popen(
+            [sys.executable, "-c", "print('address already in use')"], stdout=out
+        )
+    crashed.wait(timeout=30)
+    started = time.monotonic()
+    try:
+        _wait_http(
+            f"http://127.0.0.1:{_free_ports(1)[0]}/login",
+            started + 60,
+            expect='name="username"',
+            servers=[(crashed, log)],
+        )
+    except AssertionError as error:
+        assert "address already in use" in str(error)
+    else:
+        raise AssertionError("readiness waited on a server that had exited")
+    assert time.monotonic() - started < 10

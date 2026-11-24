@@ -437,3 +437,17 @@ A scratch reproduction forced the web port to equal the shop admin port. Before 
 **Mutation check.** Making `_wait_http` accept any answer fails the readiness test. The distinct-ports test cannot force the OS to repeat a port, so it only checks the result.
 
 **Human review.** None yet.
+
+## Episode: quickstart readiness stops when a server exits (2026-11-24, Elad, Claude Code)
+
+**Specification.** The previous episode left a known gap: when a server fails at startup, readiness waits out its 90-second deadline before reporting. Elad asked to keep going.
+
+**Change.** `_wait_http` takes the started servers. If any has exited, it fails at once with that server's log.
+
+**Red run.** `uv run pytest -q tests/integration/test_documented_quickstart.py -k exited`: `test_readiness_stops_as_soon_as_a_server_has_exited` failed with `TypeError: _wait_http() got an unexpected keyword argument 'servers'`.
+
+**Green run.** The module passed (4). The forced web/admin port collision now fails in about 1 second, showing uvicorn's `address already in use` error. Before, it took 90 seconds.
+
+**Mutation check.** Ignoring exited servers fails the new test after its 60-second deadline.
+
+**Human review.** None yet.
