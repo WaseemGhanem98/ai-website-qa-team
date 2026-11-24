@@ -282,3 +282,42 @@ Human review of the integration candidate: pending. Prior approvals for #15 and 
 The loopback pipeline, verifier, API reporting and vague-control selection passed 27 tests with the original one strict xfail. It includes concurrent scripted Search/Cart workers using the ledger, persisted attempt-owned artifacts, and separately signed reports. A final approval regression reopened the store with default settings after cancellation. It initially consumed the approval because the live-attempt flag was process-local. A SQLite migration now persists the flag on each scoped approval. The final focused boundary/harness/policy/evaluator suite passed 56 tests. Ruff lint and format and mypy passed on 52 source files.
 
 Full-suite red run: 226 passed, one existing xfail, and the gateway popup containment case failed. Its same-origin popup reached the synthetic account endpoint before the Page event. A targeted run reproduced the missing denial, then the strengthened canary assertion reproduced one account hit. This candidate proposes an explicitly joint-reviewed gateway fix: reject requests without a proven managed page before fetch, settle scheduled popup closes before returning an action, and handle target-closed errors in fetch cleanup. The regression retains all prior assertions and adds zero popup endpoint hits. An offline timeout probe separately confirmed an actual TIMED_OUT job, closed mock gateway and retained 26 micro-USD synthetic in-flight reservation.
+
+## Episode: tests for security checks no test exercised (2026-11-24, Elad, Claude Code)
+
+**Specification.** Elad asked to continue where possible. A coverage run (`uv run --with coverage==7.6.10`, not added to the lockfile) over the full suite on #46's branch measured Elad's modules at 93%. Several missed lines were security checks:
+- session expiry in the web tier;
+- the gate's `wrong_job` branch;
+- the verifier's `invalid_action_log` and `unreplayable_action` rejections;
+- the gateway's validation of action fields, attempt identity, secret names and denied-prefix paths;
+- username, tenant and password rules, and the candidate id validators.
+
+The existing tamper test checked only the verdict, so a tamper rejected for the wrong reason would still pass.
+
+**Change.** Tests only, on #32's code:
+- `test_bad_evidence_fails_closed` now asserts each rejection reason (`foreign_path` is `evidence_outside_attempt`) and adds the `corrupt_log` and `unreplayable` tampers.
+- The gate test adds another job's claim carrying this job's genuine verdict, which must end as `wrong_job`.
+- New tests:
+  - `test_candidates_with_unsafe_ids_are_refused`
+  - `test_malformed_actions_are_refused_before_reaching_the_browser` (9 cases)
+  - `test_scope_refuses_relative_denied_prefixes`
+  - `test_gateway_refuses_bad_attempt_identity_and_secrets`, which also checks that nothing is written
+  - `test_expired_sessions_are_refused_and_deleted`
+  - `test_bad_usernames_tenants_and_short_passwords_are_refused`
+
+**Red run.** None: the code already existed, so mutation checks stand in for it. One placeholder reason was used to discover the actual `foreign_path` reason, and a first run failed on a missing `hashlib` import in the test file.
+
+**Mutation checks.** Each of nine checks was disabled in turn. Its test failed every time:
+- session expiry
+- gate `wrong_job`
+- `invalid_action_log`
+- `unreplayable_action`
+- the `secret_ref` pattern
+- the job-id pattern
+- absolute denied prefixes
+- the candidate job-id pattern
+- the username and tenant pattern
+
+Sources were restored with `git checkout` after each.
+
+**Human review.** None yet.

@@ -9,6 +9,7 @@ from urllib.parse import parse_qs
 import pytest
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from pydantic import ValidationError
 
 from src.browser.gateway import ActionRequest, Gateway, Locator, Scope
 from tests.conftest import benchmark_server
@@ -327,3 +328,56 @@ def test_scope_rejects_non_loopback_origins():
         Scope(origin="http://example.com:80")
     with pytest.raises(ValueError):
         Scope(origin="http://127.0.0.1")
+
+
+@pytest.mark.parametrize(
+    ("fields", "why"),
+    [
+        ({"kind": "click", "locator": {"role": "button", "text": "Pay"}}, "exactly one of role"),
+        ({"kind": "click", "locator": {"label": "Total", "name": "x"}}, "name is only valid"),
+        ({"kind": "click", "locator": {"role": "iframe"}}, "unsupported role"),
+        ({"kind": "navigate", "path": "/", "key": "Enter"}, "fields do not match"),
+        (
+            {"kind": "fill", "locator": {"label": "Pw"}, "value": "x", "secret_ref": "qa_password"},
+            "exactly one of value or secret_ref",
+        ),
+        ({"kind": "fill", "locator": {"label": "Pw"}}, "exactly one of value or secret_ref"),
+        ({"kind": "fill", "locator": {"label": "Pw"}, "secret_ref": "../qa"}, "invalid secret_ref"),
+        ({"kind": "press", "key": "F12"}, "unsupported key"),
+        ({"kind": "screenshot", "label": "../escape"}, "invalid label"),
+    ],
+)
+def test_malformed_actions_are_refused_before_reaching_the_browser(fields, why):
+    # Worker tool arguments are untrusted. Each of these must fail at validation.
+    with pytest.raises(ValidationError, match=why):
+        ActionRequest.model_validate(fields)
+
+
+def test_scope_refuses_relative_denied_prefixes():
+    # A relative prefix would never match a request path, silently disabling the denial.
+    with pytest.raises(ValueError, match="absolute"):
+        Scope(origin="http://127.0.0.1:8001", denied_path_prefixes=("__bench/",))
+
+
+@pytest.mark.parametrize(
+    ("job_id", "attempt", "secrets", "why"),
+    [
+        ("C" * 32, 1, None, "invalid_attempt_identity"),
+        ("c" * 31, 1, None, "invalid_attempt_identity"),
+        ("../" + "c" * 29, 1, None, "invalid_attempt_identity"),
+        ("c" * 32, 0, None, "invalid_attempt_identity"),
+        ("c" * 32, 1, {"Bad-Name": "x"}, "invalid_secrets"),
+        ("c" * 32, 1, {"qa_password": ""}, "invalid_secrets"),
+    ],
+)
+def test_gateway_refuses_bad_attempt_identity_and_secrets(tmp_path, job_id, attempt, secrets, why):
+    # The job id becomes an artifact directory, so it must never carry a path.
+    with pytest.raises(ValueError, match=why):
+        Gateway(
+            Scope(origin="http://127.0.0.1:8001"),
+            job_id=job_id,
+            attempt=attempt,
+            artifacts=tmp_path,
+            secrets=secrets,
+        )
+    assert list(tmp_path.iterdir()) == []

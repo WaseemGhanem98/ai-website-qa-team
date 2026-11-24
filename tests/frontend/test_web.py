@@ -1,5 +1,6 @@
 """Web tier: authentication, tenant isolation, job workflow and artifact access."""
 
+import hashlib
 import re
 import time
 from contextlib import contextmanager
@@ -223,3 +224,36 @@ def test_shop_journey_shows_the_verified_report(tmp_path):
     assert "cart.total_reflects_quantity" in page
     assert "Expected: Total: $24.00" in page and "Observed: Total: $12.00" in page
     assert bad.status_code == 422
+
+
+def test_expired_sessions_are_refused_and_deleted(tmp_path):
+    import sqlite3
+
+    store = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+    user = store.add(*ALICE)
+    live = store.start_session(user, 60)
+    expired = store.start_session(user, -1)
+    assert store.session(live) is not None
+    assert store.session(expired) is None
+    with sqlite3.connect(tmp_path / "web.sqlite3") as db:
+        stored = {row[0] for row in db.execute("SELECT token_hash FROM sessions")}
+    assert stored == {hashlib.sha256(live.encode()).hexdigest()}
+
+
+@pytest.mark.parametrize(
+    ("username", "password", "tenant"),
+    [
+        ("Alice", "alice-test-password", "team-a"),
+        ("a", "alice-test-password", "team-a"),
+        ("alice'--", "alice-test-password", "team-a"),
+        ("alice", "short-pass1", "team-a"),
+        ("alice", "alice-test-password", "Team A"),
+    ],
+)
+def test_bad_usernames_tenants_and_short_passwords_are_refused(
+    tmp_path, username, password, tenant
+):
+    store = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+    with pytest.raises(ValueError):
+        store.add(username, password, tenant)
+    assert store.authenticate(username, password) is None
