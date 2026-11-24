@@ -408,12 +408,54 @@ def test_logging_in_to_your_own_account_does_not_reset_the_client_count(tmp_path
         assert attempt(client, "alice", ALICE[1]) == 429
 
 
+def test_documented_runner_ignores_forged_forwarded_addresses(tmp_path):
+    # Every local client connects from 127.0.0.1, which uvicorn trusts for X-Forwarded-For
+    # by default. If the runner honoured it, each request could pick its own client key.
+    import socket
+    import threading
+
+    import uvicorn
+
+    from scripts.run_web import build_web, server_config
+
+    web = build_web(["--db", str(tmp_path / "web.sqlite3"), "--artifacts", str(tmp_path)], {})
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    server = uvicorn.Server(server_config(web, port))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started:
+        assert time.monotonic() < deadline, "web runner did not start"
+        time.sleep(0.05)
+    try:
+        codes = [
+            httpx.post(
+                f"http://127.0.0.1:{port}/login",
+                data={"username": f"user{n}", "password": "wrong-password!"},
+                headers={"X-Forwarded-For": f"203.0.113.{n}"},
+            ).status_code
+            for n in range(21)
+        ]
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+    assert codes[:20] == [401] * 20
+    assert codes[20] == 429  # the 21st failure from this one client, whatever it claims
+
+
 def test_documented_web_runner_disables_proxy_header_rewriting(monkeypatch):
     from scripts import run_web
 
+    app = object()
     calls = []
-    monkeypatch.setattr(run_web, "_create", lambda _: object())
+    monkeypatch.setattr(run_web, "_create", lambda _: app)
     monkeypatch.setattr(run_web, "_parse", lambda *_: SimpleNamespace(port=8003))
-    monkeypatch.setattr(run_web.uvicorn, "run", lambda app, **kwargs: calls.append(kwargs))
+    monkeypatch.setattr(
+        run_web.uvicorn, "Server", lambda config: SimpleNamespace(run=lambda: calls.append(config))
+    )
     run_web.main()
-    assert calls == [{"host": "127.0.0.1", "port": 8003, "proxy_headers": False}]
+    (config,) = calls
+    assert config.app is app
+    assert (config.host, config.port, config.proxy_headers) == ("127.0.0.1", 8003, False)
