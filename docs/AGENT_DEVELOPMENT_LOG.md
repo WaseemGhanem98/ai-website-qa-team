@@ -88,3 +88,20 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Tests.** Documentation only; no tests run.
 
 **Human review.** None yet.
+
+## Episode: recording the spec approval (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad reported that the instructor and a TA approved the spec at office hours, and asked for it to be recorded.
+
+**Change.**
+- `docs/spec/AI-Website-QA-Team-Final-Project-Specification.pdf` is the 9-page spec the team prepared on 2026-11-23. Its SHA-256 is recorded.
+- `docs/INSTRUCTOR_APPROVAL.md` records the verbal approval and the four approved points: scope, two harness types, the deterministic verifier as fan-in verification, and the matched evaluation design.
+- It records that the spec's defaults stand for questions 1–5, since no different answers were reported. Question 6 (deadline and format) stays open.
+- It restates that the spec does not approve paid model calls.
+- `docs/PRD.md` and `docs/COURSE_REQUIREMENTS.md` status lines now point to it.
+
+**Not done.** No written confirmation exists, and the TA's name is not recorded. Aligning `docs/PRD.md` with the spec is joint work and has not started.
+
+**Tests.** Documentation only; no tests run.
+
+**Human review.** None yet.

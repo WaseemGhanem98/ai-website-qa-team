@@ -1,6 +1,6 @@
 # Product Requirements Document
 
-Status: proposed product; local foundation implemented. Workload approved by the instructor on 2026-11-22 (see INSTRUCTOR_APPROVAL); the requested spec update is pending. Owner: TischTeam.
+Status: proposed product; local foundation implemented. Workload approved by the instructor on 2026-11-22 (see INSTRUCTOR_APPROVAL); the updated spec was approved at office hours on 2026-11-23 (docs/spec/). Aligning this PRD with that spec is pending. Owner: TischTeam.
 
 ## Executive summary and problem
 
