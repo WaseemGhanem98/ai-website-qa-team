@@ -403,3 +403,25 @@ While debugging, the test waited 150 s for a finding on a job that had already f
 **Credit.** Waseem's #40 found and fixed the hole first. This brings the same fix to #38 with a test of the actual behavior instead of the call's arguments.
 
 **Human review.** None yet.
+
+## Episode: a protocol for the outside-user session, with a rehearsal (2026-11-24, Elad, Claude Code)
+
+**Specification.** Elad asked to keep going on whatever was needed. Issue #9's acceptance and the demo plan both need an outside-class user to complete the workflow, and spec question 5's default assumes an outside-user demo. No protocol existed.
+
+**Change.** `docs/OUTSIDE_USER_SESSION.md` covers:
+- what the participant is told, including that no AI model runs;
+- consent and what is recorded (a participant number only);
+- operator setup on the tested quickstart;
+- seven tasks with "done means" criteria, the questions afterwards and a results table.
+
+`docs/WEB_FRONTEND.md` links to it.
+
+**Rehearsal.** The agent played the participant in the built-in browser against the loopback shop, API and web tier, using a rehearsal account in the ignored `var/e2e` database. The code was the shared checkout at `ba15e22`, #38 without its forwarded-header fix, so its UI is the same as #39's. What it found:
+- A Cart job completed in about 2 seconds, and verification in about 10 more. The verified finding showed severity, expected $24.00 against observed $12.00, steps and screenshots.
+- A Search job completed in under a second, and its page loaded with no cancel button. The planned cancel task is impossible on this benchmark, so it is listed as covered only by automated tests.
+- The detector section says "Not independently verified" even under a reproduced finding. This may confuse a newcomer and is noted for the session. It is not changed here.
+- The rehearsal is labeled as not outside-user evidence.
+
+**Tests.** Docs only; no code changed.
+
+**Human review.** None yet. No outside-user session has been run.

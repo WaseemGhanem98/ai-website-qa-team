@@ -40,5 +40,5 @@ Open http://127.0.0.1:8003, log in and start a Cart job. `--target` must be the 
 ## Not done
 
 - **Escalation views:** need #7's approval API routes.
-- **Outside-user trial:** `tests/integration/test_documented_quickstart.py` runs the commands above as written (only the ports changed) and drives a real browser to a verified Cart finding. No real outside user has tried the quickstart yet.
+- **Outside-user trial:** `tests/integration/test_documented_quickstart.py` runs the commands above as written (only the ports changed) and drives a real browser to a verified Cart finding. No real outside user has tried the quickstart yet. [OUTSIDE_USER_SESSION](OUTSIDE_USER_SESSION.md) is the protocol for that session.
 - **Next.js:** later, per the issue.
