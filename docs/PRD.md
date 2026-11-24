@@ -16,7 +16,7 @@ Goals: trustworthy evidence, bounded autonomy, controlled comparison, usable rep
 
 ## Core workflow
 
-User authenticates (planned), proves/attests authorization and chooses a scoped staging origin; selects journeys and bounds; submits a job; sees queued/running/escalated status; can cancel; receives an execution report with passed checks, verified bugs, unresolved candidates and infrastructure failures separated. A verifier uses a clean context to reproduce each candidate before the final bug list. Uncertain/unsafe cases escalate to a human; no response means pause or terminate, not approval.
+User signs in to the web tier, attests authorization and chooses a scoped staging origin; selects journeys and bounds; submits a job; sees queued/running/escalated status; can cancel; receives an execution report with passed checks, verified bugs, unresolved candidates and infrastructure failures separated. A verifier uses a clean context to reproduce each candidate before the final bug list. Uncertain/unsafe cases escalate to a human; no response means pause or terminate, not approval.
 
 ## Functional requirements
 
@@ -26,19 +26,19 @@ User authenticates (planned), proves/attests authorization and chooses a scoped 
 | FR-02 | Persist and dispatch queued jobs atomically | FIFO claim and reopened DB tests | Implemented |
 | FR-03 | Register workers and manage start/status/cancel/resume | Lifecycle contract and timeout tests | Basic local implementation |
 | FR-04 | Support team-built and production harnesses | Same task contract exercised by both | Planned; instructor confirmation |
-| FR-05 | Run Login, Search and Cart journeys | Healthy and defective oracles per journey | Login implemented; others planned |
-| FR-06 | Capture screenshots, action traces and reproduction steps | Artifact files tied to attempt | Local Login implemented |
-| FR-07 | Independently verify at fan-in | Separate actor/context rejects unreproduced claims | Verifier and signed-verdict gate implemented and tested against the shop; not yet wired into the control plane |
-| FR-08 | Generate evidence-linked severity reports | JSON and UI distinguish verified/candidate/failure | Structured report and Markdown rendering implemented; UI planned |
+| FR-05 | Run Login, Search and Cart journeys | Healthy and defective oracles per journey | Implemented in the shop benchmark: 12 seeded defects across the three journeys, one oracle each (`test_clean_shop_passes_every_oracle`, `test_each_defect_fails_its_own_oracle`). Search result navigation has no oracle yet |
+| FR-06 | Capture screenshots, action traces and reproduction steps | Artifact files tied to attempt | Implemented in the browser gateway for every journey: action and network logs, screenshots and traces carry job and attempt (`test_screenshot_evidence_carries_attempt_provenance`, `test_actions_are_logged_with_ids_and_secret_never_leaks`) |
+| FR-07 | Independently verify at fan-in | Separate actor/context rejects unreproduced claims | Implemented: a fresh-context verifier and a signed-verdict gate, run by the API's `VerificationService` beside the dispatcher (`tests/api/test_verification_service.py`, `test_false_claim_is_rejected`). How far the verifier must be isolated from the API process (ADR-011) is an open joint decision |
+| FR-08 | Generate evidence-linked severity reports | JSON and UI distinguish verified/candidate/failure | Implemented: structured report, Markdown and the web job page, with verified findings apart from unresolved candidates (`test_shop_journey_shows_the_verified_report`). In open PRs: hash-checked evidence links (#36) and rejected claims shown apart from undecided ones (#41) |
 | FR-09 | Reserve and reconcile aggregate worker cost | Concurrent requests cannot overspend | Planned; current worker records zero |
 | FR-10 | Human escalation and approval | Durable request, response, expiry and audit trail | Planned |
 | FR-11 | Parallel specialist pipeline with arbitration | Multiple workers, clean verifier and fan-in gate | Planned |
 | FR-12 | Compare single/multi and repeated reliability | Reproducible evaluation export | Planned |
-| FR-13 | Maintain shared artifacts/state with access control | Attempt provenance and isolation tests | Local references implemented; access control planned |
+| FR-13 | Maintain shared artifacts/state with access control | Attempt provenance and isolation tests | Implemented for the web tier: each job's artifacts are served only to its tenant, and other tenants get 404 (`test_tenants_cannot_see_or_touch_each_others_jobs`). The API itself has no authentication and stays loopback-only. Retention and deletion are planned |
 
 ## Journey and browser requirements
 
-Login: valid credentials reach authenticated state, invalid credentials fail safely, logout clears session (latter cases planned). Search: known query, empty/no-result queries and result navigation. Cart: add/remove, quantities, persisted state and totals; never submit a payment. Each journey needs an explicit expected-behavior oracle and clean/seeded-defect variants. Current Login fixture is a synthetic client-side behavior test, not real authentication coverage.
+Login: valid credentials reach authenticated state, invalid credentials fail safely, logout clears session. Search: known query, case-insensitive match, empty and no-result queries; result navigation is not yet covered. Cart: add/remove, quantities, persisted state, totals and a single discount; checkout never purchases (`test_checkout_never_purchases`). Each journey needs an explicit expected-behavior oracle and clean/seeded-defect variants. The shop's login uses server-side sessions with synthetic accounts. The original `demo_website` Login fixture is a client-side behavior test, not real authentication coverage.
 
 Use Playwright isolated contexts, stable locators, bounded action/navigation waits, sandboxed Chromium and restricted tool actions. Credentials should be injected by a gateway without entering model context. Evidence must record job/attempt/worker, expected/observed state, sanitized steps, screenshots, trace references and timestamps. Capture failures are infrastructure failures rather than bugs. Reporter must not upgrade candidates to verified findings.
 

@@ -282,3 +282,18 @@ Human review of the integration candidate: pending. Prior approvals for #15 and 
 The loopback pipeline, verifier, API reporting and vague-control selection passed 27 tests with the original one strict xfail. It includes concurrent scripted Search/Cart workers using the ledger, persisted attempt-owned artifacts, and separately signed reports. A final approval regression reopened the store with default settings after cancellation. It initially consumed the approval because the live-attempt flag was process-local. A SQLite migration now persists the flag on each scoped approval. The final focused boundary/harness/policy/evaluator suite passed 56 tests. Ruff lint and format and mypy passed on 52 source files.
 
 Full-suite red run: 226 passed, one existing xfail, and the gateway popup containment case failed. Its same-origin popup reached the synthetic account endpoint before the Page event. A targeted run reproduced the missing denial, then the strengthened canary assertion reproduced one account hit. This candidate proposes an explicitly joint-reviewed gateway fix: reject requests without a proven managed page before fetch, settle scheduled popup closes before returning an action, and handle target-closed errors in fetch cleanup. The regression retains all prior assertions and adds zero popup endpoint hits. An offline timeout probe separately confirmed an actual TIMED_OUT job, closed mock gateway and retained 26 micro-USD synthetic in-flight reservation.
+
+## Episode: bringing Elad's PRD rows up to date (2026-11-24, Elad, Claude Code)
+
+**Specification.** Elad asked to keep going on whatever was needed. `docs/PRD.md` on #32 still said Search and Cart were planned, that the verifier was not wired in, that the report had no UI and that users did not authenticate. All of these are implemented on #32.
+
+**Change.** Docs only:
+- Rewrote FR-05, FR-06, FR-07, FR-08 and FR-13, the core-workflow sign-in line and the journey paragraph.
+- Each claim is checked against #32's code and names a test that backs it.
+- Features still in open PRs are named by PR (#36, #41).
+- Known gaps are stated: no Search result-navigation oracle, no API authentication, no retention or deletion, and ADR-011 isolation still open.
+- Waseem's rows (FR-01 to FR-04 and FR-09 to FR-12) are not edited.
+
+**Tests.** Every cited test was run on this branch (`ba81783`) with Python 3.12: 24 passed. Docs only, so there was no red run.
+
+**Human review.** None yet.
