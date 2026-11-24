@@ -453,3 +453,40 @@ def test_report_without_unresolved_claims_shows_neither_section():
 
     page = _report_body({"id": "a" * 32, "state": "COMPLETED"}, {"verified": [], "unresolved": []})
     assert "Rejected by the verifier" not in page and "Not verified" not in page
+
+
+def test_documented_runner_ignores_forged_forwarded_addresses(tmp_path):
+    # Every local client connects from 127.0.0.1, which uvicorn trusts for X-Forwarded-For
+    # by default. If the runner honoured it, each request could pick its own client key.
+    import socket
+    import threading
+
+    import uvicorn
+
+    from scripts.run_web import build_web, server_config
+
+    web = build_web(["--db", str(tmp_path / "web.sqlite3"), "--artifacts", str(tmp_path)], {})
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    server = uvicorn.Server(server_config(web, port))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started:
+        assert time.monotonic() < deadline, "web runner did not start"
+        time.sleep(0.05)
+    try:
+        codes = [
+            httpx.post(
+                f"http://127.0.0.1:{port}/login",
+                data={"username": f"user{n}", "password": "wrong-password!"},
+                headers={"X-Forwarded-For": f"203.0.113.{n}"},
+            ).status_code
+            for n in range(21)
+        ]
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+    assert codes[:20] == [401] * 20
+    assert codes[20] == 429  # the 21st failure from this one client, whatever it claims
