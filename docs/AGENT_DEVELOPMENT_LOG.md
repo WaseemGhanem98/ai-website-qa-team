@@ -382,4 +382,24 @@ While debugging, the test waited 150 s for a finding on a job that had already f
 
 **Not covered.** A real outside user has not tried the quickstart. The test proves the documented commands work, not that a newcomer finds them clear.
 
+## Episode: forged forwarded addresses on the web login limit (2026-11-24, Elad, Claude Code)
+
+**Specification.** While reviewing Waseem's #40, Elad's agent confirmed that #40's `9821d9a` (`proxy_headers=False`) fixes a hole in #38. Elad asked for #38 to be fixed too, with a behavior test.
+
+**Finding (reproduced).** uvicorn trusts `X-Forwarded-For` from `127.0.0.1` by default, and on loopback every client connects from `127.0.0.1`. A client that forged a new address on each request was never blocked by the per-client limit. Repro against `ba15e22` on a real uvicorn server, 25 failed logins with new usernames: 0 responses were 429 under the default, while `proxy_headers=False` gave 429 from attempt 21. `docs/WEB_FRONTEND.md` already said forwarded headers were not trusted, which was false for the documented runner.
+
+**Change.**
+- `scripts/run_web.py` builds its uvicorn settings in `server_config(app, port)` with `proxy_headers=False`, and `main` serves from that config.
+- `docs/WEB_FRONTEND.md` now says how the runner disables proxy headers.
+
+**Red run.** First the refactor alone, with behavior unchanged. Then `uv run pytest -q tests/frontend/test_web.py -k forged`: `test_documented_runner_ignores_forged_forwarded_addresses` failed with `assert 401 == 429`, because the 21st forged-address failure was not limited.
+
+**Green run.** The same command passed with `proxy_headers=False`. Full checks on Python 3.12: `uv run pytest -q` 237 passed, 1 skipped, 1 xfailed; `ruff check`, `ruff format --check` and `mypy` clean.
+
+**Mutation checks.**
+- Proxy headers back on: the test fails.
+- `forwarded_allow_ips="*"` with proxy headers still off: the test passes. That's an equivalent mutation, since uvicorn ignores the trust list while proxy headers are off.
+
+**Credit.** Waseem's #40 found and fixed the hole first. This brings the same fix to #38 with a test of the actual behavior instead of the call's arguments.
+
 **Human review.** None yet.

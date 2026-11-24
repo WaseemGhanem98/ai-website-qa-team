@@ -62,9 +62,18 @@ def _parse(argv: Sequence[str] | None, environ: Mapping[str, str]) -> argparse.N
     return parser.parse_args(argv)
 
 
+def server_config(app: FastAPI, port: int) -> uvicorn.Config:
+    """The uvicorn settings `main` serves with, shared with the tests.
+
+    Forwarded headers stay off. uvicorn trusts them from 127.0.0.1 by default, and on
+    loopback every client is 127.0.0.1, so any client could choose its login-limit key.
+    """
+    return uvicorn.Config(app, host="127.0.0.1", port=port, proxy_headers=False)
+
+
 def main() -> None:
     args = _parse(None, os.environ)
-    uvicorn.run(_create(args), host="127.0.0.1", port=args.port)
+    uvicorn.Server(server_config(_create(args), args.port)).run()
 
 
 def _create(args: argparse.Namespace) -> FastAPI:
