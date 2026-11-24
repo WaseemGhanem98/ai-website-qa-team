@@ -39,7 +39,7 @@ The spec asked for approval of four things, so these are now approved:
 
 ### The spec's questions
 
-The spec said that where the instructor did not object, the team would proceed with the default shown. No specific answers were reported, so the defaults stand:
+The spec said that where the instructor did not object, the team would proceed with the default shown. Only question 6 got a specific answer (reported by Elad on 2026-11-23). The defaults stand for the rest:
 
 | # | Question | Default we proceed with |
 |---|---|---|
@@ -48,7 +48,7 @@ The spec said that where the instructor did not object, the team would proceed w
 | 3 | Resume from step one or from a checkpoint? | Restart the attempt from step one |
 | 4 | Is a separate deterministic verifier independent enough? | The deterministic verifier |
 | 5 | Is the local benchmark plus an outside-user demo enough scope, and how many trials? | Yes, with at least 10 trials per condition per scenario |
-| 6 | Submission deadline and format | **Not recorded.** Still open. |
+| 6 | Submission deadline and format | **Answered:** due 2026-12-11. No required format. |
 
 If the instructor or TA answered any of these differently, replace the default here.
 
