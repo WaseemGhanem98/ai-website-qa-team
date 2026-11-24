@@ -217,6 +217,11 @@ async def test_attempt_bound_mock_requests_refuse_inactive_leases(tmp_path, monk
     def transport(request):
         requests.append(request)
         assert ledger.totals(account) == (hold, None)
+        with store.connect() as db:
+            rows = db.execute(
+                "SELECT attempt_number, state FROM budget_reservations WHERE job = ?", (job.id,)
+            ).fetchall()
+        assert [tuple(row) for row in rows] == [(attempt.number, "uncertain")]
         return httpx.Response(503)
 
     adapter = OpenAIModel(transport=httpx.MockTransport(transport))
