@@ -26,19 +26,19 @@ The issue says to introduce Next.js after the backend contracts stabilize. They 
 
 ## Run it
 
-The shop with one seeded defect, the API in shop mode, then the web tier (each in its own terminal):
+The shop with one seeded defect, the API in shop mode, then the web tier. Run each in its own terminal, from the repository root: the control plane starts its workers with `python -m`, so they find the code only from there.
 
 ```bash
 BENCHMARK_DEFECTS=cart.total_ignores_quantity uv run python -m scripts.run_shop --port 8001 --admin-port 8002
 QA_BENCHMARK_KIND=shop QA_BENCHMARK_URL=http://127.0.0.1:8001 uv run uvicorn src.api.app:app --host 127.0.0.1 --port 8000 --workers 1
 uv run python -m frontend.web.users alice --tenant team-a
-QA_BENCHMARK_KIND=shop uv run python -m scripts.run_web --port 8003 --api http://127.0.0.1:8000
+QA_BENCHMARK_KIND=shop uv run python -m scripts.run_web --port 8003 --api http://127.0.0.1:8000 --target http://127.0.0.1:8001
 ```
 
-Open http://127.0.0.1:8003, log in and start a Cart job. Without `QA_BENCHMARK_KIND=shop`, the API runs the Login fixture (`benchmark.demo_website.app`) and the form offers only Login.
+Open http://127.0.0.1:8003, log in and start a Cart job. `--target` must be the shop address the API was given in `QA_BENCHMARK_URL`, or the API refuses the job. Without `QA_BENCHMARK_KIND=shop`, the API runs the Login fixture (`benchmark.demo_website.app`) and the form offers only Login.
 
 ## Not done
 
 - **Escalation views:** need #7's approval API routes.
-- **Outside-user onboarding test:** not done yet.
+- **Outside-user trial:** `tests/integration/test_documented_quickstart.py` runs the commands above as written (only the ports changed) and drives a real browser to a verified Cart finding. No real outside user has tried the quickstart yet.
 - **Next.js:** later, per the issue.
