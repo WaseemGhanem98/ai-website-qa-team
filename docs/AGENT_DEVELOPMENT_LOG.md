@@ -678,3 +678,7 @@ Focused validation passed with 36 broker, approval, namespace and replay cases. 
 ## Issue #5 production isolation design
 
 Reviewed handoff #49 at `911d222` and the existing ProductionWorker on #44. Wrote `PRODUCTION_HARNESS_ISOLATION.md` as the prerequisite for the fake-binary transport, including mounted runtime, capability-only tools, denial of ambient credentials, uncertain accounting and hard termination. The handoff requires Elad's joint isolation decision first. Fake transport and two-harness acceptance remain pending that decision. Documentation-only change. Human review: none yet.
+
+## Issue #5 Round 2 design review
+
+Answered Elad's four questions on #55. Checked current first-party configuration reference, CLI version/help, Ubuntu/kernel/bubblewrap and the visible cgroup mount. No CLI session or provider request. Read-only cgroup tooling in this context cannot qualify the intended launch. Design only, so no red behavior test. Manual design/diff review substitutes for unavailable gstack skills. Joint design approval remains pending before the fake transport.
