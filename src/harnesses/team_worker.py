@@ -22,9 +22,7 @@ class TeamAgentWorker:
         gateway_artifacts: Path | None = None,
     ):
         if gateway_artifacts is None and (
-            not isinstance(harness, AgentHarness)
-            or harness.model.pricing.reservation
-            or harness.limits.cost_microusd
+            callable(harness) or harness.model.pricing.reservation or harness.limits.cost_microusd
         ):
             raise ValueError("v1_result_requires_zero_cost")
         self.harness = harness
@@ -40,7 +38,7 @@ class TeamAgentWorker:
         self._active[task.id] = current
         self._states[task.id] = "running"
         try:
-            harness = self.harness if isinstance(self.harness, AgentHarness) else self.harness(task)
+            harness = self.harness(task) if callable(self.harness) else self.harness
             result = await harness.run(
                 Assignment(
                     job_id=UUID(task.id),

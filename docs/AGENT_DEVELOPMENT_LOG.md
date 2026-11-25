@@ -678,3 +678,7 @@ Focused validation passed with 36 broker, approval, namespace and replay cases. 
 ## Issue #3 opt-in localhost team harness
 
 Verified #49 against #44. Reused AgentHarness, TeamAgentWorker, ProcessWorker, the named shop controls and the verifier. The scripted selector stays opt-in and started jobs cannot retry. Red: `pytest -q tests/harnesses/test_scripted_shop.py -k hidden` failed because the scripted shop worker did not exist. Green: all three focused tests passed, including all three real shop journeys and the independently verified seeded Cart result. Mutation: removing the harness control membership check caused the real-page injection test to fail at `dependency_failed`, proving the hostile control reached the gateway boundary. Restored the guard. No model credentials or provider traffic. Human review: none yet. Joint API and tool boundary review requested.
+
+The full suite exposed that factory dispatch had mistaken existing duck-typed harness adapters for factories. The existing five evidence-provenance tests provide the regression cases. Dispatch now calls only callable factories and retains the existing `run` path for supplied adapters.
+
+Green after the dispatch fix: `pytest -q tests/control_plane/test_release_boundaries.py tests/harnesses/test_scripted_shop.py` passed all 17 cases.
