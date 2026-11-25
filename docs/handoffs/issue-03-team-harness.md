@@ -80,8 +80,16 @@ Work on [#53](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/53), bra
 - [ ] **A transitive import guard.** The AST test catches only direct `benchmark.shop.*` imports. Nothing leaks today: Elad checked in a fresh interpreter. Add a subprocess check so it stays that way:
 
   ```python
-  subprocess.run([sys.executable, "-I", "-c", "import src.harnesses.scripted_shop, sys; "
-    "assert not [m for m in sys.modules if m.startswith('benchmark.shop.') and m != 'benchmark.shop.controls']"], check=True)
+  subprocess.run(
+      [
+          sys.executable,
+          "-I",
+          "-c",
+          "import src.harnesses.scripted_shop, sys; "
+          "assert not [m for m in sys.modules if m.startswith('benchmark.shop.') and m != 'benchmark.shop.controls']",
+      ],
+      check=True,
+  )
   ```
 
   Mutation check: add an indirect import of `benchmark.shop.oracles`, and the test must fail.

@@ -710,3 +710,5 @@ Focused validation passed with 36 broker, approval, namespace and replay cases. 
 - an opt-in operator tokens file for the served API.
 
 The #12 brief notes that the escalation row can then be shown live in the browser. Documentation only. Human review: none yet.
+
+**Fix, same day: CI format failure.** CI's `ruff format --check .` failed on #49: ruff 0.17 formats Python blocks inside Markdown, and two reproduction snippets (the #3 import guard and the #7 legacy-grant repro) were not formatted. Reproduced locally with `uv run ruff format --check .` (2 files would be reformatted), then ran `uv run ruff format` on those two files. Only line breaks changed; the code is the same. After: `ruff format --check .` reports 138 files formatted and `ruff check .` passes. Human review: none yet.

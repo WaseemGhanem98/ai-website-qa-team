@@ -82,13 +82,15 @@ Work on [#54](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/54), bra
 - [ ] **Fix: a legacy grant can still be used after its attempt ends (confirmed).** Cancellation revokes legacy grants (`require_live_attempt=False`), but a timeout, failure or completion doesn't. So a worker that timed out because it ignored the stop could still spend an approved grant. It was already true on #44. Reproduction (`PYTHONPATH=.`):
 
   ```python
-  store = Store(db); job = store.create(JobRequest(target_url="http://127.0.0.1:8001", authorized=True))
+  store = Store(db)
+  job = store.create(JobRequest(target_url="http://127.0.0.1:8001", authorized=True))
   _, attempt = store.claim_attempt("w", lease_seconds=60)
   esc = Escalations(store.path, require_live_attempt=False)
   scope = ApprovalScope("t", job.id, "w", attempt.number, "fixture", "r", 0)
-  key = esc.request(scope, ttl_seconds=60); esc.decide(key, tenant="t", actor="op", decision="approved")
+  key = esc.request(scope, ttl_seconds=60)
+  esc.decide(key, tenant="t", actor="op", decision="approved")
   store.finish(attempt, State.TIMED_OUT, error="timeout")
-  esc.consume(key, scope)   # succeeds; it should raise approval_unavailable
+  esc.consume(key, scope)  # succeeds; it should raise approval_unavailable
   ```
 
   Test first: parametrize over timed out, failed and completed. Then revoke unused grants in the same transaction as every terminal write of a running attempt, not only on cancel. The alternative is to document legacy mode as cancel-only, which is weaker. Mutation check: remove the revoke, and the test must fail.
