@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from src.control_plane.attempts import Attempt, Batch, TaskRecord
+from src.control_plane.escalation import Escalations
 from src.control_plane.models import Job, JobRequest, Result, State
 
 TERMINAL = frozenset({State.COMPLETED, State.FAILED, State.TIMED_OUT, State.CANCELLED})
@@ -329,10 +330,14 @@ class Store:
                 self._check_resume(db, row)
             elif state == State.CANCELLED and row["state"] in {State.PENDING, State.RUNNING}:
                 if row["state"] == State.RUNNING:
+                    now = time.time()
+                    Escalations.revoke_job_attempt(
+                        db, identifier, row["worker"], row["attempt"], now
+                    )
                     db.execute(
                         """UPDATE attempts SET state=?,finished_at=? WHERE job_id=?
                            AND number=? AND state=?""",
-                        (State.CANCELLED, time.time(), identifier, row["attempt"], State.RUNNING),
+                        (State.CANCELLED, now, identifier, row["attempt"], State.RUNNING),
                     )
             else:
                 raise ValueError("invalid_state_transition")

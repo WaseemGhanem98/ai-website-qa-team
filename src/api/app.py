@@ -1,12 +1,15 @@
 import asyncio
 import os
+from collections.abc import Mapping
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException
 
+from src.api.operator import OperatorIdentity, operator_routes
 from src.control_plane.engine import ControlPlane
+from src.control_plane.escalation import Escalations
 from src.control_plane.models import Job, JobRequest, Result
 from src.control_plane.process_worker import ProcessWorker
 from src.control_plane.store import Store
@@ -21,6 +24,7 @@ def create_app(
     artifacts: Path | None = None,
     concurrency: int | None = None,
     benchmark: Literal["login-fixture", "shop"] | None = None,
+    operator_tokens: Mapping[str, OperatorIdentity] | None = None,
 ) -> FastAPI:
     kind = benchmark or os.environ.get("QA_BENCHMARK_KIND", "login-fixture")
     if kind not in ("login-fixture", "shop"):
@@ -126,6 +130,10 @@ def create_app(
         except ValueError as error:
             raise HTTPException(409, str(error)) from None
 
+    if operator_tokens is not None:
+        app.include_router(
+            operator_routes(Escalations(database, require_live_attempt=True), operator_tokens)
+        )
     return app
 
 

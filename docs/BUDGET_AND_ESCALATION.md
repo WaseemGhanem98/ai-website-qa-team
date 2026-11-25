@@ -16,4 +16,18 @@ Issue #7 is stacked on PR #15. It adds SQLite policy services and a model decora
 | Decide | `POST /operator/approvals/{id}/decision` with `{"decision":"approved"}` or `{"decision":"denied"}`. Tenant and actor come from the authenticated session. Return current status, 404 for unknown or out-of-tenant IDs, or 409 for expired or already-decided records. |
 | Audit | `GET /operator/approvals/{id}/history` with the same tenant/role checks. Return ordered event, actor and timestamp entries. |
 
-The SQLite methods are callable by trusted service code. There are no network approval routes yet. Before enabling a consumer, agree on authentication, operator role checks, CSRF, and binding the consume and revoke paths to live attempt identity. The running Control Plane does not yet call the approval store when it cancels a job. A policy consumer must not use this standalone service as proof that a job is still active. Joint review should establish the cancellation integration and how to reconcile an uncertain reservation when the provider has no final usage. The current Login V1 bridge still rejects nonzero-cost results.
+The SQLite methods are available to trusted service code. The implementation and remaining web trust questions are recorded below.
+
+## Issue #7 operator integration for joint review
+
+A trusted Python host can opt in by passing `operator_tokens: Mapping[str, OperatorIdentity]` to `create_app`. Unconfigured apps have no operator routes. Provision a distinct high-entropy opaque token per operator identity. The server map supplies the tenant and actor. Requests cannot supply either field. Use a loopback listener with forwarded-header rewriting disabled. Keep credentials on the trusted server side and out of browser JavaScript and logs. The public web tier still has no escalation integration.
+
+| Method and path | Request and successful response |
+|---|---|
+| `GET /operator/approvals` | Bearer authorization. Returns pending grants for that identity's tenant, each with `id`, `scope`, `state` and `expires_at`. |
+| `POST /operator/approvals/{id}/decision` | Same authorization with body `{"decision":"approved"}` or `{"decision":"denied"}`. Returns the updated grant. |
+| `GET /operator/approvals/{id}/history` | Same authorization. Returns ordered `event`, `actor`, and `utc_epoch` entries. |
+
+Missing or unknown credentials return 401. Non-loopback callers and requester self-approval return 403. Unknown or foreign-tenant grants return 404. Repeated decisions, expiry, and inactive attempts return 409 with `already_decided`, `expired`, or `attempt_inactive`. Tenant ownership for these routes comes from the trusted grant record. Existing job routes and the web tier's separately stored job ownership mapping remain outside this API change.
+
+Queue cancellation marks unused grants revoked in the same SQLite transaction, including legacy grants without live-attempt enforcement. Consumed grants and cost holds retain their audit and accounting records. Run `uv run --offline --no-sync python -m scripts.demo_escalation` for the scripted zero-cost worker demonstration. It performs a local marker action only after consuming an approved grant. Denied and expired cases leave the marker absent. Web session delegation, CSRF integration and per-job operator access need Elad's joint review.

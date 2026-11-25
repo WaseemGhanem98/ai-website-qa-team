@@ -152,7 +152,7 @@ class Escalations:
             now = time()
             self._expire(db, tenant, now)
             row = self._row(db, key, tenant)
-            if state == "approved" and row["action"] == "model_run" and actor == row["worker"]:
+            if state == "approved" and actor == row["worker"]:
                 raise ApprovalError("requester_cannot_approve")
             permitted = row["state"] == allowed
             if scope is not None and self._approval(row).scope != scope:
@@ -178,6 +178,40 @@ class Escalations:
             for row in rows:
                 self._update(db, row["id"], "cancelled", "system", now)
             return len(rows)
+
+    def get(self, key: str, *, tenant: str) -> Approval:
+        with transaction(self.path) as db:
+            self._expire(db, tenant, time())
+            return self._approval(self._row(db, key, tenant))
+
+    @classmethod
+    def revoke_job_attempt(
+        cls, db: sqlite3.Connection, job: str, worker: str, attempt: int, now: float
+    ) -> None:
+        # The queue can be used without approval services. When they are present,
+        # revoke in the same transaction as the authoritative cancellation.
+        if (
+            db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='approvals'"
+            ).fetchone()
+            is None
+        ):
+            return
+        tenants = db.execute(
+            "SELECT DISTINCT tenant FROM approvals WHERE job=? AND worker=? AND attempt=?",
+            (job, worker, attempt),
+        ).fetchall()
+        db.executemany(
+            "INSERT OR IGNORE INTO approval_cancelled_attempts VALUES (?,?,?,?)",
+            [(row["tenant"], job, worker, attempt) for row in tenants],
+        )
+        unused = db.execute(
+            """SELECT id FROM approvals WHERE job=? AND worker=? AND attempt=?
+               AND state IN ('pending','approved')""",
+            (job, worker, attempt),
+        ).fetchall()
+        for row in unused:
+            cls._update(db, row["id"], "cancelled", "system", now)
 
     def history(self, key: str, *, tenant: str) -> list[ApprovalEvent]:
         with transaction(self.path) as db:
