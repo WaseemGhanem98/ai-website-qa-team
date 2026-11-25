@@ -37,3 +37,15 @@ TischTeam's Studio 6 `research_engine.py` inspired the turn loop, per-action val
 The API defaults to the existing deterministic detectors. On the localhost shop, set `QA_BENCHMARK_KIND=shop` and `QA_SHOP_DETECTOR=scripted-team` to register the team harness through its existing supervised worker entry. It uses fixed public controls and a zero-price scripted model for Login, Search and Cart. Jobs from this opt-in mode cannot resume a started attempt. It writes gateway evidence and candidate findings for the normal independent verifier.
 
 The real-browser injection regression uses a model double that obeys the hostile page and proves the unlisted control never reaches the gateway. An import guard covers the harness and worker modules. The scripted path runs trusted repository code. The separate Linux-isolated Cart mock path retains its own stricter runtime and broker boundaries.
+
+The scripted shop worker emits `detector_label: "scripted, knows expected values"` in
+the Control Plane result. #50 requires this provenance before attributing any scripted-team
+worker receipt. The trusted factory supplies the label; model tool output does not set it.
+A fresh subprocess imports the worker and verifies that only the public shop controls module
+is loaded from the shop package. This checks import dependencies. The separately namespaced
+mock Cart path supplies runtime isolation evidence.
+
+Joint review for #53 covers the optional result field and the shared `BrowserTools`
+return type (`Observation | dict[str, str | None]` for both methods). The harness validates
+either shape into `Observation` before use. #54 independently extends the same app factory
+with `operator_tokens`; the integrated factory must retain both opt-ins.

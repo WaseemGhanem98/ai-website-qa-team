@@ -44,6 +44,7 @@ def test_opt_in_team_worker_runs_all_shop_journeys(tmp_path):
                 assert state["worker"].startswith("scripted-team-")
                 assert state["result"]["journey"] == journey
                 assert state["result"]["cost_microusd"] == 0
+                assert state["result"]["detector_label"] == "scripted, knows expected values"
                 if journey == "cart":
                     assert [item["oracle_id"] for item in report.json()["verified"]] == [
                         "cart.total_reflects_quantity"
@@ -141,3 +142,24 @@ def test_team_agent_modules_exclude_hidden_shop_imports():
                 not mod.startswith("benchmark.shop.") or mod == "benchmark.shop.controls"
                 for mod in modules
             ), (name, modules)
+
+
+def test_importing_scripted_worker_does_not_transitively_load_hidden_shop():
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            "import sys; sys.path.insert(0, sys.argv[1]); "
+            "import src.harnesses.scripted_shop; "
+            "unexpected = [m for m in sys.modules if m.startswith('benchmark.shop.') "
+            "and m != 'benchmark.shop.controls']; assert not unexpected, unexpected",
+            str(Path(__file__).resolve().parents[2]),
+        ],
+        check=True,
+        timeout=15,
+    )

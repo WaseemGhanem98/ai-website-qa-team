@@ -682,3 +682,9 @@ Verified #49 against #44. Reused AgentHarness, TeamAgentWorker, ProcessWorker, t
 The full suite exposed that factory dispatch had mistaken existing duck-typed harness adapters for factories. The existing five evidence-provenance tests provide the regression cases. Dispatch now calls only callable factories and retains the existing `run` path for supplied adapters.
 
 Green after the dispatch fix: `pytest -q tests/control_plane/test_release_boundaries.py tests/harnesses/test_scripted_shop.py` passed all 17 cases.
+
+## Issue #3 Round 2 receipt provenance
+
+Elad identified the need to label expected-value knowledge and guard indirect imports. Red: the real shop receipt assertion in `test_opt_in_team_worker_runs_all_shop_journeys` failed with a missing detector label. The trusted scripted factory now adds an optional, constrained label to the worker result that #50 carries to its evaluation receipt. Added an isolated-interpreter transitive import regression. Manual review and checks substituted for unavailable gstack. Elad's joint review of the result and BrowserTools contracts remains pending.
+
+Mutation: adding a hidden oracle import through `team_worker.py`, a dependency of the scripted factory, failed the fresh-interpreter assertion with `benchmark.shop.oracles` loaded. The import was restored. The new receipt and import evidence applies to the scripted fixture path.

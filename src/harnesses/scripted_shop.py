@@ -20,6 +20,8 @@ _STEPS: dict[Journey, tuple[str, ...]] = {
 
 
 class ScriptedShopModel:
+    """Scripted, knows expected values for the public fixture; measures harness plumbing."""
+
     pricing = Pricing(
         max_input_tokens=1,
         max_output_tokens=1,
@@ -84,4 +86,6 @@ def scripted_factory(origin: str, artifacts: str) -> TeamAgentWorker:
             trace_root=root,
         )
 
-    return TeamAgentWorker(harness, gateway_artifacts=root)
+    return TeamAgentWorker(
+        harness, gateway_artifacts=root, detector_label="scripted, knows expected values"
+    )
