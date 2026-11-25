@@ -18,3 +18,19 @@
 `uv run --offline --no-sync pytest -q tests/evaluation/test_shop_session.py` runs one public clean Cart scenario and one public seeded Cart scenario at width one. The deterministic baseline detected **1/1 eligible** and produced **0/1 clean false positives**. It incurred zero model spend. This identifies a functioning comparison arm and reset/evidence path. It is a two-case public check, with no claim about hidden-set or model performance.
 
 The matched 3-, 5- and 7-agent real-shop experiments still need the approved specialist allocation and scripted harness integration. Freeze the final commit, manifest hash, attribution basis, numeric budgets and provider permissions jointly before any formal study.
+
+## Scripted reference on the hidden manifest (2026-11-25, not frozen)
+
+`uv run python -m scripts.run_baseline <hidden manifest> <private output> --repetitions 10` ran the deterministic detector through the real shop, verifier, signed gate and scorer. That was one worker, all three journeys, and every scenario. The design is in [designs/scripted-reference-runner.md](designs/scripted-reference-runner.md). The summary is [results/scripted-reference-hidden.json](results/scripted-reference-hidden.json).
+
+| | Result |
+|---|---|
+| Manifest sha256 | `f1fb1e8c7d8d74a536f739461cdc71f8275e4262217ddb74852b6f5aaf2a284e` (21 scenarios: 12 seeded, 9 clean) |
+| Seeded scenarios detected in every repetition | 10 / 12 |
+| Clean scenarios with any false positive | 0 / 9 |
+| Scenarios identical across all 10 repetitions | 21 / 21 |
+| Reliable trials | 210 / 210 (one-sided 95% Clopper-Pearson flake bound 0.0142) |
+| Cost | 0 µUSD, no model |
+
+This is a **scripted reference, labeled benchmark-aware with journey-level credit**. The detector's sequences were tuned against these pages, so it is not a lower bound for agents. Repetitions measure harness reliability, not detection: the detector is deterministic. A public twin made with the same layout (`--seed 20261124`, sha256 `9d5b893a…f7f09`) gave identical counts first, against an expectation logged before it ran. The numbers stay unfrozen until the attribution decision and joint sign-off.
+
