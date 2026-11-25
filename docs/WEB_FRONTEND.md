@@ -37,8 +37,25 @@ QA_BENCHMARK_KIND=shop uv run python -m scripts.run_web --port 8003 --api http:/
 
 Open http://127.0.0.1:8003, log in and start a Cart job. `--target` must be the shop address the API was given in `QA_BENCHMARK_URL`, or the API refuses the job. Without `QA_BENCHMARK_KIND=shop`, the API runs the Login fixture (`benchmark.demo_website.app`) and the form offers only Login.
 
+## Operator approvals (#7)
+
+Opt-in. Start the web tier with `--operators PATH`, a JSON file kept outside the repository that maps each operator's web username to their own API bearer token: `{"alice": "<token>"}`. The API must be started with the matching `operator_tokens`, mapping that token to the same tenant and to the username as actor. Only the listed users get the **Approvals** link.
+
+- **Approvals** lists the pending requests for the operator's tenant: the job, worker and attempt, the action and resource, the amount, and the time until it expires. Each one has Approve and Deny buttons.
+- A decision is a form POST carrying the session's CSRF token. The web tier then calls the API with that operator's token, so the API's audit names the person who decided.
+- After a decision the page shows the request's history: who requested it, who decided, and when.
+- Refusals are explained: expired, already decided, the attempt no longer running, or the operator being the requester.
+
+**Trust.**
+- The bearer tokens stay on the web server. Pages, cookies and redirects never include them.
+- Ordinary users get 404 for every approval page.
+- Before a decision, the web tier checks that each pending record visible to the token belongs to the operator's own tenant. A token mapped to another tenant shows nothing and decides nothing (502).
+
+**Limits.**
+- The API has no route that returns a token's identity. So the tenant check above only covers records the token can see while they are pending.
+- The API's module-level app doesn't read operator tokens from its environment yet. Today only a Python host that calls `create_app(operator_tokens=...)` gets the routes.
+
 ## Not done
 
-- **Escalation views:** need #7's approval API routes.
 - **Outside-user trial:** `tests/integration/test_documented_quickstart.py` runs the commands above as written (only the ports changed) and drives a real browser to a verified Cart finding. No real outside user has tried the quickstart yet.
 - **Next.js:** later, per the issue.

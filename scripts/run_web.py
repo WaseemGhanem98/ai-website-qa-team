@@ -5,9 +5,15 @@
     QA_BENCHMARK_KIND=shop uv run python -m scripts.run_web    # offers Login, Search and Cart
 
 Bind to loopback only: there is no TLS here. Use --secure-cookies behind an HTTPS proxy.
+
+Operator approvals (#7) are opt-in. `--operators PATH` names a JSON file, kept outside the
+repository, mapping each operator's web username to their own API bearer token:
+`{"alice": "<the token the API maps to alice's tenant and actor>"}`. Only those users see the
+Approvals page, and the tokens never reach the browser.
 """
 
 import argparse
+import json
 import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -59,6 +65,7 @@ def _parse(argv: Sequence[str] | None, environ: Mapping[str, str]) -> argparse.N
         help="comma-separated; defaults to every journey QA_BENCHMARK_KIND runs",
     )
     parser.add_argument("--secure-cookies", action="store_true")
+    parser.add_argument("--operators", type=Path, help="JSON file: username -> API bearer token")
     return parser.parse_args(argv)
 
 
@@ -84,7 +91,19 @@ def _create(args: argparse.Namespace) -> FastAPI:
         artifacts=Path(args.artifacts),
         secure_cookies=args.secure_cookies,
         journeys=args.journeys,
+        operator_tokens=_operators(args.operators),
     )
+
+
+def _operators(path: Path | None) -> dict[str, str] | None:
+    if path is None:
+        return None
+    loaded = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(loaded, dict) or not all(
+        isinstance(name, str) and isinstance(token, str) for name, token in loaded.items()
+    ):
+        raise ValueError("invalid_operator_token")
+    return loaded
 
 
 if __name__ == "__main__":

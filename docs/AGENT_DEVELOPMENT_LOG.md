@@ -678,3 +678,59 @@ Focused validation passed with 36 broker, approval, namespace and replay cases. 
 ## Issue #7 operator escalation and cancellation
 
 Red: `pytest -q tests/control_plane/test_operator_routes.py` could not import the missing operator API. Added a trusted opt-in bearer-to-tenant/actor map and three loopback routes. The decisions and audit are scoped, with 401/403/404/409 behavior. Revocation runs in the queue's SQLite cancellation transaction and keeps uncertain spend. Mutation: omitting revocation let a previously approved legacy grant be consumed after cancellation. Restored it. Red: the scripted escalation test lacked `scripts.demo_escalation`; green: its worker performed the synthetic marker action only after approval, with denial and expiry blocked. The API, guard, governance and demo checks passed locally. Frontend delegation and CSRF integration await Elad's review. Human review: none yet.
+
+## Episode: operator approval views in the web tier, for #7 (2026-11-25, Elad, Claude Code)
+
+**Specification.** Elad asked for the web views for #54's operator approval routes. They follow the delegation he proposed on #54: each web operator has their own API bearer token, kept server-side, so the API's audit actor is the real person. Only users listed in `--operators` may decide, and the web tier's CSRF token covers the decision POST. The proposal is still a joint decision (handoff README, decision 9), so this PR targets #54's branch for Waseem's review.
+
+**Change.**
+- `frontend/web/app.py` gains `operator_tokens` (username to bearer) and three routes:
+  - `GET /approvals` lists pending requests with expiry, amount, and Approve and Deny buttons;
+  - `POST /approvals/{id}/decision` needs the CSRF token;
+  - `GET /approvals/{id}` shows the audit history.
+- Ordinary users get 404. Before a decision, the web tier checks that every pending record the token can see belongs to the user's tenant, and refuses with 502 otherwise.
+- `frontend/web/client.py` sends the bearer and keeps the API's error code.
+- `scripts/run_web.py` takes `--operators PATH`, a JSON file.
+- `docs/WEB_FRONTEND.md` documents the trust model and the limits.
+
+**Red.** `uv run pytest -q tests/frontend/test_operator_web.py`: 14 failed, 1 passed.
+- 13 failed with `TypeError: create_web() got an unexpected keyword argument 'operator_tokens'`.
+- `test_run_web_loads_operator_tokens_from_a_file` failed with `SystemExit: 2`, because `--operators` was unknown.
+- The guard `test_without_operator_tokens_there_are_no_approval_routes` passed, as expected.
+
+**Green.** 15 passed. The tests run the real API on a loopback server with `operator_tokens`, and the web tier calls it over HTTP. They cover:
+- login required;
+- ordinary users;
+- tenant-scoped listing with expiry;
+- approve, with the audit actor checked;
+- CSRF;
+- deny, then a second decision giving 409;
+- expiry giving 409;
+- self-approval giving 403;
+- bad keys and decisions;
+- another tenant's request;
+- a token mapped to the wrong tenant;
+- tokens never in pages;
+- `--operators` loading and validation.
+
+**Mutations,** each restored afterwards:
+- M1: skip the CSRF check. `test_decision_requires_the_sessions_csrf_token` failed.
+- M2: skip the tenant check before deciding. `test_token_mapped_to_another_tenant_fails_closed` failed.
+- M3: make the pending list ignore the tenant. The same test failed.
+- M4: show the Approvals link to everyone. `test_ordinary_users_cannot_see_or_decide_approvals` failed.
+
+**Limits.**
+- The API has no route that returns a token's own identity, so the tenant check covers only records the token can see while they are pending.
+- The API's module-level `app` doesn't read operator tokens from its environment. Both are Waseem's to decide.
+
+**gstack.** This change didn't run `/plan-eng-review` or `/review`. The plan and the test list came from Elad's #54 review comment, and the self-review was manual. `/verify`'s four checks were run by hand (below).
+
+**Human review.** None yet.
+
+**Checks** (macOS, Python 3.12, 2026-11-25).
+- `uv run ruff check .`: all checks passed.
+- `uv run ruff format --check .`: already formatted.
+- `uv run mypy`: no issues in 59 source files.
+- `uv run pytest -q`: 303 passed, 12 skipped, 1 xfailed, 19 failed.
+  - 18 failures are in `tests/control_plane/test_mock_broker.py`, all with `AF_UNIX path too long`. This is the known macOS socket-path limit, and CI on Ubuntu runs them.
+  - The 19th is `tests/browser/test_gateway.py::test_egress_sink_survives_malformed_connections`. It passed 3 of 3 times when rerun alone, and this change touches no gateway code. Treated as a load-related flake, unconfirmed.
