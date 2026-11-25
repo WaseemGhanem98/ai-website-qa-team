@@ -238,7 +238,7 @@ def create_web(
         # Keep refreshing until the verified report exists, not just until the job ends.
         waiting = job["state"] in _ACTIVE or (job["state"] == "COMPLETED" and report is None)
         # The reproduced findings lead. The detector's own result is context, not the answer.
-        body = _job_summary(job, session) + _report_body(job, report) + _detector_body(job)
+        body = _job_summary(job, session) + _report_body(job, report) + _detector_body(job, report)
         return page(f"Job {job_id[:12]}", body, session, refresh=waiting)
 
     @app.get("/jobs/{job_id}/status.json")
@@ -427,7 +427,7 @@ def _job_summary(job: dict[str, Any], session: Session) -> str:
     return "".join(parts)
 
 
-def _detector_body(job: dict[str, Any]) -> str:
+def _detector_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
     parts = []
     result = job.get("result")
     if result:
@@ -438,10 +438,22 @@ def _detector_body(job: dict[str, Any]) -> str:
             for a in result["artifacts"]
             if a.endswith(".png")
         )
+        outcome = escape(result["outcome"])
+        if report is not None and report.get("configured") is not False:
+            # Once the verifier has reported, a warning here reads as the tool being unsure.
+            heading = (
+                f"<h2>Detector's raw output: {outcome}</h2>"
+                "<p>Kept for reference. Only the verified findings above were independently "
+                "checked.</p>"
+            )
+        else:
+            heading = (
+                f"<h2>Detector result: {outcome}</h2>"
+                '<p class="warn">Not independently verified. This is the detector\'s result, '
+                "not a reproduced finding.</p>"
+            )
+        parts.append(heading)
         parts.append(
-            f"<h2>Detector result: {escape(result['outcome'])}</h2>"
-            '<p class="warn">Not independently verified. This is the detector\'s result, '
-            "not a reproduced finding.</p>"
             f"<p>Severity: {escape(result['severity'])}</p>"
             f"<p>Expected: {escape(result['expected'])}<br>Observed: {escape(result['observed'])}"
             f"</p><ol>{steps}</ol>{shots}"
