@@ -12,7 +12,7 @@ uv run --offline --no-sync python -m scripts.demo_check
 uv run --offline --no-sync python -m scripts.demo_check --isolated
 ```
 
-The quickstart test already drives the documented service commands and browser session. The later #39 delta improves service-specific readiness, distinct ports and early failure reporting. Review and apply its unique patch once before final rehearsal. The namespace-dependent tests require a compatible Linux host. Read their results and treat each skip as missing evidence.
+The command prints the rehearsed Git revision and dirty status, then checks pytest JUnit evidence before running the pipeline. An unexpected skip fails the rehearsal. On macOS only, the default rehearsal may omit the named Linux parent-death test and explicitly prints that the evidence is absent. Isolated mode accepts zero skips. The quickstart test drives the documented service commands and browser session. The later #39 delta improves service-specific readiness, distinct ports and early failure reporting. Review and apply its unique patch once before final rehearsal. The namespace-dependent tests require a compatible Linux host. Read their results and treat each skip as missing evidence.
 
 For the live UI, follow [the web quickstart](WEB_FRONTEND.md#run-it) with an authorized local seeded Cart target and disposable account. Confirm the three service ports identify the right processes before opening the browser. If any step fails, show the actual failure and, where useful, a dated sanitized receipt from an earlier passing run. Preserve browser sandboxing.
 
@@ -32,9 +32,9 @@ For the live UI, follow [the web quickstart](WEB_FRONTEND.md#run-it) with an aut
 | Unrelated seeded discount does not yield quantity-assertion credit | Discount parametrization of the isolated Cart test | Show test receipt |
 | Lifecycle and stale attempts | `tests/control_plane/test_lifecycle.py` | Show test receipt; normal jobs finish too quickly for a reliable manual cancel |
 | Ledger and conservative failed-request accounting | `tests/control_plane/test_mock_broker.py`, `tests/control_plane/test_first_model_policy.py` | Show test receipts and note synthetic usage |
-| Escalation | Scoped Python approval and exact-run mock grant exist. #7 is developing operator integration. | Show the offline approval/expiry tests; live web escalation is pending joint integration |
+| Escalation | Scoped Python approval and exact-run mock grant exist. #54 offers the offline escalation script and opt-in operator API. #57 proposes the web view. | Run `uv run --offline --no-sync python -m scripts.demo_escalation` after #54 is integrated. Web escalation awaits joint identity and client review |
 | Two finished harnesses | Team harness and mock Cart path exist. #5 transport awaits joint isolation review. | Report current status |
-| Matched model comparison and reliability | Runner and public fixture tests exist. #10 is preparing the shop adapter and preregistration. | Report fixture-only counts and failures; no real-model performance evidence |
+| Matched model comparison and reliability | Runner and public fixture tests exist in #50. Elad’s #56 records a scripted reference with 10/12 seeded detections, 0/9 clean false positives and 210/210 reliable trials under journey-oracle credit. | Label #56’s result as scripted reference and show its denominators. The matched real-model comparison is pending |
 | Hosted check | [#44 Actions](https://github.com/WaseemGhanem98/ai-website-qa-team/actions/runs/45326475442) | Namespace cases skipped in hosted CI; use the Linux local evidence |
 
 The default web verifier retains journey-level credit, whose strict expected failure illustrates unrelated-claim attribution. Replay-bound credit is an opt-in Cart pilot with a separate policy. The default API verifier uses fresh contexts and does not reset shared shop state (ADR-011). The validated Linux detector and Chromium namespaces protect the offline mock Cart path. The arm64 launcher limitation, verified provider egress, dedicated resource limits and credential brokerage remain open.

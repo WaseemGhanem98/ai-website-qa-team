@@ -678,3 +678,7 @@ Focused validation passed with 36 broker, approval, namespace and replay cases. 
 ## Issue #12 offline demo rehearsal
 
 Replaced the obsolete Login-only plan with a presenter sequence, trusted-operator commands, evidence table and contributor-owned reflection headings. Reviewed source #39, #45–#49 and documented their unique deltas and safe replay order. Red: `pytest -q tests/control_plane/test_demo_check.py` failed because the rehearsal entry point did not exist. Green: the unit test passed. Rehearsed `python -m scripts.demo_check --isolated` in a separate #44-based checkout with Python 3.12.12 and pinned dependencies. Sandboxed Chromium preflight passed, as did 28 quickstart, lifecycle and isolated-provider tests. The pipeline produced one verified finding for the seed and zero for its clean counterpart. No outside-user session or model performance is claimed. Human review: none yet.
+
+## Issue #12 Round 2 rehearsal proof
+
+Elad confirmed that pytest exits successfully when a required check skips. Red: all six new checks in `tests/control_plane/test_demo_check.py` exposed missing structured evidence, Git state or module invocation. Green: 6 passed. Mutation: bypassing the skip allow-list failed the unexpected-skip case. The only named exception is the macOS parent-death test in default mode, which prints that its evidence is absent. Isolated mode allows no skips. Manual test-first and diff review substituted for unavailable gstack. The source-attributed #39 readiness changes are rehearsed separately to keep the source PR independent.
