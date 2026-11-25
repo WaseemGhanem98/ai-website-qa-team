@@ -12,7 +12,7 @@ uv run --offline --no-sync python -m scripts.demo_check
 uv run --offline --no-sync python -m scripts.demo_check --isolated
 ```
 
-The command prints the rehearsed Git revision and dirty status, then checks pytest JUnit evidence before running the pipeline. An unexpected skip fails the rehearsal. On macOS only, the default rehearsal may omit the named Linux parent-death test and explicitly prints that the evidence is absent. Isolated mode accepts zero skips. The quickstart test drives the documented service commands and browser session. The later #39 delta improves service-specific readiness, distinct ports and early failure reporting. Review and apply its unique patch once before final rehearsal. The namespace-dependent tests require a compatible Linux host. Read their results and treat each skip as missing evidence.
+The command prints the rehearsed Git revision and dirty status, then checks pytest JUnit evidence before running the pipeline. An unexpected skip fails the rehearsal. On macOS only, the default rehearsal may omit the named Linux parent-death test and explicitly prints that the evidence is absent. Isolated mode accepts zero skips. The quickstart test drives the documented service commands and browser session. The later #39 delta improves service-specific readiness, distinct ports and early failure reporting. The Round 2 draft carries those unique checks and preserves the existing login-throttle browser test. Rehearse the final approved presentation SHA before the demo. The namespace-dependent tests require a compatible Linux host. Read their results and treat each skip as missing evidence.
 
 For the live UI, follow [the web quickstart](WEB_FRONTEND.md#run-it) with an authorized local seeded Cart target and disposable account. Confirm the three service ports identify the right processes before opening the browser. If any step fails, show the actual failure and, where useful, a dated sanitized receipt from an earlier passing run. Preserve browser sandboxing.
 
@@ -46,15 +46,17 @@ The default web verifier retains journey-level credit, whose strict expected fai
 - Each teammate writes their own reflection using [the template](reflections/README.md). No outside-user evidence or personal reflection has been supplied here.
 - Any future paid run requires passing the [launch gates](FIRST_MODEL_LAUNCH_READINESS.md) and explicit approval for the exact run, provider, model and cap.
 
-## Pending source integration
+## Source integration status
 
 | PR | Integration decision after review |
 |---|---|
-| #39 at `4c59bd7` | Apply only the unique quickstart title/readiness deltas after `68ea434`. The original quickstart and #38 dependency already appear in #44. |
+| #39 at `4c59bd7` | The draft ports the unique quickstart title/readiness deltas after `68ea434`. The original quickstart and #38 dependency already appear in #44. |
 | #45 at `b9ff773` | Reconcile Elad's PRD rows with the current #44 evidence and leave Waseem's separately reviewed rows intact. |
-| #46 at `8ce2712` | Apply the detector-section labeling delta after the already replayed #41 changes. Preserve #44's rejection wording. Retest the quickstart with the new label. |
-| #47 at `cb8a472` | Use its unique outside-user protocol after #39. A participant session still needs an actual operator and consent. |
+| #46 at `8ce2712` | The draft ports the detector-section labeling delta and preserves #44's rejection wording. The quickstart passes with the new label. |
+| #47 at `cb8a472` | The draft contains its unique outside-user protocol. A participant session still needs an actual operator and consent. |
 | #48 at `d651d1c` | Review and apply the unique guard tests, preserving #44's assertion and report checks during test-file overlap resolution. |
 | #49 at `911d222` | The briefs are documentation atop #44, with names and statuses pinned to that base. Keep factual implementation status in the milestone PRs and avoid reapplying #44. |
 
 The base stack remains #32 → #40 → #42 → #44. Review its pinned heads in order. Then bring in each accepted unique source delta and the focused milestone changes once. Joint approval is required before any merge; component PRs already replayed into #32 should not be merged again.
+
+See [the Elad handoffs and integration evidence](handoffs-for-elad/README.md) for current owners and review dependencies.
