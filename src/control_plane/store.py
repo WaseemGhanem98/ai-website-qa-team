@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from src.control_plane.attempts import Attempt, Batch, TaskRecord
+from src.control_plane.escalation import Escalations
 from src.control_plane.models import Job, JobRequest, Result, State
 
 TERMINAL = frozenset({State.COMPLETED, State.FAILED, State.TIMED_OUT, State.CANCELLED})
@@ -277,6 +278,7 @@ class Store:
             )
             if updated.rowcount != 1:
                 return None
+            Escalations.revoke_job_attempt(db, attempt.job_id, attempt.worker, attempt.number, now)
             return self._set_job(db, row, state, result=payload, error=error)
 
     def recover_expired(self) -> int:
@@ -296,6 +298,10 @@ class Store:
                        WHERE job_id=? AND number=? AND state=?""",
                     (State.FAILED, now, "lease_expired", row["id"], row["attempt"], State.RUNNING),
                 )
+                if row["worker"] is not None:
+                    Escalations.revoke_job_attempt(
+                        db, row["id"], row["worker"], row["attempt"], now
+                    )
                 self._set_job(db, row, State.FAILED, error="lease_expired", event="lease_expired")
             return len(rows)
 
@@ -329,10 +335,14 @@ class Store:
                 self._check_resume(db, row)
             elif state == State.CANCELLED and row["state"] in {State.PENDING, State.RUNNING}:
                 if row["state"] == State.RUNNING:
+                    now = time.time()
+                    Escalations.revoke_job_attempt(
+                        db, identifier, row["worker"], row["attempt"], now
+                    )
                     db.execute(
                         """UPDATE attempts SET state=?,finished_at=? WHERE job_id=?
                            AND number=? AND state=?""",
-                        (State.CANCELLED, time.time(), identifier, row["attempt"], State.RUNNING),
+                        (State.CANCELLED, now, identifier, row["attempt"], State.RUNNING),
                     )
             else:
                 raise ValueError("invalid_state_transition")

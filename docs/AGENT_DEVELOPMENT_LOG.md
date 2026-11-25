@@ -674,3 +674,13 @@ Verified GitHub state for #32, #40, #41, #42 and #43, including Elad's comments 
 - The real-provider switch remains disabled. No provider wall-clock or billing assumptions were tested. No key was read, requested, or provisioned. Existing human review on source PRs was considered. Human review of this candidate is pending.
 
 Focused validation passed with 36 broker, approval, namespace and replay cases. A separate local browser, report, quickstart and broker selection passed with 69 tests and the preserved strict journey-level expected failure. The approved mock launch settled four turns per fixture and published only the seeded quantity-total assertion. The browser canaries observed zero unauthorized endpoint hits in all three isolated unrouted-channel cases. Ruff, format checking, mypy and whitespace checks passed.
+
+## Issue #7 operator escalation and cancellation
+
+Red: `pytest -q tests/control_plane/test_operator_routes.py` could not import the missing operator API. Added a trusted opt-in bearer-to-tenant/actor map and three loopback routes. The decisions and audit are scoped, with 401/403/404/409 behavior. Revocation runs in the queue's SQLite cancellation transaction and keeps uncertain spend. Mutation: omitting revocation let a previously approved legacy grant be consumed after cancellation. Restored it. Red: the scripted escalation test lacked `scripts.demo_escalation`; green: its worker performed the synthetic marker action only after approval, with denial and expiry blocked. The API, guard, governance and demo checks passed locally. Frontend delegation and CSRF integration await Elad's review. Human review: none yet.
+
+## Issue #7 Round 2 terminal grants and operator API
+
+Elad reproduced the stale legacy grant on #54. Test-first terminal-transition cases inspected durable rows before any read-side cleanup. Completion, failure, timeout, direct cancellation and expired-lease recovery now revoke unused grants transactionally. Tests reopen the database, check audit events and refuse new grants across tenant scopes. The identity and served configuration cases were red without their routes/loader and passed with the fixed implementation. Focused operator and governance suite: 24 passed. Manual test-first and diff review substituted for unavailable gstack. #57 remains pending joint approval on identity checks, client egress and secret handling.
+
+Removing the fenced finish transaction's revocation call made all four direct terminal cases fail on the durable approval state before read-side cleanup. Restored it. The separate expired-lease recovery test still passed with the mutation in place.
