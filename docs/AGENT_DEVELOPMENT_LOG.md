@@ -736,3 +736,11 @@ Reviewed handoff #49 at `911d222` and the existing ProductionWorker on #44. Wrot
 ## Issue #5 Round 2 design review
 
 Answered Elad's four questions on #55. Checked current first-party configuration reference, CLI version/help, Ubuntu/kernel/bubblewrap and the visible cgroup mount. No CLI session or provider request. Read-only cgroup tooling in this context cannot qualify the intended launch. Design only, so no red behavior test. Manual design/diff review substitutes for unavailable gstack skills. Joint design approval remains pending before the fake transport.
+
+## Round 2 draft composition and Elad handoffs
+
+Refreshed the 43 open source PRs and recorded review and exact CI state in `docs/handoffs-for-elad/OPEN_PR_SNAPSHOT.md`. Draft based on #44 at `389bff7`. Preserved Waseem milestone ancestry with six local merge commits and both versions of the append-only log. Resolved #53/#54 by preserving both app keywords, and confirmed #51's cap coexists with #54's terminal revocation. Ported unique source changes from Elad's #39, #46 and #47 with attribution. Kept #45/#48/#49/#56/#57 separate; see dependency map for review criteria. No source branch was rewritten and no GitHub PR was merged. Human approval of this draft remains pending.
+
+Test-first composition evidence: `python -m pytest -c pyproject.toml -q /tmp/qa-int-factory-regression.py` on standalone #54 failed with an unknown `shop_detector` keyword. The committed test passed on the composed candidate with both options active. Extended the matched scripted test to a fresh clean scenario. Retained the Chromium throttle check, report evidence rejection wording, and legacy strict scoring XFAIL. Existing milestones record the terminal revocation, hidden-import, width guard and unexpected skip mutations. The only new code on the composition beyond source deltas is compatibility/test coverage. Manual test-first and diff review substituted for unavailable gstack.
+
+Clean source SHA `434265566537b9e0f29d836a93f4c584b2bb21e8`: 95 focused tests passed and the isolated rehearsal passed all 31 checks with zero skips, one signed seeded Cart finding and no clean findings. CLI escalation separately exercised approve, deny and expire. Ruff lint/format, mypy and diff checks passed. Detailed boundaries, owner responsibilities and commands are in the Elad handoff index and readiness report.
