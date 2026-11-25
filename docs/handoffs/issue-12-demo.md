@@ -62,7 +62,8 @@ Work on [#52](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/52), bra
 - [ ] **Rehearse again after #39's readiness commits are in the base.** Those commits make each server answer with its own marker and stop the run as soon as a server exits. Record the commit and the result in the dev log.
 - [ ] **Keep the evidence table current as PRs land.** Since `bf1a987`:
   - #54 added `scripts.demo_escalation`, a scripted zero-cost approval demo;
-  - #56 has scripted-reference numbers on the hidden manifest. Present them as deterministic reference numbers, never as agent results.
+  - #56 has scripted-reference numbers on the hidden manifest. Present them as deterministic reference numbers, never as agent results;
+  - [#57](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/57) adds the web operator's Approvals page. Once it and the served-API token task (#7 brief) land, the escalation row can be shown live in the browser: a scripted worker requests approval, the operator approves or denies, and the history names them.
 
 ## Round 1 tasks (written at `389bff7`)
 

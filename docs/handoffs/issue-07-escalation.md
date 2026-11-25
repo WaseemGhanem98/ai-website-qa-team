@@ -93,12 +93,14 @@ Work on [#54](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/54), bra
 
   Test first: parametrize over timed out, failed and completed. Then revoke unused grants in the same transaction as every terminal write of a running attempt, not only on cancel. The alternative is to document legacy mode as cancel-only, which is weaker. Mutation check: remove the revoke, and the test must fail.
 - [ ] **Post the route shape for Elad (Round 1, task 3, still open).** Put the exact request and response JSON for each operator route on the PR, plus how tenant and actor are passed.
-- [ ] **Agree the web-tier delegation with Elad before he builds the views (joint, README decision 9).** Elad's proposal:
-  - one bearer token per web operator identity, so the audit actor stays real;
-  - a stated web role that may decide;
+- [ ] **Review Elad's web views, [#57](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/57), into this branch (joint, README decision 9).** They build on his delegation proposal:
+  - each web operator has their own bearer token, held server-side (`scripts.run_web --operators PATH`), so the audit actor is the real person;
+  - only the listed users may decide, and everyone else gets 404;
   - the web tier's CSRF token covers the decision POST.
 
-  Answer on the PR. Don't edit `frontend/`.
+  The tests run your real `create_app(operator_tokens=...)` on a loopback server. Comment on #57 if the delegation should change. Waseem decides whether it merges. Don't edit `frontend/`. Send a PR into Elad's branch instead.
+- [ ] **A route that returns a token's own identity (test first).** Add `GET /operator/identity`, returning the tenant and actor for the bearer. The web tier checks tenants only on the pending records a token can see, so a token mapped to the wrong tenant shows up only once that tenant has a pending request. With this route it can refuse at login. Test: each configured token gets its own identity, and an unknown token gets 401.
+- [ ] **Operator tokens for the served API.** The module-level `app = create_app()` reads no operator tokens, so `uvicorn src.api.app:app` has no approval routes, and a live demo needs a Python host. Add an opt-in file, for example `QA_OPERATOR_TOKENS=PATH` holding JSON `{"token": {"tenant": ..., "actor": ...}}` and kept outside the repository. Test first: unset means no routes, an invalid file fails at startup, and the file's contents never show up in logs.
 - [ ] **The conflict with #53 in `src/api/app.py`.** See the #3 brief, Round 2.
 - [ ] **Nits.**
   - Keep the layering one-way: `store.py` now imports `escalation`. A revocation hook on `Store` would remove that.

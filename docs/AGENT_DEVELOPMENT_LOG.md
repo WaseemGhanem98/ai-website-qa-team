@@ -704,3 +704,9 @@ Focused validation passed with 36 broker, approval, namespace and replay cases. 
 **Checks.** Documentation only: no code or tests changed, and no tests were run.
 
 **Human review.** Elad asked for this change. He has not reviewed the text yet.
+
+**Update, same day: #57.** Elad's operator approval views are open as #57, into #54's branch. The #7 brief's Round 2 now asks Waseem's agent to review #57, which settles or changes decision 9. It also has two API tasks #57 depends on:
+- `GET /operator/identity`, so the web tier can refuse a token mapped to the wrong tenant at login;
+- an opt-in operator tokens file for the served API.
+
+The #12 brief notes that the escalation row can then be shown live in the browser. Documentation only. Human review: none yet.

@@ -29,6 +29,8 @@ Round 1 produced #50–#55, one PR per issue. Elad reviewed each one (comments, 
 
 **Why this order.** The two confirmed bugs come first. #5 is next because it is the longest path to a second finished harness before 2026-12-11. #3's label unblocks #10's multi-worker arms. #6's remaining work waits on the width rule.
 
+**New since Round 2 was written.** Elad's [#57](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/57) adds the web Approvals views on top of #54, and the #7 brief now has two API tasks it needs.
+
 **Merge conflicts to expect.** #53 and #54 both add a `create_app` keyword argument in `src/api/app.py`. Whichever lands second takes the other by merge, never rebase.
 
 **What the agents have not done yet.** None of the #50–#55 dev-log entries records a gstack skill. Install gstack (below) before Round 2, and log which skill ran at each step.
@@ -138,4 +140,4 @@ An agent must not settle these on its own. Raise them on the PR instead.
 6. **Who owns the Assertion contract** that #40 added.
 7. **First model run:** provider, model, budget and run, after the gates in `FIRST_MODEL_LAUNCH_READINESS.md`.
 8. **Width rule for 5 and 7 workers.** `submit_specialists` takes one to three journeys. Options: repeated journeys with different seeds, objectives split within a journey, or a redefined condition. It must be frozen in `PREREGISTRATION.md` before data collection.
-9. **Web-tier delegation to the operator routes (#54).** Elad proposes one bearer token per web operator identity, a stated role that may decide, and CSRF covering the decision POST.
+9. **Web-tier delegation to the operator routes (#54).** Elad built his proposal in [#57](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/57): one bearer token per web operator identity, only the listed operators may decide, and CSRF covers the decision POST. Accept it or change it there.
