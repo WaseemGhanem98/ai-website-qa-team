@@ -12,6 +12,8 @@ from src.control_plane.attempts import Attempt, Batch, TaskRecord
 from src.control_plane.escalation import Escalations
 from src.control_plane.models import Job, JobRequest, Result, State
 
+MAX_ATTEMPTS = 2
+
 TERMINAL = frozenset({State.COMPLETED, State.FAILED, State.TIMED_OUT, State.CANCELLED})
 
 
@@ -159,6 +161,11 @@ class Store:
             raise ValueError("invalid_lease")
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            over_limit = db.execute(
+                "SELECT * FROM jobs WHERE state=? AND attempt>=?", (State.PENDING, MAX_ATTEMPTS)
+            ).fetchall()
+            for exhausted in over_limit:
+                self._set_job(db, exhausted, State.FAILED, error="attempt_limit_reached")
             row = db.execute(
                 "SELECT * FROM jobs WHERE state=? ORDER BY rowid LIMIT 1", (State.PENDING,)
             ).fetchone()
@@ -316,6 +323,8 @@ class Store:
     def _check_resume(db: sqlite3.Connection, row: sqlite3.Row) -> None:
         if row["state"] not in {State.FAILED, State.TIMED_OUT, State.CANCELLED}:
             raise ValueError("job_not_resumable")
+        if row["attempt"] >= MAX_ATTEMPTS:
+            raise ValueError("attempt_limit_reached")
         if row["attempt"]:
             if not row["retry_safe"]:
                 raise ValueError("retry_not_authorized")

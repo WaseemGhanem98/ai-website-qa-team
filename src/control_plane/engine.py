@@ -1,8 +1,9 @@
 import asyncio
 import math
+from collections.abc import Sequence
 
-from src.control_plane.attempts import Attempt
-from src.control_plane.models import Job, Result, State
+from src.control_plane.attempts import Attempt, Batch
+from src.control_plane.models import Job, JobRequest, Journey, Result, State
 from src.control_plane.store import Store
 from src.harnesses.base import Worker
 
@@ -26,6 +27,13 @@ class ControlPlane:
             raise ValueError("duplicate_worker")
         self.workers[worker.name] = worker
         self._available.put_nowait(worker)
+
+    def submit_specialists(self, request: JobRequest, journeys: Sequence[Journey]) -> Batch:
+        """Enqueue one non-retryable specialist per journey, preserving job provenance."""
+        if not journeys or len(journeys) > 3 or len(set(journeys)) != len(journeys):
+            raise ValueError("invalid_specialist_journeys")
+        requests = [request.model_copy(update={"journey": journey}) for journey in journeys]
+        return self.store.fan_out(requests)
 
     async def process_one(self) -> Job | None:
         if not self.workers:
