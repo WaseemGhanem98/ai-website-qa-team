@@ -142,7 +142,10 @@ async def test_real_shop_width_three_scripted_team_plumbing(tmp_path):
     manifest.write_text(
         Manifest(
             version=1,
-            scenarios=(Scenario(id="public-cart", defects=("cart.total_ignores_quantity",)),),
+            scenarios=(
+                Scenario(id="public-cart", defects=("cart.total_ignores_quantity",)),
+                Scenario(id="public-clean", defects=()),
+            ),
         ).model_dump_json()
     )
     plan = Experiment(
@@ -160,6 +163,10 @@ async def test_real_shop_width_three_scripted_team_plumbing(tmp_path):
     run = await run_experiment(plan, scripted_shop(tmp_path / "scratch"), tmp_path / "results")
     for name in ("agents-1", "agents-3"):
         arm = run["arms"][name]
-        assert arm["reliable_trials"] == 1
+        assert arm["reliable_trials"] == 2
         assert (arm["metrics"]["detected"], arm["metrics"]["eligible"]) == (1, 1)
+        assert (arm["metrics"]["clean_with_false_positive"], arm["metrics"]["clean_scenarios"]) == (
+            0,
+            1,
+        )
         assert arm["cost_microusd"] == 0

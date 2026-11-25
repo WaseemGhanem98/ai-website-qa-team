@@ -6,7 +6,6 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-\n
 from typing import Any
 
 import httpx
@@ -521,7 +520,8 @@ def test_evidence_rejection_does_not_claim_the_site_was_clear():
     assert "Rejected by the verifier (1)" in page
     assert "evidence was missing" in page
     assert "found no bug" not in page
-\n
+
+
 def _detected(outcome: str) -> dict[str, Any]:
     return {
         "id": "c" * 32,
