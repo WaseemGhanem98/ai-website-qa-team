@@ -55,9 +55,23 @@ uv run pytest -q tests/evaluation tests/benchmark/test_scoring.py tests/verifica
 - Without a reset, state leaks between the detector's run and the verifier's replay. Always build the offline verifier with `reset=`.
 - Each trial starts browsers. Keep CI trials small (one scenario, one repetition) and run the full matrix locally.
 
-## What's left
+## Round 2 (2026-11-25): continue on #50
 
-- [ ] **A real `prepare` for the shop.** Write `src/evaluation/shop_session.py` (the name is up to you). It is a trusted context manager that, per trial:
+Work on [#50](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/50), branch `milestone/10-shop-evaluation`, from `10c993a`. The Round 1 tasks it finished are ticked below. Elad reviewed it at `10c993a`. The review is a comment on the PR, and the confirmed findings are the tasks here. Use the gstack loop for each task (README, "Test-first with gstack"), and record in the dev log which skill ran.
+
+- [ ] **Review #56 before anything else on this branch.** Elad's [#56](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/56) targets your branch. It runs the baseline task (Round 1, task 2) on the hidden manifest: 10 of 12 seeded scenarios found in every one of 10 repetitions, 0 of 9 clean scenarios with a false positive, 210 of 210 trials reliable, zero cost. It's labeled a **scripted reference**, not a floor, and isn't frozen. One coupling needs your call: `scripts/run_baseline.py` reads the runner's `trial-{run_id}-NNNNNN.json` files and their `reliable` flag to line its scores up with the runner's verdicts. If you'd rather `run_experiment` return per-trial verdicts in its result, add that test-first and say so on #56. Elad will switch. Waseem decides whether #56 merges. An agent doesn't.
+- [ ] **Write down how 5 and 7 workers map onto 3 journeys (joint decision).** `submit_specialists` (#51) takes one to three distinct journeys, so widths 5 and 7 have more workers than journeys. Add an open item to `docs/PREREGISTRATION.md` with the options:
+  - repeated journeys with different seeds;
+  - objectives split within a journey;
+  - a redefined condition.
+
+  Give a recommendation and raise it on the PR. Don't pick one alone (README, decision 8).
+- [ ] **Multi-worker arms, offline.** After #53 carries the "scripted, knows expected values" label into receipts (#3 brief, Round 2), run width 3 with the scripted team worker. Run 5 and 7 once the width rule is agreed. Test first, with one scenario and one repetition in CI. The receipts must say the numbers measure plumbing, not agents.
+- [ ] **Nit: keep the pipeline demo independent of #10.** `scripts/demo_pipeline.py` imports `serve_loopback` from `src.evaluation.shop_session`, which also loads the oracles and the manifest code. Move `serve_loopback` into a small shared module both can import. Add a test that importing `scripts.demo_pipeline` loads no `src.evaluation` module.
+
+## Round 1 tasks (written at `389bff7`)
+
+- [x] **A real `prepare` for the shop.** Done in #50 (`src/evaluation/shop_session.py`). Write `src/evaluation/shop_session.py` (the name is up to you). It is a trusted context manager that, per trial:
   - starts `create_shop(frozenset(scenario.defects))` on free loopback ports;
   - yields an executor that runs the assigned worker through the gateway;
   - submits candidates to a `Verifier` constructed **with a real reset** (as `scripts/demo_pipeline.py` does; the API's verifier deliberately doesn't reset);
@@ -65,9 +79,9 @@ uv run pytest -q tests/evaluation tests/benchmark/test_scoring.py tests/verifica
   - tears everything down.
 
   Test first: one clean and one seeded scenario, with one repetition and width 1, gives 0/1 clean false positives and 1/1 recall.
-- [ ] **A baseline arm that needs no model.** `benchmark.shop.detector:baseline_factory` finds 10 of the 12 seeded defects and has 0 false positives on the clean shop (tests pin `search.drops_last_result` and `cart.discount_applied_twice` as missed). Run it as the floor or control arm through the real `prepare`, and commit the receipt summary as **deterministic baseline numbers, not agent results**.
-- [ ] **Multi-worker arms.** Widths 3, 5 and 7 need the specialist fan-out from #6. Until a model is approved, exercise them with the scripted team agent from #3. The numbers measure the plumbing, and the receipt must say so.
-- [ ] **Preregistration.** Before any paid trial, write `docs/PREREGISTRATION.md`:
+- [x] **A baseline arm that needs no model.** Done in Elad's #56 (`scripts/run_baseline.py`). The result is labeled a scripted reference and isn't frozen. `benchmark.shop.detector:baseline_factory` finds 10 of the 12 seeded defects and has 0 false positives on the clean shop (tests pin `search.drops_last_result` and `cart.discount_applied_twice` as missed). Run it as the floor or control arm through the real `prepare`, and commit the receipt summary as **deterministic baseline numbers, not agent results**.
+- [ ] **Multi-worker arms.** Moved to Round 2. Widths 3, 5 and 7 need the specialist fan-out from #6. Until a model is approved, exercise them with the scripted team agent from #3. The numbers measure the plumbing, and the receipt must say so.
+- [x] **Preregistration.** Draft in #50. The width rule (Round 2) and attribution are still open. Before any paid trial, write `docs/PREREGISTRATION.md`:
   - frozen benchmark commit and manifest hash;
   - arms and per-trial budget;
   - matching and missing-data rules;

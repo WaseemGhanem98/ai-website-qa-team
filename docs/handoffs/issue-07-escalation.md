@@ -75,10 +75,39 @@ uv run pytest -q tests/control_plane tests/api tests/harnesses
 - Approval state lives in its own tables (`approvals`, `approval_events`, `approval_cancelled_attempts`). If it shares the queue's SQLite file, use the same transaction helper (`policy_db.transaction`) so attempt fencing stays atomic.
 - Expiry is checked against `time()`. Don't sleep in tests: patch the clock the way `tests/control_plane/test_governance.py::test_approval_scope_deny_expiry_and_cancel_survive_restart` does (`monkeypatch.setattr("src.control_plane.escalation.time", ...)`).
 
-## What's left
+## Round 2 (2026-11-25): continue on #54
 
-- [ ] **Cancel revokes grants.** Test first: request an approval for a running job's attempt, cancel the job through `ControlPlane.cancel`, and assert `consume` now raises and `history` shows the revocation. Then wire `cancel_attempt` into the cancel path. Mutation check: remove the call and the test must fail.
-- [ ] **Operator routes in `src/api/app.py`,** matching the proposal in `BUDGET_AND_ESCALATION.md`. Tests first, with `TestClient`:
+Work on [#54](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/54), branch `milestone/07-operator-escalation`, from `a8cb961`. The Round 1 tasks it finished are ticked below. Elad reviewed it at `a8cb961`. The review is a comment on the PR, and the confirmed findings are the tasks here. Use the gstack loop for each task (README, "Test-first with gstack"), and record in the dev log which skill ran.
+
+- [ ] **Fix: a legacy grant can still be used after its attempt ends (confirmed).** Cancellation revokes legacy grants (`require_live_attempt=False`), but a timeout, failure or completion doesn't. So a worker that timed out because it ignored the stop could still spend an approved grant. It was already true on #44. Reproduction (`PYTHONPATH=.`):
+
+  ```python
+  store = Store(db); job = store.create(JobRequest(target_url="http://127.0.0.1:8001", authorized=True))
+  _, attempt = store.claim_attempt("w", lease_seconds=60)
+  esc = Escalations(store.path, require_live_attempt=False)
+  scope = ApprovalScope("t", job.id, "w", attempt.number, "fixture", "r", 0)
+  key = esc.request(scope, ttl_seconds=60); esc.decide(key, tenant="t", actor="op", decision="approved")
+  store.finish(attempt, State.TIMED_OUT, error="timeout")
+  esc.consume(key, scope)   # succeeds; it should raise approval_unavailable
+  ```
+
+  Test first: parametrize over timed out, failed and completed. Then revoke unused grants in the same transaction as every terminal write of a running attempt, not only on cancel. The alternative is to document legacy mode as cancel-only, which is weaker. Mutation check: remove the revoke, and the test must fail.
+- [ ] **Post the route shape for Elad (Round 1, task 3, still open).** Put the exact request and response JSON for each operator route on the PR, plus how tenant and actor are passed.
+- [ ] **Agree the web-tier delegation with Elad before he builds the views (joint, README decision 9).** Elad's proposal:
+  - one bearer token per web operator identity, so the audit actor stays real;
+  - a stated web role that may decide;
+  - the web tier's CSRF token covers the decision POST.
+
+  Answer on the PR. Don't edit `frontend/`.
+- [ ] **The conflict with #53 in `src/api/app.py`.** See the #3 brief, Round 2.
+- [ ] **Nits.**
+  - Keep the layering one-way: `store.py` now imports `escalation`. A revocation hook on `Store` would remove that.
+  - Add a comment that `removeprefix("Bearer ")` is case-sensitive on purpose.
+
+## Round 1 tasks (written at `389bff7`)
+
+- [x] **Cancel revokes grants.** Done in #54. Elad's mutation check confirmed it. Other terminal states are in Round 2. Test first: request an approval for a running job's attempt, cancel the job through `ControlPlane.cancel`, and assert `consume` now raises and `history` shows the revocation. Then wire `cancel_attempt` into the cancel path. Mutation check: remove the call and the test must fail.
+- [x] **Operator routes in `src/api/app.py`,** Done in #54 (`src/api/operator.py`, a bearer-to-tenant and actor map). matching the proposal in `BUDGET_AND_ESCALATION.md`. Tests first, with `TestClient`:
   - list pending for one tenant only;
   - approve and deny;
   - 404 for another tenant's ID;
@@ -86,13 +115,13 @@ uv run pytest -q tests/control_plane tests/api tests/harnesses
   - history ordered with actor and time.
 
   Tenant and actor are request fields the **web tier** supplies. The API has no user authentication of its own today, and the web tier owns login, sessions and CSRF (`frontend/web/app.py`). So decide, and write down in the PR, how the API trusts the web tier. One option is a shared operator token read from an environment variable and compared in constant time, with the API bound to loopback. This is an API schema and security change, so it needs Elad's review.
-- [ ] **Hand the shape to Elad.** Once the routes exist, post on the PR:
+- [ ] **Hand the shape to Elad.** Still open. Moved to Round 2. Once the routes exist, post on the PR:
   - the exact request and response JSON;
   - how tenant and actor are passed;
   - how the web tier should authenticate.
 
   Elad builds the web views (list pending, approve and deny buttons, expiry shown) and the end-to-end expiry test in `tests/frontend/`. Don't edit `frontend/`.
-- [ ] **One escalation the demo can show.** #12 needs "one human escalation" shown live. Use a scripted, zero-cost worker that requests approval before a named action, so the demo doesn't depend on a model run. Make it a test in `tests/control_plane/`: the worker blocks until approval, proceeds on approve, and stops on deny or expiry.
+- [x] **One escalation the demo can show.** Done in #54 (`python -m scripts.demo_escalation`). #12 needs "one human escalation" shown live. Use a scripted, zero-cost worker that requests approval before a named action, so the demo doesn't depend on a model run. Make it a test in `tests/control_plane/`: the worker blocks until approval, proceeds on approve, and stops on deny or expiry.
 
 ## Don't
 

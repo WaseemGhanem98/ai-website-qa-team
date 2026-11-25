@@ -44,9 +44,29 @@ uv run pytest -q tests/integration
 - A job on this benchmark finishes in under a second, too fast to cancel by hand. Show cancellation through the tests (`test_owner_can_cancel_a_pending_job`) or by stopping the API's dispatcher.
 - On macOS the isolation tests skip. Run the isolated mock Cart demo on Linux x86_64, or say it wasn't shown.
 
-## What's left
+## Round 2 (2026-11-25): continue on #52
 
-- [ ] **Rewrite `docs/DEMO_PLAN.md`** against what exists. For each item the issue names, say whether it is **shown live**, **shown by a test run**, or **not done**:
+Work on [#52](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/52), branch `milestone/12-demo-rehearsal`, from `bf1a987`. The Round 1 tasks it finished are ticked below. Elad reviewed it at `bf1a987`. The review is a comment on the PR, and the confirmed findings are the tasks here. Use the gstack loop for each task (README, "Test-first with gstack"), and record in the dev log which skill ran.
+
+- [ ] **Fix: `demo_check` passes when tests are skipped (confirmed).** Pytest exits 0 when tests are skipped, so a Mac rehearsal reports success without the Linux-only supervisor-death evidence the plan presents. Reproduction on macOS:
+
+  ```text
+  $ uv run pytest -q -ra tests/control_plane/test_lifecycle.py
+  SKIPPED [1] tests/control_plane/test_lifecycle.py:212: Linux parent-death signal
+  14 passed, 1 skipped     # exit 0
+  ```
+
+  Test first: a demo step whose pytest run skips one test makes `demo_check` fail, unless that skip is on an explicit per-platform allow-list. Have pytest write a JUnit XML report and count the skips from it. Mutation check: remove the skip check, and the test must fail.
+- [ ] **Print the rehearsed commit.** Have `demo_check` print `git rev-parse HEAD` and whether the tree is dirty, so the dev-log record follows from its output. Test first.
+- [ ] **Nit: run `scripts/check_browser.py` as a module** (`-m scripts.check_browser`), as the other steps do.
+- [ ] **Rehearse again after #39's readiness commits are in the base.** Those commits make each server answer with its own marker and stop the run as soon as a server exits. Record the commit and the result in the dev log.
+- [ ] **Keep the evidence table current as PRs land.** Since `bf1a987`:
+  - #54 added `scripts.demo_escalation`, a scripted zero-cost approval demo;
+  - #56 has scripted-reference numbers on the hidden manifest. Present them as deterministic reference numbers, never as agent results.
+
+## Round 1 tasks (written at `389bff7`)
+
+- [x] **Rewrite `docs/DEMO_PLAN.md`** Done in #52. against what exists. For each item the issue names, say whether it is **shown live**, **shown by a test run**, or **not done**:
   - two harnesses;
   - lifecycle;
   - gate;
@@ -56,8 +76,8 @@ uv run pytest -q tests/integration
   - reliability.
 
   Today the honest answers include: the production harness is not done (#5); the escalation API is not done (#7); and there is no model-backed comparison. Don't write planned items as shown.
-- [ ] **A rehearsal script,** `scripts/demo_check.py` (or a pytest marker), that starts every demo step from a clean checkout and fails loudly if a step doesn't come up. Reuse the readiness pattern from Elad's #39: each server must answer with its own marker, distinct ports, and stop as soon as a server exits. Rehearse once and record the commit and result in the dev log.
-- [ ] **Assessment section.** One table of every final claim, each pointing to its receipt:
+- [x] **A rehearsal script,** Done in #52 (`scripts/demo_check.py`). See the skip fix in Round 2. `scripts/demo_check.py` (or a pytest marker), that starts every demo step from a clean checkout and fails loudly if a step doesn't come up. Reuse the readiness pattern from Elad's #39: each server must answer with its own marker, distinct ports, and stop as soon as a server exits. Rehearse once and record the commit and result in the dev log.
+- [x] **Assessment section.** Done in #52 ("Evidence and remaining work"). Keep it current (Round 2). One table of every final claim, each pointing to its receipt:
   - a test name;
   - a CI run URL;
   - a commit;
@@ -69,7 +89,7 @@ uv run pytest -q tests/integration
   - journey-level attribution;
   - ADR-011;
   - no OS egress isolation.
-- [ ] **Reflections.** Each member writes their own. **An agent must not draft Waseem's or Elad's reflection.** Make a template with headings only, at `docs/reflections/README.md`. Optionally add a factual timeline from `docs/AGENT_DEVELOPMENT_LOG.md` (human corrections, failures, reversals) for each person to draw on.
+- [x] **Reflections.** Template done in #52 (headings only). Each member writes their own. **An agent must not draft Waseem's or Elad's reflection.** Make a template with headings only, at `docs/reflections/README.md`. Optionally add a factual timeline from `docs/AGENT_DEVELOPMENT_LOG.md` (human corrections, failures, reversals) for each person to draw on.
 
 ## Don't
 

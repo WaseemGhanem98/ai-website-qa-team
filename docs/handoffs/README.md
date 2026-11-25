@@ -11,10 +11,29 @@ Waseem asked for these on 2026-11-24, for his Codex agents. There is one brief p
 Each brief can be given to an agent on its own:
 
 ```text
-Read AGENTS.md, then docs/handoffs/README.md, then docs/handoffs/issue-07-escalation.md. Do the first unchecked task in its "What's left" list, test-first, using the gstack skills in "Test-first with gstack".
+Read AGENTS.md, then docs/handoffs/README.md, then docs/handoffs/issue-07-escalation.md. Check out the branch its "Round 2" section names. Do the first unchecked Round 2 task, test-first, using the gstack skills in "Test-first with gstack".
 ```
 
-| Issue | Brief | Where it stands |
+## Round 2 (2026-11-25): one agent per PR
+
+Round 1 produced #50–#55, one PR per issue. Elad reviewed each one (comments, not approvals). Each brief now has a **Round 2** section with the PR's branch, the Round 1 tasks it finished, and the next tasks. The tasks are Elad's confirmed findings, each with its reproduction or the test to write first. Continue on the PR's own branch. Don't start again from #44.
+
+| Order | Brief | Continue on | First task | Blocked on |
+|---|---|---|---|---|
+| 1 | [#7](issue-07-escalation.md) | #54 | Fix: a legacy grant stays usable after its attempt times out (confirmed) | Nothing |
+| 1 | [#12](issue-12-demo.md) | #52 | Fix: `demo_check` passes when tests are skipped (confirmed) | Nothing |
+| 2 | [#5](issue-05-production-harness.md) | #55 | Answer Elad's four isolation questions in the design note | Nothing. The transport after it waits on the joint design decision |
+| 3 | [#3](issue-03-team-harness.md) | #53 | Carry a "scripted, knows expected values" label into receipts | Nothing |
+| 3 | [#10](issue-10-evaluation.md) | #50 | Review Elad's #56 (scripted reference on the hidden manifest) | Width rule for 5 and 7 workers (decision 8) |
+| 4 | [#6](issue-06-supervision.md) | #51 | Copy specialist requests with `model_copy`, with a field-coverage test | Widths 5 and 7 wait on decision 8 |
+
+**Why this order.** The two confirmed bugs come first. #5 is next because it is the longest path to a second finished harness before 2026-12-11. #3's label unblocks #10's multi-worker arms. #6's remaining work waits on the width rule.
+
+**Merge conflicts to expect.** #53 and #54 both add a `create_app` keyword argument in `src/api/app.py`. Whichever lands second takes the other by merge, never rebase.
+
+**What the agents have not done yet.** None of the #50–#55 dev-log entries records a gstack skill. Install gstack (below) before Round 2, and log which skill ran at each step.
+
+| Issue | Brief | Where it stood at `389bff7`, before Round 1 |
 |---|---|---|
 | #3 Team-built harness | [issue-03-team-harness.md](issue-03-team-harness.md) | Built and tested offline. Needs review and merge, plus an opt-in way to register it for every journey. |
 | #5 Production harness | [issue-05-production-harness.md](issue-05-production-harness.md) | Instructor accepted Codex CLI by default. Only a mock-backed adapter exists. The isolation design is the next step. |
@@ -83,10 +102,11 @@ Elad's PRs that are **not** in #44 yet:
 | #46 | Web report drops the "not independently verified" banner once the verifier has reported | `web/rejected-claims` |
 | #47 | Outside-user session protocol (`docs/OUTSIDE_USER_SESSION.md`) | `e2e/documented-quickstart` |
 | #48 | Tests for nine security checks nothing exercised | `integration/release-readiness` |
+| #56 | Scripted-reference runner (`scripts/run_baseline.py`) and its hidden-manifest result | `milestone/10-shop-evaluation` (#50) |
 
 ## Current PR map
 
-Open PRs as of 2026-11-24. Nothing has merged to `main` since #13 and #14 on 2026-11-22.
+Open PRs as of 2026-11-25. Nothing has merged to `main` since #13 and #14 on 2026-11-22.
 
 ```text
 main
@@ -96,6 +116,8 @@ main
 │   │   └── #36 → #38 → #39 → #47               Elad: web journeys → login limit → quickstart → protocol
 │   │             #38 → #41 → #46               Elad: rejected claims → detector label
 │   └── #40 → #42 → #44                         Waseem: drafts (attribution → mock broker → first-model preflight)
+│                     └── #49–#55               into #44: these briefs (#49, Elad) and Round 1 (#50–#55, Waseem)
+│                         └── #50 → #56         Elad: scripted-reference runner, into #50's branch
 ├── #37 docs/instructor-approval        Elad: records the instructor's approval
 ├── #15 #16 #17 #18 #22 #28             component PRs; #32 already contains them
 ├── #19–#21 #23 #24 #26 #27 #29–#31     the same, stacked; #32 contains them too
@@ -115,3 +137,5 @@ An agent must not settle these on its own. Raise them on the PR instead.
 5. **ADR-011,** verification isolation for targets with global server state.
 6. **Who owns the Assertion contract** that #40 added.
 7. **First model run:** provider, model, budget and run, after the gates in `FIRST_MODEL_LAUNCH_READINESS.md`.
+8. **Width rule for 5 and 7 workers.** `submit_specialists` takes one to three journeys. Options: repeated journeys with different seeds, objectives split within a journey, or a redefined condition. It must be frozen in `PREREGISTRATION.md` before data collection.
+9. **Web-tier delegation to the operator routes (#54).** Elad proposes one bearer token per web operator identity, a stated role that may decide, and CSRF covering the decision POST.

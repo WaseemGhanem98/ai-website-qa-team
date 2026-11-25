@@ -46,9 +46,20 @@ uv run pytest -q tests/harnesses tests/control_plane/test_mock_broker.py tests/i
 - On macOS none of the namespace tests run. Use the Docker recipe in `HANDOFF_TO_WASEEM.md` section 5, with `--platform linux/amd64 --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined`, and `apt-get install bubblewrap` as root.
 - Codex's event stream can include command, file, search and MCP events. Treat any of them other than the gateway's own MCP tools as a policy violation, not as data.
 
-## What's left
+## Round 2 (2026-11-25): continue on #55
 
-- [ ] **Isolation design note, before any code.** Write `docs/PRODUCTION_HARNESS_ISOLATION.md`, proposing how Codex CLI runs inside the same bwrap sandbox. Cover:
+Work on [#55](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/55), branch `milestone/05-production-design`, from `5457141`. The Round 1 tasks it finished are ticked below. Elad reviewed it at `5457141`. The review is a comment on the PR, and the confirmed findings are the tasks here. Use the gstack loop for each task (README, "Test-first with gstack"), and record in the dev log which skill ran.
+
+- [ ] **Answer Elad's four design questions in `docs/PRODUCTION_HARNESS_ISOLATION.md`.** Docs only. This is the longest path to a second finished harness, so do it first.
+  1. **Model access without the key.** The Codex CLI makes its own HTTPS calls. Name the local broker endpoint it uses as its provider base URL, and the exact CLI configuration that points it there. The broker holds the key, applies the budget hold and forwards. Say what happens if the CLI tries the real provider host directly: no route in the namespace, and the attempt counts as a violation.
+  2. **The intended host.** The isolated launcher fails closed on arm64, and hosted CI skips the namespace tests. Name the machine for the real run (architecture, kernel, bubblewrap version), as `FIRST_MODEL_LAUNCH_READINESS.md` does for the mock run.
+  3. **The CLI's own settings.** Which sandbox and approval-policy settings it starts with, and which built-in tools are off. Enforcement stays out of process. Pinning these too makes a misconfiguration show up as a refused event rather than a silent capability.
+  4. **Violations.** A test-ready list of event types that stop the attempt (shell, file write, MCP, search and so on). Say how each is recorded: the final state, a specific error code, and whether it shows in the report.
+- [ ] **Offline Codex transport with a fake binary.** Still blocked until Elad and Waseem agree the design (Round 1, task 2). The four answers above become its first tests.
+
+## Round 1 tasks (written at `389bff7`)
+
+- [x] **Isolation design note, before any code.** Drafted in #55 and under joint review. Elad's questions are in Round 2. Write `docs/PRODUCTION_HARNESS_ISOLATION.md`, proposing how Codex CLI runs inside the same bwrap sandbox. Cover:
   - which binary and config are mounted;
   - how its built-in shell, file and MCP tools are disabled or kept from reaching the host;
   - how the only browser is Elad's gateway, reached through the broker socket (an MCP server exposing `observe` and `activate`);

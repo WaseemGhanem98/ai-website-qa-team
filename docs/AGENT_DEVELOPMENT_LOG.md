@@ -694,3 +694,13 @@ Focused validation passed with 36 broker, approval, namespace and replay cases. 
 **Change.** `docs/handoffs/README.md` now has a "Test-first with gstack" section with install commands, Codex invocation names, and the evidence each step leaves in this log. The sample prompt points to it. Docs only, no tests run.
 
 **Human review.** None yet.
+
+## Episode: Round 2 handoff briefs (2026-11-25, Elad, Claude Code)
+
+**Specification.** Elad asked for organized handoffs for Waseem's agents after #50–#55. Each brief in `docs/handoffs/` now has a "Round 2" section. It names the PR branch to continue on and ticks the Round 1 tasks that PR finished. It turns Elad's review comments on #50–#55 into test-first tasks. The two confirmed findings carry their reproductions: legacy grants usable after timeout (#54) and `demo_check` passing on skipped tests (#52). The README gained an ordered Round 2 table, #56 in the PR map, and joint decisions 8 (width rule for 5 and 7 workers) and 9 (web-tier delegation to the operator routes).
+
+**Sources.** The PR diffs' file lists and Elad's review comments at `10c993a`, `6576c3e`, `bf1a987`, `fbd6463`, `a8cb961` and `5457141`. A Round 1 task is ticked only where the PR's diff contains it.
+
+**Checks.** Documentation only: no code or tests changed, and no tests were run.
+
+**Human review.** Elad asked for this change. He has not reviewed the text yet.
