@@ -1,15 +1,60 @@
-# Demonstration plan
+# December 11 demonstration plan
 
-## Current foundation demo
+The course workload is the approved localhost website QA benchmark. The presentation shows the working offline system, its evidence and its release limits. Keep the demo on localhost with synthetic credentials. **NOT READY FOR API KEY.**
 
-Follow README setup; start healthy fixture and one API worker, then run `uv run python scripts/demo.py`. Show health/OpenAPI, PENDING → RUNNING → COMPLETED transition events, `passed` result, PNG and trace paths. Restart fixture with `BENCHMARK_BROKEN_LOGIN=1`, submit a fresh job, show `bug_candidate`, expected/observed mismatch and explicit unverified status. Open local trace with `uv run playwright show-trace <path>` if needed; do not commit it.
+## Operator rehearsal
 
-Show API rejection of an external target, missing consent and missing results. Run regression tests to demonstrate timeout/failure/cancel/resume behavior without invoking a model. These tests are deterministic fixtures; describe them as such. Do not present current candidate JSON as a final independently verified QA report.
+Use a clean checkout of the integrated candidate and the locked Python 3.12 environment. Install the repository's pinned Playwright Chromium before going offline. Run these commands from the repository root:
 
-## Final planned demonstration
+```bash
+uv run --offline --no-sync python -m scripts.demo_check
+# On the validated Ubuntu host, require the isolated mock demonstration too:
+uv run --offline --no-sync python -m scripts.demo_check --isolated
+```
 
-An outside-class user opens the UI, authorizes a staging target, selects journeys, starts a job and follows progress. Show two finished harness types, queued parallel specialists, process monitor/kill/resume, bounded spending, one human escalation, independent reproduction that rejects a false candidate, and an evidence-linked final report. Present matched single/multi measurements and repeated-run reliability including unsuccessful attempts. End with trust boundaries, limitations, individual reflections and actual human corrections to agent-built code.
+The command prints the rehearsed Git revision and dirty status, then checks pytest JUnit evidence before running the pipeline. An unexpected skip fails the rehearsal. On macOS only, the default rehearsal may omit the named Linux parent-death test and explicitly prints that the evidence is absent. Isolated mode accepts zero skips. The quickstart test drives the documented service commands and browser session. The later #39 delta improves service-specific readiness, distinct ports and early failure reporting. Review and apply its unique patch once before final rehearsal. The namespace-dependent tests require a compatible Linux host. Read their results and treat each skip as missing evidence.
 
-## Rehearsal and fallback
+For the live UI, follow [the web quickstart](WEB_FRONTEND.md#run-it) with an authorized local seeded Cart target and disposable account. Confirm the three service ports identify the right processes before opening the browser. If any step fails, show the actual failure and, where useful, a dated sanitized receipt from an earlier passing run. Preserve browser sandboxing.
 
-Elad owns fixture/browser/evidence; Waseem owns lifecycle/ledger/evaluation. Reset fixture and isolate trial state before rehearsal. Verify Chromium sandbox and port availability. If browser launch fails, report the actual failure and use saved sanitized receipts only as historical evidence; do not simulate a live success. If paid access is unavailable, show deterministic infrastructure and explicitly mark live harness demonstration incomplete. No unsanctioned third-party website is a fallback.
+## Presenter script
+
+1. **One minute — tenant and job.** Sign into the localhost web UI with a disposable account, start a Cart job and identify its detector stage. Explain that the default web demonstration uses the deterministic baseline.
+2. **Two minutes — evidence and verification.** Show the expected $24.00 total and observed $12.00 total, independently repeated on the seeded shop. Open the verifier screenshot. Show the clean counterpart by running `scripts.demo_pipeline` and inspect its unresolved or rejected claim.
+3. **Two minutes — Control Plane and budget.** Show the lifecycle test receipts for queued work, process cancellation, timeout, restart and stale-attempt fencing. On the validated Ubuntu host, run or show the isolated mock Cart test. A trusted broker holds cost before each mock I/O and settles 44 micro-USD of synthetic usage for four mock turns.
+4. **One minute — assessment.** Explain the separate journey-level and replay-bound policies. Show the evidence table and state which items still require human participation. Clearly label scripted and deterministic outcomes.
+
+## Evidence and remaining work
+
+| Claim | Evidence at the #44 baseline | Presentation |
+|---|---|---|
+| Local web job reaches a verified Cart report with screenshots | `tests/integration/test_documented_quickstart.py` | Show live after rehearsal |
+| Clean fixture produces no verified finding | `scripts/demo_pipeline.py`; clean parametrization of `test_isolated_control_plane_launch_publishes_cart_assertion` | Show command and report |
+| Unrelated seeded discount does not yield quantity-assertion credit | Discount parametrization of the isolated Cart test | Show test receipt |
+| Lifecycle and stale attempts | `tests/control_plane/test_lifecycle.py` | Show test receipt; normal jobs finish too quickly for a reliable manual cancel |
+| Ledger and conservative failed-request accounting | `tests/control_plane/test_mock_broker.py`, `tests/control_plane/test_first_model_policy.py` | Show test receipts and note synthetic usage |
+| Escalation | Scoped Python approval and exact-run mock grant exist. #54 offers the offline escalation script and opt-in operator API. #57 proposes the web view. | Run `uv run --offline --no-sync python -m scripts.demo_escalation` after #54 is integrated. Web escalation awaits joint identity and client review |
+| Two finished harnesses | Team harness and mock Cart path exist. #5 transport awaits joint isolation review. | Report current status |
+| Matched model comparison and reliability | Runner and public fixture tests exist in #50. Elad’s #56 records a scripted reference with 10/12 seeded detections, 0/9 clean false positives and 210/210 reliable trials under journey-oracle credit. | Label #56’s result as scripted reference and show its denominators. The matched real-model comparison is pending |
+| Hosted check | [#44 Actions](https://github.com/WaseemGhanem98/ai-website-qa-team/actions/runs/45326475442) | Namespace cases skipped in hosted CI; use the Linux local evidence |
+
+The default web verifier retains journey-level credit, whose strict expected failure illustrates unrelated-claim attribution. Replay-bound credit is an opt-in Cart pilot with a separate policy. The default API verifier uses fresh contexts and does not reset shared shop state (ADR-011). The validated Linux detector and Chromium namespaces protect the offline mock Cart path. The arm64 launcher limitation, verified provider egress, dedicated resource limits and credential brokerage remain open.
+
+## Human participation before December 11
+
+- Waseem and Elad review and agree on the integration chain, attribution policy/ownership, production isolation and authenticated escalation frontend contract.
+- Rehearse the final integrated SHA on the presentation host and retain dated sanitized output. Keep outside-user onboarding separate. Use the [#47 consent and task protocol](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/47) and record results only after a real consented participant completes the session.
+- Each teammate writes their own reflection using [the template](reflections/README.md). No outside-user evidence or personal reflection has been supplied here.
+- Any future paid run requires passing the [launch gates](FIRST_MODEL_LAUNCH_READINESS.md) and explicit approval for the exact run, provider, model and cap.
+
+## Pending source integration
+
+| PR | Integration decision after review |
+|---|---|
+| #39 at `4c59bd7` | Apply only the unique quickstart title/readiness deltas after `68ea434`. The original quickstart and #38 dependency already appear in #44. |
+| #45 at `b9ff773` | Reconcile Elad's PRD rows with the current #44 evidence and leave Waseem's separately reviewed rows intact. |
+| #46 at `8ce2712` | Apply the detector-section labeling delta after the already replayed #41 changes. Preserve #44's rejection wording. Retest the quickstart with the new label. |
+| #47 at `cb8a472` | Use its unique outside-user protocol after #39. A participant session still needs an actual operator and consent. |
+| #48 at `d651d1c` | Review and apply the unique guard tests, preserving #44's assertion and report checks during test-file overlap resolution. |
+| #49 at `911d222` | The briefs are documentation atop #44, with names and statuses pinned to that base. Keep factual implementation status in the milestone PRs and avoid reapplying #44. |
+
+The base stack remains #32 → #40 → #42 → #44. Review its pinned heads in order. Then bring in each accepted unique source delta and the focused milestone changes once. Joint approval is required before any merge; component PRs already replayed into #32 should not be merged again.
