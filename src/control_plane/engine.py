@@ -32,15 +32,7 @@ class ControlPlane:
         """Enqueue one non-retryable specialist per journey, preserving job provenance."""
         if not journeys or len(journeys) > 3 or len(set(journeys)) != len(journeys):
             raise ValueError("invalid_specialist_journeys")
-        requests = [
-            JobRequest(
-                target_url=request.target_url,
-                authorized=request.authorized,
-                timeout_seconds=request.timeout_seconds,
-                journey=journey,
-            )
-            for journey in journeys
-        ]
+        requests = [request.model_copy(update={"journey": journey}) for journey in journeys]
         return self.store.fan_out(requests)
 
     async def process_one(self) -> Job | None:

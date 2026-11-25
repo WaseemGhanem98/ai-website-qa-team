@@ -99,3 +99,35 @@ def test_dispatch_quarantines_already_queued_legacy_attempt_at_cap(tmp_path):
     claimed, _ = store.claim_attempt("fixture", lease_seconds=30)
     assert claimed.id == fresh.id
     assert store.get(legacy.id).error_code == "attempt_limit_reached"
+
+
+def test_specialists_copy_every_request_field(tmp_path, monkeypatch):
+    class FutureRequest(JobRequest):
+        provenance_hint: str
+
+    store = Store(str(tmp_path / "jobs.db"))
+    request = FutureRequest(
+        target_url="http://127.0.0.1:8011",
+        authorized=True,
+        timeout_seconds=42,
+        journey="login",
+        provenance_hint="preserve me",
+    )
+    captured = []
+    original = store.fan_out
+
+    def capture(requests):
+        captured.extend(requests)
+        return original(
+            [JobRequest(**r.model_dump(include=set(JobRequest.model_fields))) for r in requests]
+        )
+
+    monkeypatch.setattr(store, "fan_out", capture)
+    batch = ControlPlane(store).submit_specialists(request, ("cart", "search"))
+    assert [child.journey for child in captured] == ["cart", "search"]
+    for child in captured:
+        for field in type(request).model_fields.keys() - {"journey"}:
+            assert getattr(child, field) == getattr(request, field)
+    for task in batch.tasks:
+        for field in JobRequest.model_fields.keys() - {"journey"}:
+            assert getattr(task.job.request, field) == getattr(request, field)

@@ -678,3 +678,7 @@ Focused validation passed with 36 broker, approval, namespace and replay cases. 
 ## Issue #6 specialist supervision and attempt ceiling
 
 Red: `pytest -q tests/control_plane/test_specialists.py -k capped` returned 200 on a third public dispatch request. The queued-legacy regression also dispatched an over-cap job before the claim guard existed. Installed a two-attempt ceiling in resume and the transactional dispatcher. Added a three-journey batch on the existing queue. A real shop subprocess completes its Cart check while a sibling crashes and another is killed after a hang. Reopening the database preserves child provenance and the completed finding, and the expired child cannot publish. The focused lifecycle and specialist tests passed. Mutation: deleting the resume guard reproduced the HTTP 200. Guard restored. Human review: none yet.
+
+## Issue #6 Round 2 specialist request preservation
+
+Elad identified manual request copying as a future-field risk. Red: `pytest -q tests/control_plane/test_specialists.py -k copy_every` failed because the reconstructed request dropped a synthetic future field. Green: the same test passed with `model_copy(update={"journey": journey})`. Tests also exercise persisted values for every currently declared field. The three-distinct-journey cap, attempt fencing and retry behavior are unaffected. Manual test-first and diff review substituted for unavailable gstack. Widths five and seven await joint preregistration.
