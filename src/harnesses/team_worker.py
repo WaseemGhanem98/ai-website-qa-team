@@ -1,6 +1,7 @@
 """Project team harness results onto the V2 supervisor and verifier contracts."""
 
 import asyncio
+from collections.abc import Callable
 from pathlib import Path
 from uuid import UUID
 
@@ -12,11 +13,18 @@ from src.verification.candidates import CandidateError, candidate_from_evidence
 
 
 class TeamAgentWorker:
-    name = "team-agent-login"
+    name = "team-agent"
 
-    def __init__(self, harness: AgentHarness, *, gateway_artifacts: Path | None = None):
+    def __init__(
+        self,
+        harness: AgentHarness | Callable[[Job], AgentHarness],
+        *,
+        gateway_artifacts: Path | None = None,
+    ):
         if gateway_artifacts is None and (
-            harness.model.pricing.reservation or harness.limits.cost_microusd
+            not isinstance(harness, AgentHarness)
+            or harness.model.pricing.reservation
+            or harness.limits.cost_microusd
         ):
             raise ValueError("v1_result_requires_zero_cost")
         self.harness = harness
@@ -32,7 +40,8 @@ class TeamAgentWorker:
         self._active[task.id] = current
         self._states[task.id] = "running"
         try:
-            result = await self.harness.run(
+            harness = self.harness if isinstance(self.harness, AgentHarness) else self.harness(task)
+            result = await harness.run(
                 Assignment(
                     job_id=UUID(task.id),
                     attempt=task.attempt,

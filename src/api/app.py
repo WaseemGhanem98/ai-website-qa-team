@@ -21,16 +21,24 @@ def create_app(
     artifacts: Path | None = None,
     concurrency: int | None = None,
     benchmark: Literal["login-fixture", "shop"] | None = None,
+    shop_detector: Literal["baseline", "scripted-team"] | None = None,
 ) -> FastAPI:
     kind = benchmark or os.environ.get("QA_BENCHMARK_KIND", "login-fixture")
     if kind not in ("login-fixture", "shop"):
         raise ValueError("QA_BENCHMARK_KIND must be login-fixture or shop")
+    detector = shop_detector or os.getenv("QA_SHOP_DETECTOR", "baseline")
+    if detector not in {"baseline", "scripted-team"} or (
+        detector == "scripted-team" and kind != "shop"
+    ):
+        raise ValueError("invalid_shop_detector")
     # Shop mode runs the no-cost baseline detector for every journey.
     factory, label = (
         ("benchmark.shop.detector:baseline_factory", "baseline-detector")
         if kind == "shop"
         else ("src.control_plane.process_entry:login_factory", "deterministic-playwright-login")
     )
+    if detector == "scripted-team":
+        factory, label = "src.harnesses.scripted_shop:scripted_factory", "scripted-team"
     origin = benchmark_url or os.environ.get("QA_BENCHMARK_URL") or "http://127.0.0.1:8001"
     origin = JobRequest(target_url=origin, authorized=True).target_url
     database = db_path or os.environ.get("QA_DB") or "var/qa.sqlite3"
@@ -84,7 +92,7 @@ def create_app(
             raise HTTPException(422, "Target differs from configured benchmark")
         if kind == "login-fixture" and request.journey != "login":
             raise HTTPException(422, "The login fixture only supports the login journey")
-        return store.create(request, retry_safe=True)
+        return store.create(request, retry_safe=detector == "baseline")
 
     @app.get("/jobs/{identifier}", response_model=Job)
     def get_job(identifier: str) -> Job:

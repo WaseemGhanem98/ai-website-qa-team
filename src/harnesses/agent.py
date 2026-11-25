@@ -245,7 +245,7 @@ class AgentHarness:
             if response.name == "observe" and not args:
                 step = "Observe benchmark"
                 _event(trace, "action_started", action_id=action_id, tool="observe")
-                observation = await browser.observe()
+                raw_observation = await browser.observe()
             elif (
                 response.name == "activate"
                 and set(args) == {"control"}
@@ -256,12 +256,12 @@ class AgentHarness:
                 _event(
                     trace, "action_started", action_id=action_id, tool="activate", control=control
                 )
-                observation = await browser.activate(control)
+                raw_observation = await browser.activate(control)
                 activations.append(action_id)
             else:
                 raise HarnessError("browser_action_denied")
 
-            observation = Observation.model_validate(observation)
+            observation = Observation.model_validate(raw_observation)
             steps.append(step)
             observations.append(observation)
             _event(trace, "action_completed", action_id=action_id)
