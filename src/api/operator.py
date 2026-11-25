@@ -31,23 +31,29 @@ class OperatorDecision(StrictModel):
     decision: Decision
 
 
-def operator_routes(
-    approvals: Escalations, configured: Mapping[str, OperatorIdentity]
-) -> APIRouter:
+def validate_tokens(configured: Mapping[str, OperatorIdentity]) -> None:
     if not configured or any(
         len(token) < 32 or not token.isascii() or not all(33 <= ord(c) <= 126 for c in token)
         for token in configured
     ):
         raise ValueError("invalid_operator_credentials")
+
+
+def operator_routes(
+    approvals: Escalations, configured: Mapping[str, OperatorIdentity]
+) -> APIRouter:
+    validate_tokens(configured)
     provisioned = tuple((token.encode("ascii"), identity) for token, identity in configured.items())
-    routes = APIRouter(prefix="/operator/approvals")
+    routes = APIRouter(prefix="/operator")
 
     def authorize(request: Request) -> OperatorIdentity:
         # Credentials are server-provisioned and never derived from tenant or actor headers.
         if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
             raise HTTPException(403, "loopback_required")
-        value = request.headers.get("Authorization", "").removeprefix("Bearer ")
-        if value == request.headers.get("Authorization", ""):
+        header = request.headers.get("Authorization", "")
+        # The local delegation protocol intentionally requires canonical Bearer spelling.
+        value = header.removeprefix("Bearer ")
+        if value == header:
             raise HTTPException(401, "operator_auth_required")
         found = None
         for token, identity in provisioned:
@@ -57,11 +63,15 @@ def operator_routes(
             raise HTTPException(401, "operator_auth_required")
         return found
 
-    @routes.get("")
+    @routes.get("/identity")
+    def own_identity(identity: OperatorIdentity = Depends(authorize)) -> OperatorIdentity:  # noqa: B008
+        return identity
+
+    @routes.get("/approvals")
     def pending(identity: OperatorIdentity = Depends(authorize)) -> list[Approval]:  # noqa: B008
         return approvals.list_pending(tenant=identity.tenant)
 
-    @routes.post("/{key}/decision")
+    @routes.post("/approvals/{key}/decision")
     def decide(
         key: str,
         body: OperatorDecision,
@@ -83,7 +93,7 @@ def operator_routes(
             )
             raise HTTPException(409, detail) from None
 
-    @routes.get("/{key}/history")
+    @routes.get("/approvals/{key}/history")
     def history(
         key: str,
         identity: OperatorIdentity = Depends(authorize),  # noqa: B008

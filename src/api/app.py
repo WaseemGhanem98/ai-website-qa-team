@@ -8,6 +8,7 @@ from typing import Any, Literal
 from fastapi import FastAPI, HTTPException
 
 from src.api.operator import OperatorIdentity, operator_routes
+from src.api.operator_config import load_operator_tokens
 from src.control_plane.engine import ControlPlane
 from src.control_plane.escalation import Escalations
 from src.control_plane.models import Job, JobRequest, Result
@@ -26,6 +27,8 @@ def create_app(
     benchmark: Literal["login-fixture", "shop"] | None = None,
     operator_tokens: Mapping[str, OperatorIdentity] | None = None,
 ) -> FastAPI:
+    if operator_tokens is None:
+        operator_tokens = load_operator_tokens()
     kind = benchmark or os.environ.get("QA_BENCHMARK_KIND", "login-fixture")
     if kind not in ("login-fixture", "shop"):
         raise ValueError("QA_BENCHMARK_KIND must be login-fixture or shop")

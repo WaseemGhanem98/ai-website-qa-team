@@ -89,7 +89,9 @@ class Escalations:
             if cancelled:
                 raise ApprovalError("attempt_cancelled")
             now = time()
-            if self._require_live_attempt and not self._live(db, scope, now):
+            if self._needs_live(db, scope.job, self._require_live_attempt) and not self._live(
+                db, scope, now
+            ):
                 raise ApprovalError("attempt_inactive")
             db.execute(
                 """INSERT INTO approvals(id,tenant,job,worker,attempt,action,resource,amount,state,expires,requires_live)
@@ -189,7 +191,7 @@ class Escalations:
         cls, db: sqlite3.Connection, job: str, worker: str, attempt: int, now: float
     ) -> None:
         # The queue can be used without approval services. When they are present,
-        # revoke in the same transaction as the authoritative cancellation.
+        # revoke in the same transaction as the authoritative terminal transition.
         if (
             db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='approvals'"
@@ -206,12 +208,13 @@ class Escalations:
             [(row["tenant"], job, worker, attempt) for row in tenants],
         )
         unused = db.execute(
-            """SELECT id FROM approvals WHERE job=? AND worker=? AND attempt=?
+            """SELECT id,expires FROM approvals WHERE job=? AND worker=? AND attempt=?
                AND state IN ('pending','approved')""",
             (job, worker, attempt),
         ).fetchall()
         for row in unused:
-            cls._update(db, row["id"], "cancelled", "system", now)
+            state = "expired" if row["expires"] <= now else "cancelled"
+            cls._update(db, row["id"], state, "system", now)
 
     def history(self, key: str, *, tenant: str) -> list[ApprovalEvent]:
         with transaction(self.path) as db:
@@ -223,6 +226,20 @@ class Escalations:
                     "SELECT * FROM approval_events WHERE approval=? ORDER BY id", (key,)
                 )
             ]
+
+    @staticmethod
+    def _needs_live(db: sqlite3.Connection, job: str, configured: bool) -> bool:
+        if configured:
+            return True
+        # Legacy standalone fixtures may have no queue. Once a job exists in this queue,
+        # old grants and new requests must both respect the current worker and lease.
+        queue = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='jobs'"
+        ).fetchone()
+        return (
+            queue is not None
+            and db.execute("SELECT 1 FROM jobs WHERE id=?", (job,)).fetchone() is not None
+        )
 
     @staticmethod
     def _live(db: sqlite3.Connection, scope: ApprovalScope, now: float) -> bool:
@@ -244,9 +261,9 @@ class Escalations:
         for row in rows:
             if row["expires"] <= now:
                 self._update(db, row["id"], "expired", "system", now)
-            elif (self._require_live_attempt or row["requires_live"]) and not self._live(
-                db, self._approval(row).scope, now
-            ):
+            elif self._needs_live(
+                db, row["job"], self._require_live_attempt or bool(row["requires_live"])
+            ) and not self._live(db, self._approval(row).scope, now):
                 self._update(db, row["id"], "cancelled", "system", now)
 
     @classmethod
