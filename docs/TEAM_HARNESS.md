@@ -14,15 +14,11 @@ A final report cites an observation with an evidence reference at or after the f
 
 Run offline with `uv run pytest -q tests/harnesses`. These tests have fake gateway handles, fake model replies or mocked HTTP transport, and guards against network calls. They cover Control Plane dispatch, cancellation, status, restart and persisted V1 results. The existing browser integrations exercise the separate deterministic worker.
 
-A trusted integration can construct `AgentHarness` with an approved gateway factory and `OpenAIModel`, and call `run(assignment)` after model and budget approval. Credentials come from `OPENAI_API_KEY`. This adapter targets the pinned [GPT-5.4 mini snapshot](https://developers.openai.com/api/docs/models/gpt-5.4-mini) through [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create), with strict functions, a 512-token output cap, disabled storage and no HTTP retries or redirects. Providing credentials alone cannot authorize a run. The default cost limit is zero.
-
-Pricing uses rounded-up standard rates of 1 and 5 micro-USD per input and output token. Before each request, reserve the published maximum context (400,000 tokens) plus the capped output, or 402,560 micro-USD under this policy. This deliberately over-reserves short prompts. Valid usage settles the reservation against measured token counts. A request without usable accounting leaves a reservation event without a settlement and stops the attempt. An overrun is recorded and stops execution. This is local per-attempt accounting. The cross-attempt and shared ledger remain Issue #7. Review the pinned model, pricing and spend approval before a live run.
-
-The harness writes an exclusive per-attempt JSONL trace with timestamps, action IDs, allowed control names, counters, reservations and terminal events. It excludes arguments, page text, model transcripts, provider bodies and credentials. Structured results may contain the gateway's sanitized observation. Protect artifacts as local attempt data. Cancellation closes the gateway through its context manager. Timeouts are cooperative and do not guarantee termination of a hung dependency. A retry starts a new context and uses a new attempt number and trace path.
+The packaged OpenAI adapter accepts only a mocked transport and an explicit synthetic credential. The isolated Cart broker checks the attempt lease and reserves against the existing durable ledger before each mock call. Complete usage settles the hold and ambiguous usage remains uncertain. The default cost limit is zero. Live provider activation remains blocked under [the launch readiness decision](FIRST_MODEL_LAUNCH_READINESS.md).
 
 ## Contract decisions for joint review
 
-Contract V2 remains a proposal. The existing `Worker.start(Job) -> Result` adapter handles zero-cost Login runs. V1 requires `cost_microusd: Literal[0]`. The adapter rejects a model with a nonzero reservation before dispatch. The native harness result preserves nonzero usage and cost when used by a trusted integration.
+The existing `Worker.start(Job) -> Result` adapter handles all three journeys, attaches attempt-owned candidates and preserves measured usage. The legacy no-gateway mode remains zero-cost.
 
 Before wiring the paid path into the Control Plane, agree on:
 
@@ -30,8 +26,26 @@ Before wiring the paid path into the Control Plane, agree on:
 2. **Reproduction and evidence.** Decide how harness action references map to the gateway's authoritative attempt action IDs, and how to return typed evidence references for replay. Current action IDs are harness-local sequence numbers. The gateway must own the authoritative action log.
 3. **Usage and persistence.** Agree on the result or settlement record that will carry nonzero costs, tokens and failed-request reservations. Keep job and attempt identifiers consistent across the cost ledger, findings and artifacts. Decide V1 migration behavior before changing shared models.
 
-The next integrated milestone needs Elad's Issue #4 gateway and a joint decision on these shapes. Multi-journey results and verifier verdicts stay with the relevant contract and component work. No gateway implementation, API change, or live provider test is included here.
+The opt-in path uses Elad’s existing gateway and independent verifier. Changes to the shared assertion and API contracts still need joint review.
 
 ## Studio 6 provenance
 
 TischTeam's Studio 6 `research_engine.py` inspired the turn loop, per-action validation and cancellation. `research_common.py` and `run.py` informed compact execution receipts. `openai_provider.py` and `openai_responses.py` informed normalized provider calls. `spending.py` inspired reserve-before-send, settlement and retained uncertain usage. Issue #3 uses a newly written implementation, typed attempt results, one call per turn, local control capabilities and no Tavily, research prompts, report synthesis, search barriers or copied Studio 6 source.
+
+## Opt-in scripted shop worker
+
+The API defaults to the existing deterministic detectors. On the localhost shop, set `QA_BENCHMARK_KIND=shop` and `QA_SHOP_DETECTOR=scripted-team` to register the team harness through its existing supervised worker entry. It uses fixed public controls and a zero-price scripted model for Login, Search and Cart. Jobs from this opt-in mode cannot resume a started attempt. It writes gateway evidence and candidate findings for the normal independent verifier.
+
+The real-browser injection regression uses a model double that obeys the hostile page and proves the unlisted control never reaches the gateway. An import guard covers the harness and worker modules. The scripted path runs trusted repository code. The separate Linux-isolated Cart mock path retains its own stricter runtime and broker boundaries.
+
+The scripted shop worker emits `detector_label: "scripted, knows expected values"` in
+the Control Plane result. #50 requires this provenance before attributing any scripted-team
+worker receipt. The trusted factory supplies the label; model tool output does not set it.
+A fresh subprocess imports the worker and verifies that only the public shop controls module
+is loaded from the shop package. This checks import dependencies. The separately namespaced
+mock Cart path supplies runtime isolation evidence.
+
+Joint review for #53 covers the optional result field and the shared `BrowserTools`
+return type (`Observation | dict[str, str | None]` for both methods). The harness validates
+either shape into `Observation` before use. #54 independently extends the same app factory
+with `operator_tokens`; the integrated factory must retain both opt-ins.

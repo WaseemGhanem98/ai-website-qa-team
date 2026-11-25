@@ -65,6 +65,9 @@ class Finding(StrictModel):
     assertion: Assertion | None = None
 
 
+type DetectorLabel = Literal["scripted, knows expected values"]
+
+
 class Result(StrictModel):
     journey: Journey = "login"
     outcome: Literal["passed", "bug_candidate"]
@@ -79,6 +82,7 @@ class Result(StrictModel):
     input_tokens: int = Field(default=0, ge=0)
     output_tokens: int = Field(default=0, ge=0)
     findings: list[Finding] = Field(default_factory=list, max_length=50)
+    detector_label: DetectorLabel | None = None
 
 
 class TraceEvent(StrictModel):

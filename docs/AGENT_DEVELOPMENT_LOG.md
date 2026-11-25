@@ -684,3 +684,19 @@ Red: `pytest -q tests/control_plane/test_operator_routes.py` could not import th
 Elad reproduced the stale legacy grant on #54. Test-first terminal-transition cases inspected durable rows before any read-side cleanup. Completion, failure, timeout, direct cancellation and expired-lease recovery now revoke unused grants transactionally. Tests reopen the database, check audit events and refuse new grants across tenant scopes. The identity and served configuration cases were red without their routes/loader and passed with the fixed implementation. Focused operator and governance suite: 24 passed. Manual test-first and diff review substituted for unavailable gstack. #57 remains pending joint approval on identity checks, client egress and secret handling.
 
 Removing the fenced finish transaction's revocation call made all four direct terminal cases fail on the durable approval state before read-side cleanup. Restored it. The separate expired-lease recovery test still passed with the mutation in place.
+
+## Issue #3 opt-in localhost team harness
+
+Verified #49 against #44. Reused AgentHarness, TeamAgentWorker, ProcessWorker, the named shop controls and the verifier. The scripted selector stays opt-in and started jobs cannot retry. Red: `pytest -q tests/harnesses/test_scripted_shop.py -k hidden` failed because the scripted shop worker did not exist. Green: all three focused tests passed, including all three real shop journeys and the independently verified seeded Cart result. Mutation: removing the harness control membership check caused the real-page injection test to fail at `dependency_failed`, proving the hostile control reached the gateway boundary. Restored the guard. No model credentials or provider traffic. Human review: none yet. Joint API and tool boundary review requested.
+
+The full suite exposed that factory dispatch had mistaken existing duck-typed harness adapters for factories. The existing five evidence-provenance tests provide the regression cases. Dispatch now calls only callable factories and retains the existing `run` path for supplied adapters.
+
+Green after the dispatch fix: `pytest -q tests/control_plane/test_release_boundaries.py tests/harnesses/test_scripted_shop.py` passed all 17 cases.
+
+## Issue #3 Round 2 receipt provenance
+
+Elad identified the need to label expected-value knowledge and guard indirect imports. Red: the real shop receipt assertion in `test_opt_in_team_worker_runs_all_shop_journeys` failed with a missing detector label. The trusted scripted factory now adds an optional, constrained label to the worker result that #50 carries to its evaluation receipt. Added an isolated-interpreter transitive import regression. Manual review and checks substituted for unavailable gstack. Elad's joint review of the result and BrowserTools contracts remains pending.
+
+Mutation: adding a hidden oracle import through `team_worker.py`, a dependency of the scripted factory, failed the fresh-interpreter assertion with `benchmark.shop.oracles` loaded. The import was restored. The new receipt and import evidence applies to the scripted fixture path.
+
+The real Chromium harness and existing release-boundary selection passed 18 tests. A detached composition with #54 preserved both app-factory keywords and passed a smoke check that registered the scripted worker and authenticated the operator identity route in the same app.

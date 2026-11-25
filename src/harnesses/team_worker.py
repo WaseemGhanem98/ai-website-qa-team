@@ -1,25 +1,33 @@
 """Project team harness results onto the V2 supervisor and verifier contracts."""
 
 import asyncio
+from collections.abc import Callable
 from pathlib import Path
 from uuid import UUID
 
 from src.control_plane.evidence import EvidenceError, attempt_file
-from src.control_plane.models import Finding, Job, Result
+from src.control_plane.models import DetectorLabel, Finding, Job, Result
 from src.harnesses.agent import AgentHarness
 from src.harnesses.contracts import Assignment, AttemptResult, HarnessError
 from src.verification.candidates import CandidateError, candidate_from_evidence
 
 
 class TeamAgentWorker:
-    name = "team-agent-login"
+    name = "team-agent"
 
-    def __init__(self, harness: AgentHarness, *, gateway_artifacts: Path | None = None):
+    def __init__(
+        self,
+        harness: AgentHarness | Callable[[Job], AgentHarness],
+        *,
+        gateway_artifacts: Path | None = None,
+        detector_label: DetectorLabel | None = None,
+    ):
         if gateway_artifacts is None and (
-            harness.model.pricing.reservation or harness.limits.cost_microusd
+            callable(harness) or harness.model.pricing.reservation or harness.limits.cost_microusd
         ):
             raise ValueError("v1_result_requires_zero_cost")
         self.harness = harness
+        self._detector_label = detector_label
         self._gateway_artifacts = gateway_artifacts
         self._active: dict[str, asyncio.Task[object]] = {}
         self._states: dict[str, str] = {}
@@ -32,7 +40,8 @@ class TeamAgentWorker:
         self._active[task.id] = current
         self._states[task.id] = "running"
         try:
-            result = await self.harness.run(
+            harness = self.harness(task) if callable(self.harness) else self.harness
+            result = await harness.run(
                 Assignment(
                     job_id=UUID(task.id),
                     attempt=task.attempt,
@@ -46,6 +55,7 @@ class TeamAgentWorker:
                 )
             )
             projected = project_team_result(task, result, self._gateway_artifacts)
+            projected.detector_label = self._detector_label
         except asyncio.CancelledError:
             self._states[task.id] = "cancelled"
             raise
