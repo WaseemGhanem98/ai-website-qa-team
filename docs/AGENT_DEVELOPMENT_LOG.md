@@ -728,3 +728,11 @@ Replaced the obsolete Login-only plan with a presenter sequence, trusted-operato
 Elad confirmed that pytest exits successfully when a required check skips. Red: all six new checks in `tests/control_plane/test_demo_check.py` exposed missing structured evidence, Git state or module invocation. Green: 6 passed. Mutation: bypassing the skip allow-list failed the unexpected-skip case. The only named exception is the macOS parent-death test in default mode, which prints that its evidence is absent. Isolated mode allows no skips. Manual test-first and diff review substituted for unavailable gstack. The source-attributed #39 readiness changes are rehearsed separately to keep the source PR independent.
 
 Rehearsed detached clean checkout `3a13b0039038678ee8e6f76306c77421bd10d7a0` with Elad's unique #39 title, readiness-marker and early-exit test changes (`edfa10b`, `9f4f20f`, `4c59bd7)). Kept the existing Chromium throttle test when resolving the overlap. `uv run --offline --no-sync python -m scripts.demo_check --isolated` printed that revision, passed sandboxed Chromium and all 31 pytest checks with zero skips, and produced one independently reproduced seeded Cart finding and zero clean findings. The #39 code stays in its source PR.
+
+## Issue #5 production isolation design
+
+Reviewed handoff #49 at `911d222` and the existing ProductionWorker on #44. Wrote `PRODUCTION_HARNESS_ISOLATION.md` as the prerequisite for the fake-binary transport, including mounted runtime, capability-only tools, denial of ambient credentials, uncertain accounting and hard termination. The handoff requires Elad's joint isolation decision first. Fake transport and two-harness acceptance remain pending that decision. Documentation-only change. Human review: none yet.
+
+## Issue #5 Round 2 design review
+
+Answered Elad's four questions on #55. Checked current first-party configuration reference, CLI version/help, Ubuntu/kernel/bubblewrap and the visible cgroup mount. No CLI session or provider request. Read-only cgroup tooling in this context cannot qualify the intended launch. Design only, so no red behavior test. Manual design/diff review substitutes for unavailable gstack skills. Joint design approval remains pending before the fake transport.
