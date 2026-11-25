@@ -20,9 +20,9 @@ from uuid import uuid4
 from benchmark.shop.app import create_shop
 from benchmark.shop.controls import SHOP_CONTROLS
 from benchmark.shop.oracles import SHOP_ORACLES
+from scripts.loopback import serve_loopback
 from src.browser.gateway import Scope
 from src.browser.tools import gateway_factory
-from src.evaluation.shop_session import serve_loopback
 from src.reporting.report import build_report, render_markdown
 from src.verification.candidates import candidate_from_evidence
 from src.verification.gate import Gate, GateOutcome
