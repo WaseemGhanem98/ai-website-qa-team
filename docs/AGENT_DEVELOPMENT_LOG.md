@@ -761,7 +761,7 @@ Trial p50 was 4.9 s and p95 16.3 s, about 26 minutes in all. The receipts stay u
 
 Trial p50 was 4.8 s and p95 16.2 s. The stdout summary is committed verbatim as `docs/results/scripted-reference-hidden.json`. It holds no scenario or defect IDs, which a grep confirmed. The receipts stay under `~/qa-private/reference/`, uncommitted and unopened. Neither the manifest nor the receipts were read. These are journey-level numbers. Claim attribution (#34) is still a joint decision, so they are not frozen.
 
-**Human review.** None yet. Elad has not read the design or the results.
+**Human review.** On 2026-11-25 Elad read the design doc and said it looks good. No human has reviewed the code, tests or results yet. Waseem's opinion on the design was requested by email, mainly on reading the runner's trial-file names and `reliable` flag.
 
 **Checks** (macOS, Python 3.12.12, 2026-11-25).
 - `uv run pytest -q`: 301 passed, 12 skipped, 1 xfailed, 18 failed. All 18 failures are in `tests/control_plane/test_mock_broker.py` with `OSError: AF_UNIX path too long`, the known macOS socket-path limit. CI on Ubuntu runs them.
