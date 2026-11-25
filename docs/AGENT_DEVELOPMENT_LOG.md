@@ -674,3 +674,7 @@ Verified GitHub state for #32, #40, #41, #42 and #43, including Elad's comments 
 - The real-provider switch remains disabled. No provider wall-clock or billing assumptions were tested. No key was read, requested, or provisioned. Existing human review on source PRs was considered. Human review of this candidate is pending.
 
 Focused validation passed with 36 broker, approval, namespace and replay cases. A separate local browser, report, quickstart and broker selection passed with 69 tests and the preserved strict journey-level expected failure. The approved mock launch settled four turns per fixture and published only the seeded quantity-total assertion. The browser canaries observed zero unauthorized endpoint hits in all three isolated unrouted-channel cases. Ruff, format checking, mypy and whitespace checks passed.
+
+## Issue #10 real-shop deterministic comparison
+
+Red: `pytest -q tests/evaluation/test_shop_session.py` could not import the missing real prepare adapter. Reused the benchmark, ProcessWorker, VerificationService, signed gate and the demo's loopback server setup. Each worker gets independent ephemeral state, and detector jobs and verification use the trusted reset channel. Green: eight focused evaluation tests passed. The public baseline smoke observed 1/1 eligible seeded Cart detection, 0/1 clean false positives and zero model spend. No private manifest was opened. Preregistration is a draft pending specialist integration, attribution and peer freeze. Human review: none yet.
