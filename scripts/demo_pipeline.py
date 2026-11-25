@@ -11,23 +11,16 @@ model so the demo runs offline and free; it is not evidence of agent quality. Tw
 
 import argparse
 import asyncio
-import socket
 import tempfile
-import threading
-import time
 import urllib.request
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-import uvicorn
-from fastapi import FastAPI
-
 from benchmark.shop.app import create_shop
 from benchmark.shop.controls import SHOP_CONTROLS
 from benchmark.shop.oracles import SHOP_ORACLES
+from scripts.loopback import serve_loopback
 from src.browser.gateway import Scope
 from src.browser.tools import gateway_factory
 from src.reporting.report import build_report, render_markdown
@@ -38,32 +31,12 @@ from src.verification.verifier import VerdictSigner, Verifier
 SECRETS = {"qa_password": "demo-password"}  # synthetic fixture credential
 
 
-@contextmanager
-def _serve(app: FastAPI) -> Iterator[str]:
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
-    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-    thread.start()
-    try:
-        deadline = time.monotonic() + 5
-        while not server.started:
-            if time.monotonic() > deadline:
-                raise RuntimeError("server_failed_to_start")
-            time.sleep(0.01)
-        yield f"http://127.0.0.1:{listener.getsockname()[1]}"
-    finally:
-        server.should_exit = True
-        thread.join(timeout=5)
-        listener.close()
-
-
 async def _scenario(
     root: Path, defects: frozenset[str], controls: tuple[str, ...], title: str
 ) -> GateOutcome:
     shop = create_shop(defects)
     job = uuid4()
-    with _serve(shop.admin) as admin, _serve(shop.app) as site:
+    with serve_loopback(shop.admin) as admin, serve_loopback(shop.app) as site:
         scope = Scope(origin=site)
         opened = gateway_factory(
             scope=scope,
