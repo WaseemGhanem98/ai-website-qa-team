@@ -674,3 +674,7 @@ Verified GitHub state for #32, #40, #41, #42 and #43, including Elad's comments 
 - The real-provider switch remains disabled. No provider wall-clock or billing assumptions were tested. No key was read, requested, or provisioned. Existing human review on source PRs was considered. Human review of this candidate is pending.
 
 Focused validation passed with 36 broker, approval, namespace and replay cases. A separate local browser, report, quickstart and broker selection passed with 69 tests and the preserved strict journey-level expected failure. The approved mock launch settled four turns per fixture and published only the seeded quantity-total assertion. The browser canaries observed zero unauthorized endpoint hits in all three isolated unrouted-channel cases. Ruff, format checking, mypy and whitespace checks passed.
+
+## Issue #5 production isolation design
+
+Reviewed handoff #49 at `911d222` and the existing ProductionWorker on #44. Wrote `PRODUCTION_HARNESS_ISOLATION.md` as the prerequisite for the fake-binary transport, including mounted runtime, capability-only tools, denial of ambient credentials, uncertain accounting and hard termination. The handoff requires Elad's joint isolation decision first. Fake transport and two-harness acceptance remain pending that decision. Documentation-only change. Human review: none yet.
