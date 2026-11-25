@@ -11,7 +11,7 @@ Waseem asked for these on 2026-11-24, for his Codex agents. There is one brief p
 Each brief can be given to an agent on its own:
 
 ```text
-Read AGENTS.md, then docs/handoffs/README.md, then docs/handoffs/issue-07-escalation.md. Do the first unchecked task in its "What's left" list, test-first.
+Read AGENTS.md, then docs/handoffs/README.md, then docs/handoffs/issue-07-escalation.md. Do the first unchecked task in its "What's left" list, test-first, using the gstack skills in "Test-first with gstack".
 ```
 
 | Issue | Brief | Where it stands |
@@ -29,7 +29,7 @@ The deadline is **2026-12-11** (`docs/INSTRUCTOR_APPROVAL.md`).
 
 These come from `AGENTS.md` and the team's working agreement. The repo's rules win if anything here disagrees.
 
-- **Test-first.** Write the test, run it, confirm it fails for the expected reason, then implement. Record the red run (command and failing test names) and the green run in `docs/AGENT_DEVELOPMENT_LOG.md`. Write "Human review: none yet" when that's true.
+- **Test-first, with gstack** (next section). Write the test, run it, confirm it fails for the expected reason, then implement. Record the red run (command and failing test names) and the green run in `docs/AGENT_DEVELOPMENT_LOG.md`. Write "Human review: none yet" when that's true.
 - **Mutation-check key protections.** Break the protection on purpose and confirm a test fails. Record it.
 - **Before finishing,** run all four: `uv run pytest -q` (about 4 minutes, real Chromium), `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy`. Read the whole ruff output: "unsafe fixes available" can hide real errors such as F841.
 - **Scripts run as modules:** `uv run python -m scripts.X`.
@@ -39,6 +39,29 @@ These come from `AGENTS.md` and the team's working agreement. The repo's rules w
 - **Stacked branches** take fixes by merge, never rebase. The dev log conflicts on nearly every merge: keep both sides.
 - **Never commit** `var/`, `.env`, traces, raw sessions, the hidden manifest, or `.claude/` and `.serena/`.
 - **No automatic merges.** `main` needs one approval plus CI.
+
+## Test-first with gstack
+
+`AGENTS.md` has both teammates' agents use the same [gstack](https://github.com/garrytan/gstack) loop. As of 2026-11-25, none of the dev-log entries for #44 or #50–#55 records a gstack skill, and #44's says the skills were unavailable. So install them before starting a brief:
+
+```bash
+git clone --single-branch --depth 1 https://github.com/garrytan/gstack.git ~/gstack
+cd ~/gstack && ./setup --host codex
+./setup --status
+```
+
+Codex support is experimental in gstack. The skills install under `~/.codex/skills/` with a `gstack-` prefix, so in Codex call `$gstack-verify` (or ask for `gstack-verify` by name). Claude Code calls `/verify`. For each brief task:
+
+| Step | Skill | What to record in the dev log |
+|---|---|---|
+| Before coding, plan the task and its test list | `$gstack-plan-eng-review` | The test list it settled on |
+| Write the failing test, run it, implement | (no skill) | Red run: command, failing test names, failure reason. Then the green run |
+| Break the key protection on purpose | (no skill) | The mutation and the test that failed |
+| Run lint, format, mypy and the tests until green | `$gstack-verify` | The four results, with platform and Python version |
+| Review your own diff before asking for human review | `$gstack-review` | Each finding, and whether it's fixed or why not |
+| Push and open the PR | `$gstack-ship` | The PR link. Skip any version or changelog bump it proposes |
+
+A finding without a failing test or a reproduction script is labeled unconfirmed. Run `$gstack-qa` and `$gstack-qa-only` only against the loopback benchmark. If a skill can't run, say so in the log and say what you did instead. Don't log it as done.
 
 ## Gotchas for every brief
 

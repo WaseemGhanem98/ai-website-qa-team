@@ -684,3 +684,13 @@ Focused validation passed with 36 broker, approval, namespace and replay cases. 
 **Judgment calls.** The briefs leave the joint decisions open (attribution, named controls, Contract v2, egress isolation, ADR-011, Assertion ownership, first model run), and tell agents to raise them on a PR rather than settle them. The #12 brief forbids an agent from drafting either member's reflection.
 
 **Human review.** None yet.
+
+## Handoff README: test-first with gstack (2026-11-25)
+
+**Specification.** Elad asked that Waseem's agents use the gstack test-first loop and that his own work do the same.
+
+**What was checked.** The dev-log additions on #50–#55 each record a red run, but none records a gstack skill. #44's entry says the skills were unavailable. The gstack checkout's README and `setup --help` give the Codex install (`./setup --host codex`, experimental) and say the skills install as `gstack-*` under `~/.codex/skills/`. Each skill named in the new table (`plan-eng-review`, `verify`, `review`, `ship`, `qa`, `qa-only`) exists in that checkout.
+
+**Change.** `docs/handoffs/README.md` now has a "Test-first with gstack" section with install commands, Codex invocation names, and the evidence each step leaves in this log. The sample prompt points to it. Docs only, no tests run.
+
+**Human review.** None yet.
