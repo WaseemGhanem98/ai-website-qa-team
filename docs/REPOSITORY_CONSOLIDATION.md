@@ -71,7 +71,9 @@ A status of **ready** here describes candidate scope for review. It does not imp
 | [#65](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/65) | `docs/outside-user-rehearsal-round2` | `integration/round2-offline` | `c6c3e976a69d6f4a88381019617086387e67334c` | open | SUCCESS | 0 | **Ready in candidate.** Operator-only rehearsal inherited via #66. No participant evidence credited. |
 | [#66](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/66) | `integration/elad-offline-review` | `experiment/offline-executable-harness` | `a7a6cc5a31d35ee98d8b09ccbc4d3db7b0e76c46` | draft | SUCCESS | 0 | **Ready in candidate.** Verified integrated offline baseline for this candidate. |
 
-The remaining audited remote branch is `main` at the SHA above.
+The remaining audited remote branch is `main` at the SHA above. The two local repository inventories match these upstream heads except for the untouched original checkout's local `main` at `e407705506da21601317ffdb78baf5e9293b4388`, an ancestor of current GitHub main, and local review branch `integration/offline-attribution-review-20261123` at `ee27f95f3bcd5f1cc24282d155ddec450e383e5a`. That branch's six review commits were carried into the published offline candidate through `f825f5a`, `8224512`, `f3ce299`, `9821d9a`, `cf5df69` and `bc51c66`. Detached test snapshots and both original worktree registries are preserved. Historical ports keep source references. Original Elad and Waseem source commits remain on their branches alongside the integrated history.
+
+The consolidation branch is `integration/consolidate-main`. Its review may be followed in [PR #67](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/67), which records the exact published and tested SHA and CI evidence.
 
 ## Release and cleanup sequence
 

@@ -47,7 +47,7 @@ class ControlPlaneClient:
         except ApiError as error:
             if error.status == 409:
                 return None  # verification still running
-            if error.status in {404, 501}:
+            if error.status == 501:
                 return {"configured": False}  # this control plane has no verifier
             raise
 

@@ -599,7 +599,7 @@ def test_web_completion_waits_for_the_independent_report(tmp_path):
 
     api = FastAPI()
     job_id = "a" * 32
-    report_ready = False
+    report_status = 409
 
     @api.get("/jobs/{identifier}")
     def job(identifier: str):
@@ -613,8 +613,8 @@ def test_web_completion_waits_for_the_independent_report(tmp_path):
 
     @api.get("/jobs/{identifier}/report")
     def report(identifier: str):
-        if not report_ready:
-            raise HTTPException(409)
+        if report_status != 200:
+            raise HTTPException(report_status)
         return {"verified": [], "unresolved": []}
 
     users = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
@@ -629,7 +629,10 @@ def test_web_completion_waits_for_the_independent_report(tmp_path):
             assert "Independent verification is running" in waiting
             assert "Offline benchmark · scripted detector (no model calls)." in waiting
             assert "COMPLETED" not in client.get("/jobs").text
-            report_ready = True
+            report_status = 404
+            assert client.get(f"/jobs/{job_id}/status.json").status_code == 404
+            assert "COMPLETED" not in client.get("/jobs").text
+            report_status = 200
             assert client.get(f"/jobs/{job_id}/status.json").json()["state"] == "COMPLETED"
             assert "Verified findings (0)" in client.get(f"/jobs/{job_id}").text
 

@@ -59,4 +59,3 @@ Tests check that every oracle passes on the clean shop and that each defect make
 A test enforces that it never imports the oracles, the defect list, the shop app or the manifest.
 
 Measured on the seeded shop: 0 findings on the clean shop in all three journeys, and 10 of 12 seeded defects flagged. It misses `search.drops_last_result`, because it can't know a product is missing, and `cart.discount_applied_twice`, because the arithmetic stays self-consistent. It is a baseline for the single-vs-multi comparison and an offline demo path, not the AI harness.
-

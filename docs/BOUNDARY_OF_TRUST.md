@@ -48,4 +48,3 @@ These protections are in open PRs and are not merged yet. Each has a test that w
 Still open on these boundaries: behind a reverse proxy every user shares one client-limit key, and the web tier's limits do not protect the API, which has no authentication of its own.
 
 The three Waseem-owned rows above reflect the isolated mock launch and the offline release preflight. See [First-model launch readiness](FIRST_MODEL_LAUNCH_READINESS.md) for current evidence, approvals, and blockers. Joint review is pending.
-
