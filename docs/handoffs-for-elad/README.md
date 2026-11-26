@@ -1,12 +1,12 @@
 # Handoffs for Elad
 
-**Deadline December 11, 2026.** These briefs start from the draft Round 2 candidate on `integration/round2-offline`, based on #44 at `389bff7d06c067575473934585d2f894bd1375ab`. The branches named in each brief are starting points for Elad or for read-only verification. Use a new review branch if you are working without permission to push to a named branch. Draft composition is a test and review surface. Every landing decision remains with the team.
+**Deadline December 11, 2026.** These historical briefs pin Round 2 source branches. Start new integrated work from `main` and use the [consolidation inventory](../REPOSITORY_CONSOLIDATION.md) to check which changes landed. Keep #55 and #57 in their own design and review tracks until the joint decisions are recorded.
 
 | Order | Brief | First action | Owner or dependency |
 |---|---|---|---|
 | 1 | [Web and operator approvals](web-operator-approvals.md) | Add per-request identity binding tests on #57 and review how the client handles credentials | Elad frontend plus Waseem API, Joint Decision |
 | 2 | [Verifier and attribution](verifier-attribution.md) | Review the signed assertion contract and keep old and new scoring separate | Elad verification, Joint Decision on policy |
-| 3 | [Benchmark and scoring](benchmark-evaluation.md) | Swap #56's filename coupling for #50's typed verdict after agreement | Elad fixtures/scoring, Waseem runner, Joint Decision |
+| 3 | [Benchmark and scoring](benchmark-evaluation.md) | Use the integrated #56 typed verdict path and review the scoring and worker-width policy | Elad fixtures/scoring, Waseem runner, Joint Decision |
 | 4 | [Browser and isolation](browser-isolation.md) | Check the proposed gateway contract and canary evidence on the presentation host | Elad browser, Waseem supervisor and broker, Joint Decision |
 | 5 | [Outside-user validation](outside-user-validation.md) | Schedule and rehearse the consented loopback protocol | Elad and a consenting outside user |
 | 6 | [Final demo and documentation](demo-documentation.md) | Pin the final offline rehearsal SHA and reconcile Elad's PRD rows | Elad UI and docs, joint presentation |

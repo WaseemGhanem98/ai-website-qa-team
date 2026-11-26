@@ -1,12 +1,18 @@
 # Repository consolidation ledger
 
-## Scope and controls
+## Authoritative main
+
+[PR #67](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/67) merged the reviewed offline application into `main` at `b13d8316ba5ca2d88a0de929cd5d29cbd5d86c62`. Its parents are the original main and reviewed head `4d0937c11f4a90f74d7e205f73e122f0b29eaab2`. The merge tree matched that reviewed head. Build, verify and rehearse from `main`.
+
+Waseem removed the mandatory approving-review count for this release. The strict current `checks` requirement remained enabled. The inventory below records the state at the original audit.
+
+## Scope and controls at the original audit
 
 Snapshot of GitHub before opening the consolidation PR. The audit found 54 PRs and 55 remote branches. Every remote feature branch corresponds to a PR head. GitHub supplied review and check metadata for all 54. The older local worktrees and detached review snapshots are separate development records.
 
 - Original and current protected main at audit: `24e312e93b9f431b96241620e1c2b82c20ae58fe`.
 - Starting candidate from #66: `a7a6cc5a31d35ee98d8b09ccbc4d3db7b0e76c46`. Its direct ancestry inherits #32 → #40 → #42 → #44 → #58 → #59 → #61 → #62. Independent #60, #56 and #63–#65 are already composed.
-- GitHub requires one approval and the current `checks` context, and enforces the rule for administrators. No merge or cleanup until the consolidated revision receives the required human review and passes CI.
+- At the original audit, GitHub required one approval and the current `checks` context, including for administrators.
 
 No prior branch was rewritten or removed. The candidate uses #66 directly, so no historical implementation is reapplied. The #49 documentation merge preserves source history. Its only conflict was the development log, where both histories were retained. The old #25 integration preview remains excluded. Many older contributors' changes entered #32 or #40 as attributed ports. Compare each source and port before closing its PR or deleting its branch.
 
@@ -75,12 +81,11 @@ The remaining audited remote branch is `main` at the SHA above. The two local re
 
 The consolidation branch is `integration/consolidate-main`. Its review may be followed in [PR #67](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/67), which records the exact published and tested SHA and CI evidence.
 
-## Release and cleanup sequence
+## Maintenance and cleanup
 
-1. Review the consolidation diff against main, including verification presentation, evidence captions, local transport failures and the inherited shared interfaces. Verify the exact PR head and protected-branch checks.
-2. Obtain Elad's approving review and confirmation of the shared offline scope. Use the regular merge commit at that approved SHA. Ensure main still points at the audited base and all required checks are current.
-3. Fetch and test the exact resulting main commit in a separate checkout. Run full pytest, both isolated rehearsals and a live loopback quickstart. Pin that commit for the presentation. Keep hosted namespace skips distinct from Ubuntu verification.
-4. Only after post-merge verification, mark a source PR obsolete where ancestry or its complete attributed port proves inclusion. Retain #55 and #57 for joint review, #25 as an excluded historical preview, and source branches carrying unique commits until an explicit retention decision.
+1. Use `main` as the baseline. Preserve the distinction between local namespace evidence and hosted namespace skips. Pin the rehearsed commit for the presentation.
+2. Retire a superseded PR after verifying its exact head in main or documenting full equivalence. Delete only branches whose exact tip is reachable from main and that no remaining open PR uses.
+3. Retain #55 and #57 for joint review, #25 as an excluded historical preview, and source branches carrying unique commits. Do not replay historical ports into main.
 
 ## Browser consolidation finding
 

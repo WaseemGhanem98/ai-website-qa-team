@@ -4,7 +4,7 @@ The course workload is the approved localhost website QA benchmark. The presenta
 
 ## Operator rehearsal
 
-Use a clean checkout of the integrated candidate and the locked Python 3.12 environment. Install the repository's pinned Playwright Chromium before going offline. Run these commands from the repository root:
+Use a clean checkout of `main` at a rehearsed commit and the locked Python 3.12 environment. Install the repository's pinned Playwright Chromium before going offline. Run these commands from the repository root:
 
 ```bash
 uv run --offline --no-sync python -m scripts.demo_check
@@ -12,7 +12,7 @@ uv run --offline --no-sync python -m scripts.demo_check
 uv run --offline --no-sync python -m scripts.demo_check --isolated
 ```
 
-The command prints the rehearsed Git revision and dirty status, then checks pytest JUnit evidence before running the pipeline. An unexpected skip fails the rehearsal. On macOS only, the default rehearsal may omit the named Linux parent-death test and explicitly prints that the evidence is absent. Isolated mode accepts zero skips. The quickstart test drives the documented service commands and browser session. The later #39 delta improves service-specific readiness, distinct ports and early failure reporting. The Round 2 draft carries those unique checks and preserves the existing login-throttle browser test. Rehearse the final approved presentation SHA before the demo. The namespace-dependent tests require a compatible Linux host. Read their results and treat each skip as missing evidence.
+The command prints the rehearsed Git revision and dirty status, then checks pytest JUnit evidence before running the pipeline. An unexpected skip fails the rehearsal. On macOS only, the default rehearsal may omit the named Linux parent-death test and explicitly prints that the evidence is absent. Isolated mode accepts zero skips. The quickstart test drives the documented service commands and browser session. The later #39 delta improves service-specific readiness, distinct ports and early failure reporting. The consolidated `main` carries those checks and preserves the login-throttle browser test. Rehearse the final approved presentation SHA before the demo. The namespace-dependent tests require a compatible Linux host. Read their results and treat each skip as missing evidence.
 
 For the live UI, follow [the web quickstart](WEB_FRONTEND.md#run-it) with an authorized local seeded Cart target and disposable account. Confirm the three service ports identify the right processes before opening the browser. If any step fails, show the actual failure and, where useful, a dated sanitized receipt from an earlier passing run. Preserve browser sandboxing.
 
@@ -41,12 +41,12 @@ The default web verifier retains journey-level credit, whose strict expected fai
 
 ## Human participation before December 11
 
-- Waseem and Elad review and agree on the integration chain, attribution policy/ownership, production isolation and authenticated escalation frontend contract.
+- Waseem and Elad review attribution policy and ownership, production isolation and the authenticated escalation frontend contract.
 - Rehearse the final integrated SHA on the presentation host and retain dated sanitized output. Keep outside-user onboarding separate. Use the [#47 consent and task protocol](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/47) and record results only after a real consented participant completes the session.
 - Each teammate writes their own reflection using [the template](reflections/README.md). No outside-user evidence or personal reflection has been supplied here.
 - Any future paid run requires passing the [launch gates](FIRST_MODEL_LAUNCH_READINESS.md) and explicit approval for the exact run, provider, model and cap.
 
-## Source integration status
+## Historical source integration
 
 | PR | Integration decision after review |
 |---|---|
@@ -57,6 +57,6 @@ The default web verifier retains journey-level credit, whose strict expected fai
 | #48 at `d651d1c` | Review and apply the unique guard tests, preserving #44's assertion and report checks during test-file overlap resolution. |
 | #49 at `911d222` | The briefs are documentation atop #44, with names and statuses pinned to that base. Keep factual implementation status in the milestone PRs and avoid reapplying #44. |
 
-The base stack remains #32 → #40 → #42 → #44. Review its pinned heads in order. Then bring in each accepted unique source delta and the focused milestone changes once. Joint approval is required before any merge; component PRs already replayed into #32 should not be merged again.
+The historical base stack was #32 → #40 → #42 → #44. [PR #67](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/67) consolidated the reviewed offline stack into `main`. Start future demo work from `main`. Use the [source inventory](REPOSITORY_CONSOLIDATION.md) to check provenance before replaying historical work.
 
 See [the Elad handoffs and integration evidence](handoffs-for-elad/README.md) for current owners and review dependencies.
