@@ -744,3 +744,17 @@ Refreshed the 43 open source PRs and recorded review and exact CI state in `docs
 Test-first composition evidence: `python -m pytest -c pyproject.toml -q /tmp/qa-int-factory-regression.py` on standalone #54 failed with an unknown `shop_detector` keyword. The committed test passed on the composed candidate with both options active. Extended the matched scripted test to a fresh clean scenario. Retained the Chromium throttle check, report evidence rejection wording, and legacy strict scoring XFAIL. Existing milestones record the terminal revocation, hidden-import, width guard and unexpected skip mutations. The only new code on the composition beyond source deltas is compatibility/test coverage. Manual test-first and diff review substituted for unavailable gstack.
 
 Clean source SHA `434265566537b9e0f29d836a93f4c584b2bb21e8`: 95 focused tests passed and the isolated rehearsal passed all 31 checks with zero skips, one signed seeded Cart finding and no clean findings. CLI escalation separately exercised approve, deny and expire. Ruff lint/format, mypy and diff checks passed. Detailed boundaries, owner responsibilities and commands are in the Elad handoff index and readiness report.
+
+## Episode: Elad's PRD rows on the Round 2 candidate (2026-11-26, Elad, Claude Code)
+
+**Specification.** Step 1 of the "Final demo and documentation" brief in `docs/handoffs-for-elad/`: compare #45's PRD patch (`docs/prd-elad-status` at `b9ff773`) with current evidence, and update only Elad's rows. Work on a new branch from `integration/round2-offline` at `f3529d4`.
+
+**Change.** `docs/PRD.md` takes #45's core-workflow sentence, journey paragraph, and rows FR-05, FR-06, FR-07, FR-08 and FR-13. Three rows were updated further for the candidate:
+- FR-07 names journey-level credit as the default, its strict expected failure, and the opt-in replay-bound Cart pilot. The default credit basis and ADR-011 remain open joint decisions.
+- FR-08 no longer lists #36 and #41 as open PRs, because the candidate carries both. It cites their tests.
+- FR-13 says the job routes have no authentication, and that the opt-in operator routes take per-operator bearer tokens.
+Waseem's rows (FR-01 to FR-04, FR-09 to FR-12) and the status line are unchanged.
+
+**Evidence checked on the candidate.** Every cited test exists. `benchmark/shop/defects.py` has 12 defects (3 Login, 4 Search, 5 Cart), and `benchmark/shop/oracles.py` has no Search result-navigation oracle. The cited tests pass: shop oracles and checkout (14 passed with the 1 strict xfail), verification service and replay assertion (16 passed), web report, evidence and tenant tests (20 passed), gateway provenance and secret logging (2 passed), and `test_false_claim_is_rejected` (1 passed). This is a documentation-only change. `uv run ruff format --check .` passed; the full suite was not rerun for it.
+
+**Human review.** None yet. #45 stays open as the source.
