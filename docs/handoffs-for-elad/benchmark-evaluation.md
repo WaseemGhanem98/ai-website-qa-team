@@ -30,3 +30,7 @@
 **Done means** scores can be reproduced from a frozen manifest hash and a private trusted callback, refusal and missing data survive reporting, and all numbers carry the correct scripted provenance and credit basis. Both owners review the experimental interpretation.
 
 **Focused agent task.** On an authorized #56 review branch, test callback adaptation and honest missing-data handling. Post the public aggregate and joint freeze checklist without exposing hidden labels.
+
+## Shared deadline follow-up
+
+The Waseem follow-up makes fixture setup and detector execution consume one absolute trial deadline. On expiry the typed verdict has no score, the worker usage observation is missing, and assigned eligible cases remain in their denominator. Cleanup still runs. When adapting #56 to `on_trial`, add a setup-plus-worker expiry case to confirm it does not become a completed or clean observation. Review the balanced wider-arm proposal in `docs/PREREGISTRATION.md`; wider runs await both owners.
