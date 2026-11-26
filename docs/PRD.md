@@ -16,7 +16,7 @@ Goals: trustworthy evidence, bounded autonomy, controlled comparison, usable rep
 
 ## Core workflow
 
-User signs in to the web tier, attests authorization and chooses a scoped staging origin; selects journeys and bounds; submits a job; sees queued/running/escalated status; can cancel; receives an execution report with passed checks, verified bugs, unresolved candidates and infrastructure failures separated. A verifier uses a clean context to reproduce each candidate before the final bug list. Uncertain/unsafe cases escalate to a human; no response means pause or terminate, not approval.
+In the current offline workflow, a user signs in to the web tier, attests authorization for the operator-configured loopback benchmark, selects a journey and submits a job. The intended staging workflow adds scoped origin selection and configurable bounds. The user sees available job status; can cancel; receives an execution report with passed checks, verified bugs, unresolved candidates and infrastructure failures separated. A verifier uses a clean context to reproduce each candidate before the final bug list. Uncertain/unsafe cases escalate to a human; no response means pause or terminate, not approval.
 
 ## Functional requirements
 
@@ -34,7 +34,7 @@ User signs in to the web tier, attests authorization and chooses a scoped stagin
 | FR-10 | Human escalation and approval | Durable request, response, expiry and audit trail | Planned |
 | FR-11 | Parallel specialist pipeline with arbitration | Multiple workers, clean verifier and fan-in gate | Planned |
 | FR-12 | Compare single/multi and repeated reliability | Reproducible evaluation export | Planned |
-| FR-13 | Maintain shared artifacts/state with access control | Attempt provenance and isolation tests | Implemented for the web tier: each job's artifacts are served only to its tenant, and other tenants get 404 (`test_tenants_cannot_see_or_touch_each_others_jobs`). The API's job routes have no authentication and stay loopback-only; its opt-in operator routes take per-operator bearer tokens. Retention and deletion are planned |
+| FR-13 | Maintain shared artifacts/state with access control | Attempt provenance and isolation tests | Implemented for the web tier: each job's artifacts are served only to its tenant, and other tenants get 404 (`test_tenants_cannot_see_or_touch_each_others_jobs`). The API's job routes have no authentication and must be served on loopback as documented; its opt-in operator routes take per-operator bearer tokens. Retention and deletion are planned |
 
 ## Journey and browser requirements
 

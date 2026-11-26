@@ -39,7 +39,7 @@ Read each task aloud as written. If they ask for help, say "What would you try?"
 ## Not covered by this session
 
 - **Cancelling a job.** In rehearsal, a Search job went from queued to completed in under a second, and the cancel button was gone before the page loaded. A person can't cancel on this benchmark, so cancelling is covered only by automated tests (`test_owner_can_cancel_a_pending_job`).
-- **Escalation and approval.** These need #7's approval API.
+- **Escalation and approval.** The local operator API is opt-in. Web approvals are under separate review in #57 and outside this protocol.
 
 ## Questions afterwards
 
@@ -65,7 +65,7 @@ Setup:
 - Step 1 passed: `uv run pytest -q tests/integration/test_documented_quickstart.py` reported 5 passed.
 - Step 2: the three services started with the documented commands.
 - Step 3: the agent created the account through `UserStore.add` directly, because `getpass` needs a terminal. The operator should use the documented command, which still asks for the password.
-- Before starting, the agent moved an earlier test run's `var/qa.sqlite3` out of the checkout, so the job list started empty. Do the same before a session, so the participant sees only their own jobs.
+- The rehearsal used an empty job list. For a participant session, start the services from a fresh local checkout with fresh ignored databases and artifact directories. Keep any earlier rehearsal data together in its original checkout.
 
 | # | Rehearsal result |
 |---|---|
