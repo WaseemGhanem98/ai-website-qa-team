@@ -7,7 +7,9 @@ the operator; no form field can change it.
 
 Operators are the users named in `operator_tokens`, each with their own API bearer token, so the
 API's audit names the person who decided. The token stays on this server: the browser only ever
-holds the session cookie and the CSRF token.
+holds the session cookie and the CSRF token. Before every approval page or decision, the web tier
+asks the API whose token it is, and goes on only if that tenant and actor are the logged-in user's
+tenant and username. The API must then be a fixed loopback origin.
 """
 
 import hashlib
@@ -26,6 +28,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from starlette.responses import Response
 
 from frontend.web.client import ApiError, ControlPlaneClient
+from frontend.web.operators import valid_token
 from frontend.web.users import LoginLimits, Session, UserStore
 
 _COOKIE = "qa_session"
@@ -76,6 +79,8 @@ def create_web(
 ) -> FastAPI:
     api = ControlPlaneClient(api_url)
     operators = _operator_tokens(operator_tokens or {})
+    if operators and not api.loopback:
+        raise ValueError("operator_api_not_loopback")
     root = artifacts.resolve()
     # The API's shop verifier writes under <artifacts>/verification (src/api/app.py).
     verifier_root = (verification_artifacts or artifacts / "verification").resolve()
@@ -321,12 +326,7 @@ def _operator_tokens(configured: Mapping[str, str]) -> dict[str, str]:
     """Username -> that operator's own API bearer token. Same token rules as the API's."""
     tokens = dict(configured)
     for username, token in tokens.items():
-        if (
-            not username
-            or len(token) < 32
-            or not token.isascii()
-            or not all(33 <= ord(c) <= 126 for c in token)
-        ):
+        if not username or not valid_token(token):
             raise ValueError("invalid_operator_token")
     return tokens
 
@@ -352,14 +352,21 @@ def _approval_routes(
         )
 
     def misconfigured(session: Session) -> HTMLResponse:
-        # The token's API identity belongs to another tenant: show nothing, decide nothing.
+        # The token is someone else's, or another tenant's: show nothing, decide nothing.
         return refused(session, 502, "The approval service is misconfigured for your account.")
 
+    async def bound(session: Session, bearer: str) -> bool:
+        """True only if the API maps this token to the logged-in user's tenant and username."""
+        identity = await api.identity(bearer)
+        return identity == {"tenant": session.user.tenant, "actor": session.user.username}
+
     async def pending(session: Session, bearer: str) -> list[dict[str, Any]] | None:
-        """The operator's pending approvals, or None if any belongs to another tenant."""
+        """The operator's pending approvals, or None if the token isn't theirs."""
+        if not await bound(session, bearer):
+            return None
         items = await api.pending_approvals(bearer)
         if any(item["scope"]["tenant"] != session.user.tenant for item in items):
-            return None
+            return None  # the API disagrees with its own identity answer
         return items
 
     def operator(request: Request) -> tuple[Session | None, str | None]:
@@ -397,8 +404,8 @@ def _approval_routes(
         if decision not in _DECISIONS:
             return refused(session, 422, "Choose approve or deny.")
         try:
-            # Check the tenant before acting: the API decides with the token's own tenant.
-            if await pending(session, bearer) is None:
+            # The API decides as the token's identity, so check that identity before acting.
+            if not await bound(session, bearer):
                 return misconfigured(session)
             decided = await api.decide(bearer, key, decision)
         except ApiError as error:
@@ -415,7 +422,7 @@ def _approval_routes(
         if bearer is None or not _APPROVAL.fullmatch(key):
             return page("Not found", "<p>No such approval.</p>", session, status=404)
         try:
-            if await pending(session, bearer) is None:
+            if not await bound(session, bearer):
                 return misconfigured(session)
             events = await api.approval_history(bearer, key)
         except ApiError as error:

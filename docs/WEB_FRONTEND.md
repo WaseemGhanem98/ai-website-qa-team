@@ -39,7 +39,11 @@ Open http://127.0.0.1:8003, log in and start a Cart job. `--target` must be the 
 
 ## Operator approvals (#7)
 
-Opt-in. Start the web tier with `--operators PATH`, a JSON file kept outside the repository that maps each operator's web username to their own API bearer token: `{"alice": "<token>"}`. The API must be started with the matching `operator_tokens`, mapping that token to the same tenant and to the username as actor. Only the listed users get the **Approvals** link.
+Opt-in. Start the API with `QA_OPERATOR_TOKENS` (see `docs/BUDGET_AND_ESCALATION.md`), mapping each operator's token to their tenant and, as actor, their web username. Start the web tier with `--operators PATH`, a JSON file mapping each operator's web username to that same token: `{"alice": "<token>"}`. Only the listed users get the **Approvals** link.
+
+```bash
+uv run python -m scripts.run_web --api http://127.0.0.1:8000 --operators /absolute/private/web-operators.json
+```
 
 - **Approvals** lists the pending requests for the operator's tenant: the job, worker and attempt, the action and resource, the amount, and the time until it expires. Each one has Approve and Deny buttons.
 - A decision is a form POST carrying the session's CSRF token. The web tier then calls the API with that operator's token, so the API's audit names the person who decided.
@@ -49,11 +53,14 @@ Opt-in. Start the web tier with `--operators PATH`, a JSON file kept outside the
 **Trust.**
 - The bearer tokens stay on the web server. Pages, cookies and redirects never include them.
 - Ordinary users get 404 for every approval page.
-- Before a decision, the web tier checks that each pending record visible to the token belongs to the operator's own tenant. A token mapped to another tenant shows nothing and decides nothing (502).
+- Before every approval list, history or decision, the web tier asks the API whose token it is (`GET /operator/identity`). It goes on only if the tenant is the user's tenant and the actor is the user's username, so this works even when the queue is empty. Otherwise it shows nothing and decides nothing (502).
+- The web tier refuses to start with operators unless `--api` is a fixed loopback origin: `http://127.0.0.1:PORT` or `http://[::1]:PORT`, with no path or user. The client also refuses to send a token anywhere else.
+- The client ignores `http_proxy` and similar variables and follows no redirects, so a token can't be forwarded.
+- The token file must be an absolute path outside the checkout: a regular file, not a symlink, owned by the user running the web tier, mode 0600, at most 64 KiB, with no repeated usernames. Anything else stops startup with `invalid_operator_configuration`, which names neither the path nor the contents.
 
 **Limits.**
-- The API has no route that returns a token's identity. So the tenant check above only covers records the token can see while they are pending.
-- The API's module-level app doesn't read operator tokens from its environment yet. Today only a Python host that calls `create_app(operator_tokens=...)` gets the routes.
+- The identity check runs on each approval request, not at login. A misconfigured token only shows up when that operator opens Approvals.
+- Token rotation means editing both files and restarting both processes.
 
 ## Not done
 

@@ -6,14 +6,15 @@
 
 Bind to loopback only: there is no TLS here. Use --secure-cookies behind an HTTPS proxy.
 
-Operator approvals (#7) are opt-in. `--operators PATH` names a JSON file, kept outside the
-repository, mapping each operator's web username to their own API bearer token:
-`{"alice": "<the token the API maps to alice's tenant and actor>"}`. Only those users see the
-Approvals page, and the tokens never reach the browser.
+Operator approvals (#7) are opt-in. `--operators PATH` names a JSON file mapping each
+operator's web username to their own API bearer token:
+`{"alice": "<the token the API maps to tenant team-a, actor alice>"}`. The file must be an
+absolute path outside the repository, owned by you, mode 0600. `--api` must then be a loopback
+origin such as `http://127.0.0.1:8000`. Only those users see the Approvals page, and the tokens
+never reach the browser.
 """
 
 import argparse
-import json
 import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -23,6 +24,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from frontend.web.app import create_web
+from frontend.web.operators import load_operator_file
 from frontend.web.users import UserStore
 from src.control_plane.models import Journey
 
@@ -96,14 +98,7 @@ def _create(args: argparse.Namespace) -> FastAPI:
 
 
 def _operators(path: Path | None) -> dict[str, str] | None:
-    if path is None:
-        return None
-    loaded = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(loaded, dict) or not all(
-        isinstance(name, str) and isinstance(token, str) for name, token in loaded.items()
-    ):
-        raise ValueError("invalid_operator_token")
-    return loaded
+    return None if path is None else load_operator_file(path)
 
 
 if __name__ == "__main__":

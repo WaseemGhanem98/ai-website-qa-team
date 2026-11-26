@@ -5,6 +5,7 @@ exactly as in production: over HTTP, with one server-side bearer token per opera
 """
 
 import json
+import os
 import re
 import time
 from contextlib import contextmanager
@@ -24,16 +25,23 @@ from src.control_plane.store import Store
 from tests.conftest import benchmark_server
 
 PASSWORD = "operator-test-password"
-WORKER = "test-worker"
+WORKER = "wally"  # the requester; also a web operator, to test self-approval
 # username -> (tenant, API identity the username's token maps to)
 USERS = {
     "alice": ("team-a", OperatorIdentity("team-a", "alice")),
     "bob": ("team-b", None),  # an ordinary user: no operator token
     "carol": ("team-b", OperatorIdentity("team-b", "carol")),
     "erin": ("team-a", OperatorIdentity("team-b", "erin")),  # misconfigured: wrong tenant
+    "mallory": ("team-a", OperatorIdentity("team-a", "alice")),  # misconfigured: wrong actor
+    "olive": ("team-a", None),  # has a web token the API does not know
     "wally": ("team-a", OperatorIdentity("team-a", WORKER)),  # same actor as the requester
 }
-TOKENS = {name: f"{name}-operator-token-".ljust(40, "x") for name, (_, i) in USERS.items() if i}
+API_TOKENS = {
+    f"{name}-operator-token-".ljust(40, "x"): identity
+    for name, (_, identity) in USERS.items()
+    if identity
+}
+TOKENS = {name: f"{name}-operator-token-".ljust(40, "x") for name in USERS if name != "bob"}
 
 
 @contextmanager
@@ -46,7 +54,7 @@ def stack(tmp_path: Path):
         database,
         auto_dispatch=False,
         artifacts=tmp_path / "artifacts",
-        operator_tokens={TOKENS[name]: USERS[name][1] for name in TOKENS},
+        operator_tokens=API_TOKENS,
     )
     with benchmark_server(app=api) as api_url:
         users = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
@@ -219,9 +227,46 @@ def test_token_mapped_to_another_tenant_fails_closed(tmp_path):
         page = client.get("/approvals")
         assert page.status_code == 502
         assert key not in page.text and "other-tenant-action" not in page.text
-        # The web tier checks the pending record's tenant before it asks the API to decide.
+        # The web tier checks the token's identity before it asks the API to decide.
         assert decide(client, key, "approved", csrf(client, "/jobs/new")).status_code == 502
         assert state(approvals, key, "team-b") == "pending"
+
+
+def test_wrong_tenant_token_cannot_read_history_when_its_queue_is_empty(tmp_path):
+    # An empty queue gives no tenant to compare, so the check must use the token's identity.
+    with stack(tmp_path) as (web, approvals, request), TestClient(web) as client:
+        key = request("team-b", action="other-tenant-action")
+        login(client, "carol")
+        assert decide(client, key, "approved").status_code == 303
+        client.cookies.clear()
+        login(client, "erin")
+        assert "No approvals are waiting" not in client.get("/approvals").text
+        history = client.get(f"/approvals/{key}")
+        assert history.status_code == 502
+        assert "carol" not in history.text and "requested" not in history.text
+
+
+def test_token_mapped_to_another_actor_cannot_decide(tmp_path):
+    # mallory's token is alice's identity: deciding with it would put alice in the audit.
+    with stack(tmp_path) as (web, approvals, request), TestClient(web) as client:
+        key = request()
+        login(client, "mallory")
+        page = client.get("/approvals")
+        assert page.status_code == 502 and key not in page.text
+        assert client.get(f"/approvals/{key}").status_code == 502
+        assert decide(client, key, "approved", csrf(client, "/jobs/new")).status_code == 502
+        assert state(approvals, key) == "pending"
+        assert [event.actor for event in approvals.history(key, tenant="team-a")] == [WORKER]
+
+
+def test_unknown_token_fails_closed(tmp_path):
+    with stack(tmp_path) as (web, approvals, request), TestClient(web) as client:
+        key = request()
+        login(client, "olive")
+        assert client.get("/approvals").status_code == 502
+        assert client.get(f"/approvals/{key}").status_code == 502
+        assert decide(client, key, "approved", csrf(client, "/jobs/new")).status_code == 502
+        assert state(approvals, key) == "pending"
 
 
 def test_operator_tokens_never_reach_the_browser(tmp_path):
@@ -236,15 +281,92 @@ def test_operator_tokens_never_reach_the_browser(tmp_path):
                 assert token not in page
 
 
-def test_run_web_loads_operator_tokens_from_a_file(tmp_path):
-    good = tmp_path / "operators.json"
-    good.write_text(json.dumps({"alice": "a" * 40}), encoding="utf-8")
-    app = build_web(["--db", str(tmp_path / "web.sqlite3"), "--operators", str(good)], {})
+def operator_file(tmp_path: Path, content: str, name: str = "operators.json") -> Path:
+    path = tmp_path / name
+    path.write_text(content, encoding="utf-8")
+    path.chmod(0o600)
+    return path
+
+
+def run_web_with(tmp_path: Path, operators: Path | str, api: str = "http://127.0.0.1:8000"):
+    argv = ["--db", str(tmp_path / "web.sqlite3"), "--api", api, "--operators", str(operators)]
+    return build_web(argv, {})
+
+
+def test_run_web_loads_operator_tokens_from_a_private_file(tmp_path):
+    good = operator_file(tmp_path, json.dumps({"alice": "a" * 40}))
+    app = run_web_with(tmp_path, good)
     assert any(getattr(route, "path", "") == "/approvals" for route in app.routes)
-    bad = tmp_path / "short.json"
-    bad.write_text(json.dumps({"alice": "short"}), encoding="utf-8")
-    with pytest.raises(ValueError, match="invalid_operator_token"):
-        build_web(["--db", str(tmp_path / "web.sqlite3"), "--operators", str(bad)], {})
+
+
+SECRET = "s3cret-operator-token-".ljust(40, "z")
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "short",
+        "not-an-object",
+        "duplicate",
+        "group-readable",
+        "symlink",
+        "directory",
+        "relative",
+        "inside-repository",
+        "missing",
+        "too-large",
+    ],
+)
+def test_run_web_refuses_unsafe_operator_files_without_echoing_them(tmp_path, case):
+    content = json.dumps({"alice": SECRET})
+    target: Path | str
+    if case == "short":
+        target = operator_file(tmp_path, json.dumps({"alice": "short"}))
+    elif case == "not-an-object":
+        target = operator_file(tmp_path, json.dumps([SECRET]))
+    elif case == "duplicate":
+        target = operator_file(tmp_path, f'{{"alice": "{SECRET}", "alice": "{SECRET}x"}}')
+    elif case == "group-readable":
+        target = operator_file(tmp_path, content)
+        target.chmod(0o640)
+    elif case == "symlink":
+        real = operator_file(tmp_path, content, "real.json")
+        target = tmp_path / "link.json"
+        target.symlink_to(real)
+    elif case == "directory":
+        target = tmp_path / "dir.json"
+        target.mkdir(mode=0o700)
+    elif case == "relative":
+        target = os.path.relpath(operator_file(tmp_path, content))
+    elif case == "inside-repository":
+        target = Path(__file__).resolve()  # any file inside the checkout
+    elif case == "missing":
+        target = tmp_path / "absent.json"
+    else:
+        target = operator_file(tmp_path, json.dumps({"alice": SECRET, "pad": "x" * 70_000}))
+    with pytest.raises(ValueError) as raised:
+        run_web_with(tmp_path, target)
+    assert str(raised.value) == "invalid_operator_configuration"
+    assert raised.value.__cause__ is None and raised.value.__suppress_context__
+    assert SECRET not in repr(raised.value) and str(tmp_path) not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "api",
+    [
+        "http://localhost:8000",
+        "http://10.0.0.5:8000",
+        "https://127.0.0.1:8000",
+        "http://127.0.0.1",
+        "http://127.0.0.1:8000/prefix",
+        "http://user@127.0.0.1:8000",
+    ],
+)
+def test_operator_tokens_need_a_fixed_loopback_api_origin(tmp_path, api):
+    good = operator_file(tmp_path, json.dumps({"alice": "a" * 40}))
+    with pytest.raises(ValueError, match="operator_api_not_loopback"):
+        run_web_with(tmp_path, good, api)
+    run_web_with(tmp_path, good, "http://[::1]:8000")  # IPv6 loopback is fine
 
 
 def test_without_operator_tokens_there_are_no_approval_routes(tmp_path):

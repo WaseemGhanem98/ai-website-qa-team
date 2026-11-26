@@ -740,3 +740,60 @@ Red: `pytest -q tests/control_plane/test_operator_routes.py` could not import th
 Elad reproduced the stale legacy grant on #54. Test-first terminal-transition cases inspected durable rows before any read-side cleanup. Completion, failure, timeout, direct cancellation and expired-lease recovery now revoke unused grants transactionally. Tests reopen the database, check audit events and refuse new grants across tenant scopes. The identity and served configuration cases were red without their routes/loader and passed with the fixed implementation. Focused operator and governance suite: 24 passed. Manual test-first and diff review substituted for unavailable gstack. #57 remains pending joint approval on identity checks, client egress and secret handling.
 
 Removing the fenced finish transaction's revocation call made all four direct terminal cases fail on the durable approval state before read-side cleanup. Restored it. The separate expired-lease recovery test still passed with the mutation in place.
+
+## Web tier: #57 Round 2, bind each approval request to the token's identity (#7)
+
+**Specification.** Waseem's Round 2 review of #57 at `019fcdf` (issuecomment-7175672577) asked for these changes before joint approval:
+- use #54's `GET /operator/identity` on every gated approval request;
+- require both tenant and actor to match the logged-in user before pending, history or a decision;
+- add tests for wrong-tenant history on an empty queue and for a wrong actor;
+- make the credentialed client require a fixed loopback API origin, ignore ambient proxies and refuse redirects;
+- give the web token file the API file's private regular-file checks and sanitized startup failures.
+
+Elad asked for the revision. The canonical mapping used here is that the API actor is the web username; that is still for both owners to confirm.
+
+**Merge.** Merged `origin/milestone/07-operator-escalation` at `46eaf46` into `web/operator-approvals` (merge, not rebase). Only this log conflicted, resolved by keeping both sides.
+
+**Red.** `uv run pytest -q tests/frontend/test_operator_web.py tests/frontend/test_operator_client.py`: 27 failed, 17 passed. The failures:
+- `test_wrong_tenant_token_cannot_read_history_when_its_queue_is_empty`: erin's empty team-b queue showed "No approvals are waiting", so the pending-list inference let her through.
+- `test_token_mapped_to_another_actor_cannot_decide`: mallory's page returned 200 and her decision was recorded as alice's.
+- `test_run_web_refuses_unsafe_operator_files_without_echoing_them`, all 10 cases (short token, not an object, duplicate username, group-readable, symlink, directory, relative path, inside the repository, missing, too large): none raised the sanitized error.
+- `test_operator_tokens_need_a_fixed_loopback_api_origin`, 6 cases: startup accepted `localhost`, a private address, `https`, no port, a path and a user.
+- `test_a_redirect_is_refused_before_the_token_is_forwarded`, 301/302/303/307/308: urllib followed the redirect.
+- `test_a_bearer_is_only_ever_sent_to_a_fixed_loopback_origin`, 4 cases: the client sent the bearer anywhere.
+- `test_an_environment_proxy_is_ignored` passed in the combined run, because urllib caches its default opener (and the proxies it read) on first use. Run alone it failed: the proxy received the request with the bearer. The test now resets `urllib.request._opener` so it fails without the fix even inside a full run.
+
+**Green.** Same command: 44 passed.
+- `frontend/web/app.py`: `bound()` calls the identity route and compares `{tenant, actor}` with the user's tenant and username before every list, history and decision. The pending-list tenant check stays as a second check. `create_web` refuses operators unless the API URL is a loopback origin.
+- `frontend/web/client.py`: an opener with an empty `ProxyHandler` and a handler that follows no redirect; `is_loopback_origin()` (literal `127.0.0.1` or `::1`, `http`, explicit port, no path, user, query or fragment); a bearer is refused for any other origin; a new `identity()` call.
+- `frontend/web/operators.py` (new): `load_operator_file()` mirrors `src/api/operator_config.py` (absolute, outside the checkout, `O_NOFOLLOW`, regular, owned by the effective user, no group/other bits, 64 KiB cap, no duplicate keys, the token rule) and raises only `invalid_operator_configuration`, with no chained cause. `scripts/run_web.py` uses it.
+- Test fixtures: the requester is now `wally`, a web operator whose username equals the worker, so the self-approval test still reaches the API under the actor rule.
+
+**Mutation checks** (`../mutate57.py`; each change was reverted after its run). All eight were caught:
+- M5, identity check always true: caught by the wrong-actor, wrong-tenant and empty-queue history tests.
+- M6, identity check ignores the actor: caught by `test_token_mapped_to_another_actor_cannot_decide`.
+- M7, environment proxies honoured: caught by `test_an_environment_proxy_is_ignored`.
+- M8, redirects followed: caught by all 5 redirect cases.
+- M9, bearer sent to any origin: caught by all 4 origin cases.
+- M10, startup allows a non-loopback API: caught by all 6 startup cases.
+- M11, file permissions unchecked: caught by the group-readable case.
+- M12, symlinks followed: caught by the symlink case.
+
+**Limits.** The identity check runs per request, not at login. Token rotation means editing both files and restarting both processes. The identity mapping (actor equals web username) still needs both owners' agreement.
+
+**Real-browser run** (this branch, merged with #54 at `46eaf46`, synthetic data, loopback only):
+- **Setup.** The API was served as `uvicorn src.api.app:app --host 127.0.0.1 --no-proxy-headers` with `QA_OPERATOR_TOKENS` pointing at a 0600 file outside the checkout. The web tier ran with `scripts.run_web --operators`, with its file also 0600. A setup script outside the repository seeded one running attempt (worker `wally`) and three team-a requests, one with a 45 s TTL.
+- **Run.** In the desktop app's browser pane, the test operator `alice` logged in. The Approvals page listed the two live requests; the 45 s one had already expired and was gone. She approved one and denied the other.
+- **History pages:** `requested wally`, then `approved alice`; `requested wally`, then `denied alice`; `requested wally`, then `expired system`. The queue then showed "No approvals are waiting".
+- **API access log.** Every list, decision and history call was preceded by `GET /operator/identity`, and neither server's log contained a token.
+
+Not exercised in the browser: wrong tenant, wrong actor, non-operator and terminal attempt. The tests cover those.
+
+**Checks.**
+- `uv run pytest -q`: 345 passed, 12 skipped, 1 xfailed, 18 failed. All 18 failures are `OSError: AF_UNIX path too long` in `tests/control_plane/test_mock_broker.py`, the known macOS socket-path limit that CI on Ubuntu runs.
+- `uv run ruff check .` and `uv run ruff format --check .`: clean (138 files).
+- `uv run mypy`: no issues in 61 source files.
+
+**gstack.** `/review` was not run; I reviewed the diff by hand.
+
+**Human review.** None yet. Elad asked for the revision; Waseem's joint review is pending.
