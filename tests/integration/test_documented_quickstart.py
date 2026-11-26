@@ -181,6 +181,12 @@ async def test_documented_quickstart_reaches_a_verified_cart_finding(tmp_path):
                     timeout=150_000,
                 )
                 text = await page.inner_text("main")
+                assert await page.locator(
+                    "figcaption", has_text="Detector screenshot"
+                ).first.is_visible()
+                assert await page.locator(
+                    "figcaption", has_text="Verifier screenshot"
+                ).first.is_visible()
                 loaded = await page.eval_on_selector_all(
                     "img[alt^='Verifier screenshot']",
                     "images => images.map(i => i.complete && i.naturalWidth > 0)",
@@ -188,6 +194,7 @@ async def test_documented_quickstart_reaches_a_verified_cart_finding(tmp_path):
             finally:
                 await browser.close()
     assert "Verified findings (1)" in text, text
+    assert "Offline benchmark · scripted detector (no model calls)." in text
     assert "cart.total_reflects_quantity" in text
     assert "Expected: Total: $24.00" in text and "Observed: Total: $12.00" in text
     # The detector section is titled "Detector result" before verification reports and

@@ -18,22 +18,22 @@ For the live UI, follow [the web quickstart](WEB_FRONTEND.md#run-it) with an aut
 
 ## Presenter script
 
-1. **One minute — tenant and job.** Sign into the localhost web UI with a disposable account, start a Cart job and identify its detector stage. Explain that the default web demonstration uses the deterministic baseline.
-2. **Two minutes — evidence and verification.** Show the expected $24.00 total and observed $12.00 total, independently repeated on the seeded shop. Open the verifier screenshot. Show the clean counterpart by running `scripts.demo_pipeline` and inspect its unresolved or rejected claim.
+1. **One minute — tenant and job.** Sign into the localhost web UI with a disposable account, start a Cart job and identify `VERIFYING` while the report is pending. Explain that the supported demo uses the scripted baseline.
+2. **Two minutes — evidence and verification.** Show the expected $24.00 total and observed $12.00 total, independently repeated on the seeded shop. Open a screenshot with the visible Verifier caption. Show the clean counterpart by running `scripts.demo_pipeline` and inspect its unresolved or rejected claim.
 3. **Two minutes — Control Plane and budget.** Show the lifecycle test receipts for queued work, process cancellation, timeout, restart and stale-attempt fencing. On the validated Ubuntu host, run or show the isolated mock Cart test. A trusted broker holds cost before each mock I/O and settles 44 micro-USD of synthetic usage for four mock turns.
 4. **One minute — assessment.** Explain the separate journey-level and replay-bound policies. Show the evidence table and state which items still require human participation. Clearly label scripted and deterministic outcomes.
 
 ## Evidence and remaining work
 
-| Claim | Evidence at the #44 baseline | Presentation |
+| Claim | Evidence and source | Presentation |
 |---|---|---|
 | Local web job reaches a verified Cart report with screenshots | `tests/integration/test_documented_quickstart.py` | Show live after rehearsal |
 | Clean fixture produces no verified finding | `scripts/demo_pipeline.py`; clean parametrization of `test_isolated_control_plane_launch_publishes_cart_assertion` | Show command and report |
 | Unrelated seeded discount does not yield quantity-assertion credit | Discount parametrization of the isolated Cart test | Show test receipt |
 | Lifecycle and stale attempts | `tests/control_plane/test_lifecycle.py` | Show test receipt; normal jobs finish too quickly for a reliable manual cancel |
 | Ledger and conservative failed-request accounting | `tests/control_plane/test_mock_broker.py`, `tests/control_plane/test_first_model_policy.py` | Show test receipts and note synthetic usage |
-| Escalation | Scoped Python approval and exact-run mock grant exist. #54 offers the offline escalation script and opt-in operator API. #57 proposes the web view. | Run `uv run --offline --no-sync python -m scripts.demo_escalation` after #54 is integrated. Web escalation awaits joint identity and client review |
-| Two finished harnesses | Team harness and mock Cart path exist. #5 transport awaits joint isolation review. | Report current status |
+| Escalation | Scoped Python approval and exact-run mock grant exist. #54 offers the offline escalation script and opt-in operator API. #57 proposes the web view. | Run `uv run --offline --no-sync python -m scripts.demo_escalation`. Web escalation awaits joint identity and client review |
+| Offline harness conformance | Scripted TeamAgentWorker and opt-in bundled fake executable independently complete the same Cart task. The real production transport awaits joint review. | Optional isolated rehearsal with `--experimental` |
 | Matched model comparison and reliability | Runner and public fixture tests exist in #50. Elad’s #56 records a scripted reference with 10/12 seeded detections, 0/9 clean false positives and 210/210 reliable trials under journey-oracle credit. | Label #56’s result as scripted reference and show its denominators. The matched real-model comparison is pending |
 | Hosted check | [#44 Actions](https://github.com/WaseemGhanem98/ai-website-qa-team/actions/runs/45326475442) | Namespace cases skipped in hosted CI; use the Linux local evidence |
 
