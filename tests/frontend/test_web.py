@@ -557,3 +557,36 @@ def test_detector_output_keeps_its_warning_until_there_is_a_report():
         page = _detector_body(_detected("bug_candidate"), report)
         assert "Not independently verified" in page
         assert "Detector result: bug_candidate" in page
+
+
+def test_expired_sessions_are_refused_and_deleted(tmp_path):
+    import sqlite3
+
+    store = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+    user = store.add(*ALICE)
+    live = store.start_session(user, 60)
+    expired = store.start_session(user, -1)
+    assert store.session(live) is not None
+    assert store.session(expired) is None
+    with sqlite3.connect(tmp_path / "web.sqlite3") as db:
+        stored = {row[0] for row in db.execute("SELECT token_hash FROM sessions")}
+    assert stored == {hashlib.sha256(live.encode()).hexdigest()}
+
+
+@pytest.mark.parametrize(
+    ("username", "password", "tenant"),
+    [
+        ("Alice", "alice-test-password", "team-a"),
+        ("a", "alice-test-password", "team-a"),
+        ("alice'--", "alice-test-password", "team-a"),
+        ("alice", "short-pass1", "team-a"),
+        ("alice", "alice-test-password", "Team A"),
+    ],
+)
+def test_bad_usernames_tenants_and_short_passwords_are_refused(
+    tmp_path, username, password, tenant
+):
+    store = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+    with pytest.raises(ValueError):
+        store.add(username, password, tenant)
+    assert store.authenticate(username, password) is None

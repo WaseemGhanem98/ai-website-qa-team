@@ -891,3 +891,22 @@ Proposed balanced wider allocations for joint review only. No width-5/7 experime
 - `uv run ruff check .`, `uv run ruff format --check .` and `uv run mypy` passed. `uv run mypy scripts/run_baseline.py` passed too.
 
 **Human review.** None yet.
+
+## Episode: #48's guard tests on the Round 2 candidate (2026-11-26, Elad, Claude Code)
+
+**Specification.** Step 1 of the "Verifier and attribution" and "Browser and isolation" briefs in `docs/handoffs-for-elad/`: compare #48's guard tests (`tests/uncovered-guards` at `d651d1c`) with the candidate. Keep only the unique ones, and prove each fails under a small mutation of the guard it covers. Work on a new review branch from `integration/round2-offline` at `f3529d4`. Elad's earlier instruction for the session was to continue the unblocked work; no human reviewed this specific change.
+
+**Comparison.** The candidate has none of #48's tests. All eight are ported unchanged: malformed actions, relative denied prefixes, bad attempt identity and secrets (gateway); expired sessions, bad usernames, tenants and short passwords (web users); exact evidence-rejection reasons including a corrupt log and an unreplayable action, the gate's `wrong_job` case, and unsafe candidate ids (verifier). The cherry-pick conflicted only because the candidate had added other tests at the same places. The candidate's tests were kept, and #48's were added beside them. No existing test was removed or weakened. #48's dev-log entry was not copied; it stays on #48.
+
+**Green, not red.** These are tests for guards that already exist, so they passed on first run: `uv run pytest -q tests/browser/test_gateway.py tests/frontend/test_web.py tests/verification/test_verifier.py` gave 94 passed and 1 xfailed (the strict legacy journey-oracle case).
+
+**Mutation checks** on the candidate's code. Each was applied alone, run against its test, then reverted. All 14 were caught.
+- Gateway: key allowlist, label pattern, `secret_ref` pattern, absolute denied prefixes, job-id shape, empty secret value.
+- Verification: the gate's `wrong_job` check, the `invalid_action_log` and `unreplayable_action` reasons (each changed to `unknown_action`), the candidate job-id check, and the finding-id pattern.
+- Web users: username pattern, 12-character password minimum (lowered to 8), and deleting an expired session.
+
+**Checks** (macOS, Python 3.12).
+- `uv run pytest -q`: 354 passed, 12 skipped, 1 xfailed, 18 failed. All 18 failures are in `tests/control_plane/test_mock_broker.py` with `OSError: AF_UNIX path too long`, the known macOS socket-path limit.
+- `uv run ruff check .`, `uv run ruff format --check .` and `uv run mypy` passed.
+
+**Human review.** None yet.
