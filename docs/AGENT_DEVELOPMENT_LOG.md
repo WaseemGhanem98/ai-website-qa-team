@@ -948,3 +948,41 @@ Verified the live PR graph and latest handoff. Based #66 on #62, preserved #59 a
 Red for the flaky lifecycle test: `pytest -q 'tests/control_plane/test_lifecycle.py::test_parallel_workers_respect_limit[3]'` in a disposable checkout failed renewal with an injected 230 ms scheduler pause at the active batch barrier. Green: width two and three passed with the same pause and a controlled SQLite lease clock. Removing heartbeat renewal failed width three again. Removing the typed reference callback failed `test_the_aggregate_follows_verdicts_not_trial_file_names` with `trial_verdict_mismatch`. Removing deletion of expired sessions failed `test_expired_sessions_are_refused_and_deleted`. Mutations and the artificial pause were kept out of the candidate.
 
 Local exact commands `uv run --offline --no-sync python -m scripts.demo_check --isolated` and the same command with `--experimental` passed 31 and 59 checks, respectively, without skips at clean source `3be08f4`. Ruff lint and format, mypy, baseline command mypy and diff checks passed. The detached #57 loopback suite passed 45 checks with sandboxed Chromium browser approval and denial. A real connection refusal yielded 500 instead of the controlled 502. The detached suggested fix and outage regression passed with the same checks, 46 total. See the review report for exact source dependencies and the scope of each result.
+
+## Episode: handoff briefs for Waseem's Codex agents (2026-11-24, Elad, Claude Code)
+
+**Specification.** Waseem asked Elad in person for handoffs his Codex agents can work from. The Nov 22 `docs/HANDOFF_TO_WASEEM.md` predates #29–#48, and several of its "still needs" items are now done (for example, `TeamAgentWorker` already emits findings per journey). Added `docs/handoffs/`: a README with the rules, starting branch, current PR map and open joint decisions, and one brief each for #3, #5, #6, #7, #10 and #12. Each brief quotes the issue's acceptance criteria, lists what exists at `389bff7` (#44's head), and gives a start-here section (files to read, exact signatures, existing test doubles, a focused test command, pitfalls), the remaining work as test-first tasks, what not to do, and what done means. `HANDOFF_TO_WASEEM.md` now points to the folder.
+
+**Checks.** Every file, function and test name the briefs cite was checked against `389bff7` with grep. Two drafted claims were wrong and corrected before commit: the demo's mug price ($12.00, not $6.00), and how approval-expiry tests control time (they patch `src.control_plane.escalation.time`; there is no injectable clock). Relative links were checked to resolve. Four checks on this branch, macOS, Python 3.12.12: 285 passed, 12 skipped, 1 xfailed, **18 failed**, all in `tests/control_plane/test_mock_broker.py` with `OSError: AF_UNIX path too long` (macOS's 104-byte socket path limit). The change is docs only, so the failures belong to the branch on macOS, and #44's CI on Ubuntu passes. Ruff, format and mypy passed. A first run picked Python 3.14 because the new worktree wasn't synced. It was rerun on 3.12, and the README now warns about both. The branch comparison found which of Elad's PRs are not in #44: #39's latest commits and #45–#48. Docs only; no code changed.
+
+**Judgment calls.** The briefs leave the joint decisions open (attribution, named controls, Contract v2, egress isolation, ADR-011, Assertion ownership, first model run), and tell agents to raise them on a PR rather than settle them. The #12 brief forbids an agent from drafting either member's reflection.
+
+**Human review.** None yet.
+
+## Handoff README: test-first with gstack (2026-11-25)
+
+**Specification.** Elad asked that Waseem's agents use the gstack test-first loop and that his own work do the same.
+
+**What was checked.** The dev-log additions on #50–#55 each record a red run, but none records a gstack skill. #44's entry says the skills were unavailable. The gstack checkout's README and `setup --help` give the Codex install (`./setup --host codex`, experimental) and say the skills install as `gstack-*` under `~/.codex/skills/`. Each skill named in the new table (`plan-eng-review`, `verify`, `review`, `ship`, `qa`, `qa-only`) exists in that checkout.
+
+**Change.** `docs/handoffs/README.md` now has a "Test-first with gstack" section with install commands, Codex invocation names, and the evidence each step leaves in this log. The sample prompt points to it. Docs only, no tests run.
+
+**Human review.** None yet.
+
+## Episode: Round 2 handoff briefs (2026-11-25, Elad, Claude Code)
+
+**Specification.** Elad asked for organized handoffs for Waseem's agents after #50–#55. Each brief in `docs/handoffs/` now has a "Round 2" section. It names the PR branch to continue on and ticks the Round 1 tasks that PR finished. It turns Elad's review comments on #50–#55 into test-first tasks. The two confirmed findings carry their reproductions: legacy grants usable after timeout (#54) and `demo_check` passing on skipped tests (#52). The README gained an ordered Round 2 table, #56 in the PR map, and joint decisions 8 (width rule for 5 and 7 workers) and 9 (web-tier delegation to the operator routes).
+
+**Sources.** The PR diffs' file lists and Elad's review comments at `10c993a`, `6576c3e`, `bf1a987`, `fbd6463`, `a8cb961` and `5457141`. A Round 1 task is ticked only where the PR's diff contains it.
+
+**Checks.** Documentation only: no code or tests changed, and no tests were run.
+
+**Human review.** Elad asked for this change. He has not reviewed the text yet.
+
+**Update, same day: #57.** Elad's operator approval views are open as #57, into #54's branch. The #7 brief's Round 2 now asks Waseem's agent to review #57, which settles or changes decision 9. It also has two API tasks #57 depends on:
+- `GET /operator/identity`, so the web tier can refuse a token mapped to the wrong tenant at login;
+- an opt-in operator tokens file for the served API.
+
+The #12 brief notes that the escalation row can then be shown live in the browser. Documentation only. Human review: none yet.
+
+**Fix, same day: CI format failure.** CI's `ruff format --check .` failed on #49: ruff 0.17 formats Python blocks inside Markdown, and two reproduction snippets (the #3 import guard and the #7 legacy-grant repro) were not formatted. Reproduced locally with `uv run ruff format --check .` (2 files would be reformatted), then ran `uv run ruff format` on those two files. Only line breaks changed; the code is the same. After: `ruff format --check .` reports 138 files formatted and `ruff check .` passes. Human review: none yet.
