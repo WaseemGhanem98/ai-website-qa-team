@@ -320,6 +320,7 @@ async def _trial(
 ) -> TrialVerdict:
     clock = asyncio.get_running_loop()
     start = clock.time()
+    deadline = start + experiment.budget.seconds
     assignments = [
         WorkerAssignment(
             trial.id,
@@ -337,9 +338,8 @@ async def _trial(
     failure = None
     try:
         async with AsyncExitStack() as session:
-            async with asyncio.timeout(experiment.budget.seconds):
+            async with asyncio.timeout_at(deadline):
                 executor = await session.enter_async_context(prepare(scenario))
-            deadline = clock.time() + experiment.budget.seconds
             workers = list(
                 await asyncio.gather(*(_execute(task, executor, deadline) for task in assignments))
             )
