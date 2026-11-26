@@ -16,7 +16,7 @@ Goals: trustworthy evidence, bounded autonomy, controlled comparison, usable rep
 
 ## Core workflow
 
-In the current offline workflow, a user signs in to the web tier, attests authorization for the operator-configured loopback benchmark, selects a journey and submits a job. The intended staging workflow adds scoped origin selection and configurable bounds. The user sees available job status; can cancel; receives an execution report with passed checks, verified bugs, unresolved candidates and infrastructure failures separated. A verifier uses a clean context to reproduce each candidate before the final bug list. Uncertain/unsafe cases escalate to a human; no response means pause or terminate, not approval.
+In the current offline workflow, a user signs in to the web tier, attests authorization for the operator-configured loopback benchmark, selects a journey and submits a job. The intended staging workflow adds scoped origin selection and configurable bounds. The user can view job status and cancel a running job. The report separates passed checks, verified bugs, unresolved candidates and infrastructure failures. The verifier uses a fresh browser context to check candidates before the verified findings list. The intended escalation policy pauses or terminates uncertain or unsafe work until an operator approves it.
 
 ## Functional requirements
 

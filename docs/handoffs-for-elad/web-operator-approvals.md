@@ -30,3 +30,9 @@
 **Done means** a genuine browser workflow on the composed code succeeds for the designated operator and rejects each denied flow, with real API audit, zero credential leakage, and recorded joint approval.
 
 **Focused agent task.** On an authorized review branch compose #57 and current #54 with source attribution. Start with defensive identity binding tests, run red/green plus mutation checks, then seek review for any shared API change.
+
+## November 26 independent integration review
+
+Candidate #66 keeps #57 separate while actor mapping and token rotation await a joint decision. The new `bound` check in `frontend/web/app.py:358` passed a real Chromium approval and denial flow with separate loopback API and Web servers. The draft's [review](../ELAD_OFFLINE_INTEGRATION_REVIEW.md) records the tested checkout and limits.
+
+**Confirmed availability defect.** In #57 at `d36d170`, sign in as a synthetic configured operator, stop the loopback API and open Approvals. `frontend/web/client.py:83–87` lets transport exceptions escape, so the browser receives 500. With a disposable sanitized `ApiError` translation the reproduction instead returned the controlled 502. Elad owns the upstream fix. Test a connection failure and timeout for list, history and decisions. Verify the UI neither repeats a decision nor treats a lost response as approval. Jointly review the username/actor and rotation contract before integration.
