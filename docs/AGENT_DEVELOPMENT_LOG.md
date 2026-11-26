@@ -744,3 +744,19 @@ Refreshed the 43 open source PRs and recorded review and exact CI state in `docs
 Test-first composition evidence: `python -m pytest -c pyproject.toml -q /tmp/qa-int-factory-regression.py` on standalone #54 failed with an unknown `shop_detector` keyword. The committed test passed on the composed candidate with both options active. Extended the matched scripted test to a fresh clean scenario. Retained the Chromium throttle check, report evidence rejection wording, and legacy strict scoring XFAIL. Existing milestones record the terminal revocation, hidden-import, width guard and unexpected skip mutations. The only new code on the composition beyond source deltas is compatibility/test coverage. Manual test-first and diff review substituted for unavailable gstack.
 
 Clean source SHA `434265566537b9e0f29d836a93f4c584b2bb21e8`: 95 focused tests passed and the isolated rehearsal passed all 31 checks with zero skips, one signed seeded Cart finding and no clean findings. CLI escalation separately exercised approve, deny and expire. Ruff lint/format, mypy and diff checks passed. Detailed boundaries, owner responsibilities and commands are in the Elad handoff index and readiness report.
+
+## Issue #9 outside-user protocol rehearsal on the Round 2 candidate
+
+Rehearsal record, not outside-user evidence. Elad asked the agent to rehearse `docs/OUTSIDE_USER_SESSION.md` and prepare a blank results record, following brief 5 in `docs/handoffs-for-elad/outside-user-validation.md`. Code under test: `f3529d48746fe964f8f181d5bf153df6b0053dbe`, Python 3.12.12. `uv run pytest -q tests/integration/test_documented_quickstart.py` passed (5 tests). The agent started the shop with `cart.total_ignores_quantity`, the API in shop mode and the web tier with the documented commands, all on 127.0.0.1. It made a rehearsal account in tenant `outside` in the ignored `var/web.sqlite3`, and drove tasks 1 to 7 in the built-in browser. No model, provider or external site was used, and no person took part.
+
+All seven tasks worked as written. The Cart detector finished in 1.9 s, and the verified HIGH finding (expected $24.00, observed $12.00) was on the page about 12 s after the job started. Search finished in 1.0 s with no verified findings and no chance to cancel. #46's labels are in the candidate, so the "Not independently verified" banner did not appear. Risks recorded in the protocol for the operator to watch:
+
+- Task 3 shows `COMPLETED` while verification is still running.
+- Task 5's three screenshots carry no visible caption saying whose they are.
+- `[untrusted detector claim]` appears inside the verified finding.
+- The authorization checkbox's accessible name is "yes".
+- The job list shows ids without journeys.
+
+Nothing was fixed, because product changes are out of scope for a rehearsal. The protocol now ends with a blank session record pinned to the rehearsed commit, with a field for the task 5 rule that Elad decides before the session.
+
+Documentation-only change: there is no behavior change, so there is no red test. Not done: recruitment, consent, the participant session itself and any participant feedback. Those belong to the human operator. Human review: none yet.

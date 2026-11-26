@@ -56,6 +56,31 @@ The operator's agent ran tasks 1 to 7 in a browser on the loopback services, usi
 - Task 7 risks confusion. Below the verified finding, the page repeats the detector's result under "Not independently verified", even when the verifier reproduced it. A clean Search job shows the same banner over "passed". A newcomer may read that as the tool being unsure. #46 proposes a fix. If the session runs without it, note whether the participant is confused.
 - The detector's step list uses internal names such as `set_mug_quantity_two`, and its expected value reads "No generic QA check fails". The verified finding's own steps are in plain words.
 
+## Rehearsal on the Round 2 candidate (2026-11-26, operator only)
+
+The operator's agent reran the setup and tasks 1 to 7 on the Round 2 candidate at `f3529d48746fe964f8f181d5bf153df6b0053dbe`, with Python 3.12.12. It used the built-in browser on the loopback services, a rehearsal account in tenant `outside`, and an ignored local database. This is not outside-user evidence. Nobody else took part.
+
+Setup:
+
+- Step 1 passed: `uv run pytest -q tests/integration/test_documented_quickstart.py` reported 5 passed.
+- Step 2: the three services started with the documented commands.
+- Step 3: the agent created the account through `UserStore.add` directly, because `getpass` needs a terminal. The operator should use the documented command, which still asks for the password.
+- Before starting, the agent moved an earlier test run's `var/qa.sqlite3` out of the checkout, so the job list started empty. Do the same before a session, so the participant sees only their own jobs.
+
+| # | Rehearsal result |
+|---|---|
+| 1 | Works. Signing in lands on "Jobs" with "No jobs yet. Start one." |
+| 2 | Works. Without the authorization box ticked, the browser refuses to submit (the box is `required`). The box's accessible name is "yes", not the statement's text. |
+| 3 | Works, with a wording risk. The detector finished 1.9 s after the job was queued. The page then showed `COMPLETED` together with "Independent verification is running.", and refreshed itself every 2 s. The verified finding was on the page by the next check, about 12 s after the job started. The timeline lists only queued, dispatched and completed, so it doesn't show when verification finished. A participant who reads `COMPLETED` may answer "finished" while verification is still running. Note which word they rely on. |
+| 4 | Works. The finding reads HIGH "Subtotal does not match line items", with Expected `Total: $24.00` and Observed `Total: $12.00`. Four replay steps follow in plain words. |
+| 5 | Works, but "the verifier's screenshot" is ambiguous. Three screenshots sit under the finding: the detector's, the verifier's replay and the verifier's oracle failure. All three show quantity 2 and `Total: $12.00`. Only their alt text says which is which; no caption on the page does. A participant can find a screenshot that proves the defect, but can't tell from the page that it is the verifier's. Before the session, decide whether pointing to any of the three counts as done. Record the decision with the results. |
+| 6 | Works. Search went from queued to completed in 1.0 s. The page shows "Verified findings (0)" and "No finding was independently reproduced". No cancel button appeared, which confirms the cancellation note above. |
+| 7 | Works. #46's labels are in the candidate. The detector's result now sits under "Detector's raw output", which says "Kept for reference. Only the verified findings above were independently checked." The old "Not independently verified" banner was not shown on either job. One remaining risk: inside the verified finding, the detector's sentence is tagged `[untrusted detector claim]`. A participant may read "untrusted" as doubt about the verified finding. |
+
+Still true from the first rehearsal: the detector's step list uses internal names such as `set_mug_quantity_two`, and its expected value reads "No generic QA check fails". The job list shows only job ids and states, not the journey, so the participant has to open each job to tell Cart from Search.
+
+None of these were fixed. They are recorded here for the operator to watch for, and the session runs on the code as it is.
+
 ## Recording results
 
 For each task, record one of: done unaided, done with a hint (say what the hint was), or not done (say where they got stuck). Record the time from reading the task to done. Quote short answers to the questions, or paraphrase them.
@@ -67,3 +92,34 @@ Add a dev-log episode for each session. Label it as a real outside-user session,
 | Session | Date | Commit | Tasks done unaided | With a hint | Not done | Notes |
 |---|---|---|---|---|---|---|
 | none yet | | | | | | |
+
+## Blank session record
+
+Copy this block into the dev-log episode for each session and fill it in during the session. Leave a field empty rather than guess. The commit is the one rehearsed on 2026-11-26. If the session runs on a different commit, rerun setup step 1 on that commit first and write the new SHA here.
+
+```text
+Record type:        real outside-user session (not a rehearsal)
+Participant:        P_
+Eligible:           not in the class, did not help build the project (yes / no)
+Consent given:      yes / no (if no, stop here)
+Date:
+Operator:
+Commit run:         f3529d48746fe964f8f181d5bf153df6b0053dbe
+Quickstart check:   uv run pytest -q tests/integration/test_documented_quickstart.py -> (result)
+Task 5 rule:        any of the three screenshots counts / only a verifier screenshot counts
+
+Task | Outcome (unaided / hint / not done) | Time | Hint given, or where they got stuck
+1    |                                     |      |
+2    |                                     |      |
+3    |                                     |      | Did they rely on "COMPLETED" or on "verification is running"?
+4    |                                     |      |
+5    |                                     |      | Which screenshot did they point to?
+6    |                                     |      |
+7    |                                     |      | Did "[untrusted detector claim]" confuse them?
+
+Q1 What was confusing?
+Q2 Would you trust the problem it reported? Why or why not?
+Q3 What would you need before using this on your own website?
+
+Issues opened (each with a reproduction):
+```
