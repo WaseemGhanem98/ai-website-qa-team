@@ -24,6 +24,8 @@ The issue says to introduce Next.js after the backend contracts stabilize. They 
 - **Finding evidence:** `/jobs/{id}/findings/{n}/evidence/{m}` addresses evidence by its index in the job's report, never by path. It serves only non-sensitive screenshots, inside the detector or verifier artifacts root (`<artifacts>/verification`, as the API writes it). A detector reference must belong to the same job, and the file's SHA-256 must still match the report, so a screenshot changed after verification is not shown.
 - **Headers:** a strict Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, `no-referrer` and `no-store`.
 
+The web list, detail and status endpoint report `VERIFYING` while the shop's independent report is pending. The raw API exposes detector execution separately. Verified screenshots have visible Detector or Verifier captions. A loopback API connection outage returns a controlled error, with no automatic retry of writes.
+
 ## Run it
 
 The shop with one seeded defect, the API in shop mode, then the web tier. Run each in its own terminal, from the repository root: the control plane starts its workers with `python -m`, so they find the code only from there.

@@ -162,6 +162,11 @@ def create_web(
         response.delete_cookie(_COOKIE)
         return response
 
+    async def job_with_report(job_id: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        job = await api.get(job_id)
+        report = await api.report(job_id) if job["state"] == "COMPLETED" else None
+        return job, report
+
     @app.get("/jobs")
     async def jobs(request: Request) -> Response:
         session = current(request)
@@ -170,8 +175,8 @@ def create_web(
         rows = []
         for job_id in users.jobs_for(session.user):
             try:
-                job = await api.get(job_id)
-                state = job["state"]
+                job, report = await job_with_report(job_id)
+                state = _display_state(job, report)
             except ApiError:
                 state = "UNAVAILABLE"
             rows.append(
@@ -233,12 +238,21 @@ def create_web(
             return to_login()
         if not owned(session, job_id):
             return not_found(session)
-        job = await api.get(job_id)
-        report = await api.report(job_id) if job["state"] == "COMPLETED" else None
-        # Keep refreshing until the verified report exists, not just until the job ends.
-        waiting = job["state"] in _ACTIVE or (job["state"] == "COMPLETED" and report is None)
-        # The reproduced findings lead. The detector's own result is context, not the answer.
-        body = _job_summary(job, session) + _report_body(job, report) + _detector_body(job, report)
+        try:
+            job, report = await job_with_report(job_id)
+        except ApiError as error:
+            if error.status == 404:
+                return not_found(session)
+            return page(
+                "Unavailable", "<p>The control plane is unavailable.</p>", session, status=502
+            )
+        state = _display_state(job, report)
+        waiting = state in _ACTIVE or state == "VERIFYING"
+        body = (
+            _job_summary(job, session, state)
+            + _report_body(job, report)
+            + _detector_body(job, report)
+        )
         return page(f"Job {job_id[:12]}", body, session, refresh=waiting)
 
     @app.get("/jobs/{job_id}/status.json")
@@ -248,8 +262,13 @@ def create_web(
             return JSONResponse({"error": "unauthenticated"}, status_code=401)
         if not owned(session, job_id):
             return JSONResponse({"error": "not_found"}, status_code=404)
-        job = await api.get(job_id)
-        return JSONResponse({"state": job["state"], "attempt": job["attempt"]})
+        try:
+            job, report = await job_with_report(job_id)
+        except ApiError as error:
+            if error.status == 404:
+                return JSONResponse({"error": "not_found"}, status_code=404)
+            return JSONResponse({"error": "unavailable"}, status_code=502)
+        return JSONResponse({"state": _display_state(job, report), "attempt": job["attempt"]})
 
     @app.post("/jobs/{job_id}/cancel")
     async def cancel(request: Request, job_id: str) -> Response:
@@ -345,8 +364,9 @@ def _report_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
     for number, finding in enumerate(verified):
         steps = "".join(f"<li>{escape(step)}</li>" for step in finding["steps"])
         shots = "".join(
-            f'<img alt="{who} screenshot {escape(Path(str(ref["path"])).name)}" '
+            f'<figure><img alt="{who} screenshot {escape(Path(str(ref["path"])).name)}" '
             f'src="/jobs/{escape(job["id"])}/findings/{number}/evidence/{index}">'
+            f"<figcaption>{who} screenshot</figcaption></figure>"
             for index, (who, ref) in enumerate(_evidence(finding))
             if _shown(ref)
         )
@@ -410,9 +430,13 @@ def _csrf(session: Session) -> str:
     return f'<input type="hidden" name="csrf" value="{escape(session.csrf)}">'
 
 
-def _job_summary(job: dict[str, Any], session: Session) -> str:
-    state = job["state"]
+def _display_state(job: dict[str, Any], report: dict[str, Any] | None) -> str:
+    return "VERIFYING" if job["state"] == "COMPLETED" and report is None else str(job["state"])
+
+
+def _job_summary(job: dict[str, Any], session: Session, state: str) -> str:
     parts = [
+        "<p>Offline benchmark · scripted detector (no model calls).</p>",
         f'<p>State: <span class="tag">{escape(state)}</span> · attempt {int(job["attempt"])}</p>',
         f"<p>Target: <code>{escape(job['request']['target_url'])}</code> · journey "
         f"{escape(job['request']['journey'])}</p>",
@@ -461,7 +485,7 @@ def _detector_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
     events = "".join(
         f"<li><code>{escape(e['utc'])}</code> {escape(e['event'])}</li>" for e in job["trace"]
     )
-    parts.append(f"<h2>Timeline</h2><ul>{events}</ul>")
+    parts.append(f"<h2>Detector timeline</h2><ul>{events}</ul>")
     return "".join(parts)
 
 

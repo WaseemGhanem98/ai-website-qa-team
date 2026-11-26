@@ -71,7 +71,7 @@ def wait_done(client: TestClient, job: str) -> str:
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         state = client.get(f"/jobs/{job}/status.json").json()["state"]
-        if state not in {"PENDING", "RUNNING"}:
+        if state not in {"PENDING", "RUNNING", "VERIFYING"}:
             return state
         time.sleep(0.1)
     raise AssertionError("job did not finish")
@@ -231,6 +231,8 @@ def test_shop_journey_shows_the_verified_report(tmp_path):
                     rf'src="(/jobs/{job}/findings/\d+/evidence/\d+)"',
                     page,
                 )
+                assert "<figcaption>Detector screenshot</figcaption>" in page
+                assert "<figcaption>Verifier screenshot</figcaption>" in page
                 served = {name: client.get(url) for _, name, url in shots}
                 assert all(
                     r.status_code == 200 and r.content.startswith(b"\x89PNG")
@@ -590,3 +592,59 @@ def test_bad_usernames_tenants_and_short_passwords_are_refused(
     with pytest.raises(ValueError):
         store.add(username, password, tenant)
     assert store.authenticate(username, password) is None
+
+
+def test_web_completion_waits_for_the_independent_report(tmp_path):
+    from fastapi import FastAPI, HTTPException
+
+    api = FastAPI()
+    job_id = "a" * 32
+    report_ready = False
+
+    @api.get("/jobs/{identifier}")
+    def job(identifier: str):
+        return {
+            "id": identifier,
+            "state": "COMPLETED",
+            "attempt": 1,
+            "trace": [],
+            "request": {"target_url": "http://127.0.0.1:8001", "journey": "cart"},
+        }
+
+    @api.get("/jobs/{identifier}/report")
+    def report(identifier: str):
+        if not report_ready:
+            raise HTTPException(409)
+        return {"verified": [], "unresolved": []}
+
+    users = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+    users.record_job(job_id, users.add(*ALICE))
+    with benchmark_server(app=api) as api_url:
+        web = create_web(users=users, api_url=api_url, target_url=api_url, artifacts=tmp_path)
+        with TestClient(web) as client:
+            login(client, ALICE)
+            assert client.get(f"/jobs/{job_id}/status.json").json()["state"] == "VERIFYING"
+            waiting = client.get(f"/jobs/{job_id}").text
+            assert 'State: <span class="tag">VERIFYING</span>' in waiting
+            assert "Independent verification is running" in waiting
+            assert "Offline benchmark · scripted detector (no model calls)." in waiting
+            assert "COMPLETED" not in client.get("/jobs").text
+            report_ready = True
+            assert client.get(f"/jobs/{job_id}/status.json").json()["state"] == "COMPLETED"
+            assert "Verified findings (0)" in client.get(f"/jobs/{job_id}").text
+
+
+def test_web_control_plane_outage_is_a_controlled_response(tmp_path):
+    import socket
+
+    users = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+    users.record_job("a" * 32, users.add(*ALICE))
+    with socket.socket() as offline:
+        offline.bind(("127.0.0.1", 0))
+        url = f"http://127.0.0.1:{offline.getsockname()[1]}"
+        web = create_web(users=users, api_url=url, target_url=url, artifacts=tmp_path)
+        with TestClient(web, raise_server_exceptions=False) as client:
+            login(client, ALICE)
+            assert "UNAVAILABLE" in client.get("/jobs").text
+            assert client.get(f"/jobs/{'a' * 32}").status_code == 502
+            assert client.get(f"/jobs/{'a' * 32}/status.json").status_code == 502

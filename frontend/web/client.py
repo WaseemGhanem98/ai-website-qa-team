@@ -31,6 +31,8 @@ class ControlPlaneClient:
                 return json.loads(response.read())
         except urllib.error.HTTPError as error:
             raise ApiError(error.code) from None
+        except (urllib.error.URLError, TimeoutError):
+            raise ApiError(502) from None
 
     async def create(self, target_url: str, journey: str) -> dict[str, Any]:
         body = {"target_url": target_url, "journey": journey, "authorized": True}
