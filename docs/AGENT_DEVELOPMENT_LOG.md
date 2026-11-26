@@ -924,3 +924,19 @@ Waseem's rows (FR-01 to FR-04, FR-09 to FR-12) and the status line are unchanged
 **Evidence checked on the candidate.** Every cited test exists. `benchmark/shop/defects.py` has 12 defects (3 Login, 4 Search, 5 Cart), and `benchmark/shop/oracles.py` has no Search result-navigation oracle. The cited tests pass: shop oracles and checkout (14 passed with the 1 strict xfail), verification service and replay assertion (16 passed), web report, evidence and tenant tests (20 passed), gateway provenance and secret logging (2 passed), and `test_false_claim_is_rejected` (1 passed). This is a documentation-only change. `uv run ruff format --check .` passed; the full suite was not rerun for it.
 
 **Human review.** None yet. #45 stays open as the source.
+
+## Issue #9 outside-user protocol rehearsal on the Round 2 candidate
+
+Rehearsal record, not outside-user evidence. Elad asked the agent to rehearse `docs/OUTSIDE_USER_SESSION.md` and prepare a blank results record, following brief 5 in `docs/handoffs-for-elad/outside-user-validation.md`. Code under test: `f3529d48746fe964f8f181d5bf153df6b0053dbe`, Python 3.12.12. `uv run pytest -q tests/integration/test_documented_quickstart.py` passed (5 tests). The agent started the shop with `cart.total_ignores_quantity`, the API in shop mode and the web tier with the documented commands, all on 127.0.0.1. It made a rehearsal account in tenant `outside` in the ignored `var/web.sqlite3`, and drove tasks 1 to 7 in the built-in browser. No model, provider or external site was used, and no person took part.
+
+All seven tasks worked as written. The Cart detector finished in 1.9 s, and the verified HIGH finding (expected $24.00, observed $12.00) was on the page about 12 s after the job started. Search finished in 1.0 s with no verified findings and no chance to cancel. #46's labels are in the candidate, so the "Not independently verified" banner did not appear. Risks recorded in the protocol for the operator to watch:
+
+- Task 3 shows `COMPLETED` while verification is still running.
+- Task 5's three screenshots carry no visible caption saying whose they are.
+- `[untrusted detector claim]` appears inside the verified finding.
+- The authorization checkbox's accessible name is "yes".
+- The job list shows ids without journeys.
+
+Nothing was fixed, because product changes are out of scope for a rehearsal. The protocol now ends with a blank session record pinned to the rehearsed commit, with a field for the task 5 rule that Elad decides before the session.
+
+Documentation-only change: there is no behavior change, so there is no red test. Not done: recruitment, consent, the participant session itself and any participant feedback. Those belong to the human operator. Human review: none yet.
