@@ -7,7 +7,7 @@ The local web application runs Login, Search and Cart checks against a synthetic
 
 ## Run the supported offline demo
 
-From the repository root, with Python 3.12, uv and a working Chromium sandbox:
+Use the protected `main` branch for development and the offline demo. [PR #67](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/67) consolidated the supported implementation. From the repository root, with Python 3.12, uv and a working Chromium sandbox:
 
 ```bash
 uv sync --frozen --python 3.12
@@ -35,4 +35,4 @@ uv run --offline --no-sync ruff format --check .
 uv run --offline --no-sync mypy
 ```
 
-See [architecture](docs/ARCHITECTURE.md), [demo plan](docs/DEMO_PLAN.md), [course approval](docs/INSTRUCTOR_APPROVAL.md) and [development evidence](docs/AGENT_DEVELOPMENT_LOG.md). Use branches and PRs. GitHub requires a human approval and passing checks before merging to `main`.
+See [architecture](docs/ARCHITECTURE.md), [demo plan](docs/DEMO_PLAN.md), [course approval](docs/INSTRUCTOR_APPROVAL.md) and [development evidence](docs/AGENT_DEVELOPMENT_LOG.md). Use branches and PRs. GitHub requires current passing checks before merging to `main`. Shared security and live launch decisions still require agreement from both owners.
