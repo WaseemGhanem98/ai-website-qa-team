@@ -734,3 +734,9 @@ Red: `pytest -q tests/control_plane/test_operator_routes.py` could not import th
 - `uv run pytest -q`: 303 passed, 12 skipped, 1 xfailed, 19 failed.
   - 18 failures are in `tests/control_plane/test_mock_broker.py`, all with `AF_UNIX path too long`. This is the known macOS socket-path limit, and CI on Ubuntu runs them.
   - The 19th is `tests/browser/test_gateway.py::test_egress_sink_survives_malformed_connections`. It passed 3 of 3 times when rerun alone, and this change touches no gateway code. Treated as a load-related flake, unconfirmed.
+
+## Issue #7 Round 2 terminal grants and operator API
+
+Elad reproduced the stale legacy grant on #54. Test-first terminal-transition cases inspected durable rows before any read-side cleanup. Completion, failure, timeout, direct cancellation and expired-lease recovery now revoke unused grants transactionally. Tests reopen the database, check audit events and refuse new grants across tenant scopes. The identity and served configuration cases were red without their routes/loader and passed with the fixed implementation. Focused operator and governance suite: 24 passed. Manual test-first and diff review substituted for unavailable gstack. #57 remains pending joint approval on identity checks, client egress and secret handling.
+
+Removing the fenced finish transaction's revocation call made all four direct terminal cases fail on the durable approval state before read-side cleanup. Restored it. The separate expired-lease recovery test still passed with the mutation in place.

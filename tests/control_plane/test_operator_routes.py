@@ -147,3 +147,118 @@ def test_operator_routes_are_absent_by_default_and_loopback_only_when_provisione
     with TestClient(app) as client:
         denied = client.get("/operator/approvals", headers={"Authorization": f"Bearer {token}"})
         assert denied.status_code == 403
+
+
+@pytest.mark.parametrize(
+    "outcome", ["COMPLETED", "FAILED", "TIMED_OUT", "CANCELLED", "lease_expired"]
+)
+def test_terminal_attempt_revokes_existing_and_new_legacy_grants(tmp_path, outcome, monkeypatch):
+    from src.control_plane.models import Result, State
+
+    store = Store(str(tmp_path / "queue.db"))
+    job = store.create(JobRequest(target_url="http://127.0.0.1:8001", authorized=True))
+    _, attempt = store.claim_attempt("worker", lease_seconds=60)
+    scope = ApprovalScope("tenant", job.id, "worker", attempt.number, "fixture", "public", 0)
+    approvals = Escalations(store.path)
+    pending, approved, used = [approvals.request(scope, ttl_seconds=120) for _ in range(3)]
+    for key in (approved, used):
+        approvals.decide(key, tenant=scope.tenant, actor="operator", decision="approved")
+    approvals.consume(used, scope)
+    if outcome == "lease_expired":
+        monkeypatch.setattr("src.control_plane.store.time.time", lambda: attempt.lease_until + 1)
+        assert Store(store.path).recover_expired() == 1
+    else:
+        result = (
+            Result(
+                journey="login",
+                outcome="passed",
+                expected="fixture",
+                observed="fixture",
+                severity="none",
+                reproduction_steps=["inspect"],
+                artifacts=["fixture.png"],
+            )
+            if outcome == "COMPLETED"
+            else None
+        )
+        assert store.finish(attempt, State(outcome), result=result) is not None
+
+    with store.connect() as db:
+        rows = dict(db.execute("SELECT id,state FROM approvals"))
+    assert rows == {pending: "cancelled", approved: "cancelled", used: "consumed"}
+    reopened = Escalations(store.path)
+    with pytest.raises(ApprovalError, match="approval_unavailable"):
+        reopened.consume(approved, scope)
+    other_tenant = ApprovalScope("other", job.id, "worker", attempt.number, "fixture", "public", 0)
+    for candidate in (scope, other_tenant):
+        with pytest.raises(ApprovalError, match="attempt_(cancelled|inactive)"):
+            reopened.request(candidate, ttl_seconds=60)
+    assert reopened.history(approved, tenant=scope.tenant)[-1].event == "cancelled"
+
+
+def test_operator_identity_is_bearer_bound(tmp_path):
+    with TestClient(
+        create_app(
+            str(tmp_path / "queue"),
+            auto_dispatch=False,
+            operator_tokens={
+                "a" * 32: OperatorIdentity("first", "alice"),
+                "b" * 32: OperatorIdentity("second", "bob"),
+            },
+        ),
+        client=("127.0.0.1", 50000),
+    ) as client:
+        for token, identity in [
+            ("a", {"tenant": "first", "actor": "alice"}),
+            ("b", {"tenant": "second", "actor": "bob"}),
+        ]:
+            response = client.get(
+                "/operator/identity",
+                headers={
+                    "Authorization": "Bearer " + token * 32,
+                    "X-Tenant": "spoofed",
+                },
+            )
+            assert (response.status_code, response.json()) == (200, identity)
+        assert (
+            client.get(
+                "/operator/identity", headers={"Authorization": "Bearer " + "x" * 32}
+            ).status_code
+            == 401
+        )
+
+
+@pytest.mark.parametrize(
+    "config", ["valid", "malformed", "permissions", "duplicate", "symlink", "unset"]
+)
+def test_served_app_config_is_explicit_and_errors_hide_contents(tmp_path, monkeypatch, config):
+    import json
+
+    token = "synthetic-test-canary" * 3
+    path = tmp_path / "private.json"
+    data = json.dumps({token: {"tenant": "first", "actor": "alice"}})
+    path.write_text(
+        {
+            "malformed": token,
+            "duplicate": data[:-1] + "," + data[1:],
+        }.get(config, data)
+    )
+    path.chmod(0o644 if config == "permissions" else 0o600)
+    if config == "symlink":
+        link = tmp_path / "private-link"
+        link.symlink_to(path)
+        path = link
+    monkeypatch.delenv("QA_OPERATOR_TOKENS", raising=False)
+    if config != "unset":
+        monkeypatch.setenv("QA_OPERATOR_TOKENS", str(path))
+    if config in {"malformed", "permissions", "duplicate", "symlink"}:
+        with pytest.raises(ValueError, match="^invalid_operator_configuration$") as caught:
+            create_app(str(tmp_path / "queue"), auto_dispatch=False)
+        assert token not in str(caught.value) and caught.value.__suppress_context__
+    else:
+        app = create_app(str(tmp_path / "queue"), auto_dispatch=False)
+        with TestClient(app, client=("127.0.0.1", 50000)) as client:
+            response = client.get(
+                "/operator/identity", headers={"Authorization": "Bearer " + token}
+            )
+            assert response.status_code == (200 if config == "valid" else 404)

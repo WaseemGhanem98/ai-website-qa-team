@@ -278,6 +278,7 @@ class Store:
             )
             if updated.rowcount != 1:
                 return None
+            Escalations.revoke_job_attempt(db, attempt.job_id, attempt.worker, attempt.number, now)
             return self._set_job(db, row, state, result=payload, error=error)
 
     def recover_expired(self) -> int:
@@ -297,6 +298,10 @@ class Store:
                        WHERE job_id=? AND number=? AND state=?""",
                     (State.FAILED, now, "lease_expired", row["id"], row["attempt"], State.RUNNING),
                 )
+                if row["worker"] is not None:
+                    Escalations.revoke_job_attempt(
+                        db, row["id"], row["worker"], row["attempt"], now
+                    )
                 self._set_job(db, row, State.FAILED, error="lease_expired", event="lease_expired")
             return len(rows)
 
