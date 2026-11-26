@@ -1,22 +1,20 @@
 """Run the trusted deterministic comparison on fresh loopback shop instances."""
 
-import socket
-import threading
-import time
-from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Literal
 
 import httpx
-import uvicorn
-from fastapi import FastAPI
 
 from benchmark.shop.app import create_shop
 from benchmark.shop.controls import SHOP_CONTROLS
 from benchmark.shop.detector import SCRIPTS, SECRETS
 from benchmark.shop.manifest import Scenario
 from benchmark.shop.oracles import SHOP_ORACLES
+from scripts.loopback import serve_loopback
 from src.browser.gateway import Scope
 from src.control_plane.engine import ControlPlane
 from src.control_plane.evidence import read_attempt_actions
@@ -24,33 +22,25 @@ from src.control_plane.models import Job, JobRequest, State
 from src.control_plane.process_worker import ProcessWorker
 from src.control_plane.store import Store
 from src.evaluation.runner import Executor, Prepare, WorkerAssignment, WorkerReceipt
+from src.harnesses.contracts import Limits
 from src.verification.gate import Gate
 from src.verification.service import ReportStore, VerificationService
 from src.verification.verifier import VerdictSigner, Verifier
 
 
-@contextmanager
-def serve_loopback(app: FastAPI) -> Iterator[str]:
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
-    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-    thread.start()
-    try:
-        deadline = time.monotonic() + 5
-        while not server.started:
-            if not thread.is_alive() or time.monotonic() > deadline:
-                raise RuntimeError("server_failed_to_start")
-            time.sleep(0.01)
-        yield f"http://127.0.0.1:{listener.getsockname()[1]}"
-    finally:
-        server.should_exit = True
-        thread.join(timeout=5)
-        listener.close()
-
-
 def baseline_shop(scratch: Path) -> Prepare:
     """Keep each worker's shop, reset port, database and artifacts independent."""
+    return _shop(scratch, scripted=False)
+
+
+def scripted_shop(scratch: Path) -> Prepare:
+    """Use the separately reviewed #53 factory on the same fixture-only boundary."""
+    if find_spec("src.harnesses.scripted_shop") is None:
+        raise ValueError("scripted_team_harness_required")
+    return _shop(scratch, scripted=True)
+
+
+def _shop(scratch: Path, *, scripted: bool) -> Prepare:
     scratch.mkdir(parents=True, exist_ok=True)
 
     @asynccontextmanager
@@ -63,17 +53,25 @@ def baseline_shop(scratch: Path) -> Prepare:
                 for journey in task.journeys
                 for control in SCRIPTS[journey]
             )
+            if scripted:
+                maximum_actions = sum(
+                    Limits().actions
+                    * max(len(sequence) + 2 for sequence in SHOP_CONTROLS[j].values())
+                    for j in task.journeys
+                )
             if task.budget.actions < maximum_actions:
                 return WorkerReceipt("behavioral_failure")
             with TemporaryDirectory(prefix="worker-", dir=scratch) as directory:
-                return await _run_baseline(task, scenario, Path(directory))
+                return await _run_shop(task, scenario, Path(directory), scripted=scripted)
 
         yield execute
 
     return prepare
 
 
-async def _run_baseline(task: WorkerAssignment, scenario: Scenario, root: Path) -> WorkerReceipt:
+async def _run_shop(
+    task: WorkerAssignment, scenario: Scenario, root: Path, *, scripted: bool
+) -> WorkerReceipt:
     shop = create_shop(frozenset(scenario.defects))
     with serve_loopback(shop.app) as target, serve_loopback(shop.admin) as admin:
         artifacts = root / "detector"
@@ -83,8 +81,12 @@ async def _run_baseline(task: WorkerAssignment, scenario: Scenario, root: Path) 
         plane = ControlPlane(store)
         plane.register(
             ProcessWorker(
-                "deterministic-baseline",
-                factory="benchmark.shop.detector:baseline_factory",
+                "scripted-team" if scripted else "deterministic-baseline",
+                factory=(
+                    "src.harnesses.scripted_shop:scripted_factory"
+                    if scripted
+                    else "benchmark.shop.detector:baseline_factory"
+                ),
                 config={"origin": target, "artifacts": str(artifacts)},
                 artifacts=artifacts,
             )
@@ -112,6 +114,7 @@ async def _run_baseline(task: WorkerAssignment, scenario: Scenario, root: Path) 
             verifier=verifier,
             artifacts=artifacts,
         )
+        label: Literal["scripted, knows expected values"] | None = None
         actions = 0
         completed: list[Job] = []
         for journey in task.journeys:
@@ -130,6 +133,14 @@ async def _run_baseline(task: WorkerAssignment, scenario: Scenario, root: Path) 
             if job is None or job.state != State.COMPLETED:
                 # Let the evaluation runner mark usage unobserved for a failed or lost attempt.
                 raise RuntimeError("baseline_attempt_incomplete")
+            if scripted:
+                if (
+                    job.result is None
+                    or job.result.model_dump().get("detector_label")
+                    != "scripted, knows expected values"
+                ):
+                    raise RuntimeError("scripted_provenance_missing")
+                label = "scripted, knows expected values"
             completed.append(job)
             actions += len(read_attempt_actions(artifacts, job.id, job.attempt))
         await service.run_once()
@@ -141,4 +152,5 @@ async def _run_baseline(task: WorkerAssignment, scenario: Scenario, root: Path) 
             objectives=task.journeys,
             reports=tuple(report for report in saved if report is not None),
             actions=actions,
+            detector_label=label,
         )

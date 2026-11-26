@@ -768,3 +768,9 @@ Trial p50 was 4.8 s and p95 16.2 s. The stdout summary is committed verbatim as 
 - `ruff check`, `ruff format --check` and `mypy` passed. `mypy scripts/run_baseline.py` passed too, since `scripts/` is outside mypy's configured files.
 
 The full gstack `/review` skill was not run. The agent did a line-by-line self-review of the diff instead and found one cosmetic nit: the stderr progress count skips a trial whose session fails to start.
+
+## Issue #10 Round 2 reference review and width-three plumbing
+
+Reviewed #56's source, tests and checked-in aggregate. The manifest, reset and scorer enter through the trusted preparation path. Its wrapper's ordered receipt filenames are an implementation dependency, so #50 proposes typed final verdict callbacks without changing receipt filenames or the public summary. Red: the pipeline's import loaded evaluation and the new specialist layout and verdict contract were missing. Green: evaluation runner and fixture-contract tests passed. Removing the width safeguard failed the five/seven refusal test. The real width-three script test requires #53's worker without replaying its code onto #50. Manual test-first and diff review substituted for unavailable gstack. The formal attribution basis and five/seven assignment await joint approval.
+
+Verification: detached checkout `6b9a41f` combined #50 with the minimal #53 worker and result files. All 13 evaluation tests passed, including both matched real-shop arms. Each ran one public seeded scenario and received 1/1 journey-oracle credit with zero model cost. Review of #56 ran its 15 tests and independently generated a public seed-17 manifest with 21 cases. One full public repetition produced 10/12 seeded detections, 0/9 clean false-positive scenarios and 21/21 reliable trials. The private ten-repetition aggregate (210/210 reliable) was checked against the committed summary. The private manifest was not opened or rerun. The callback recommendation was posted on #56.
