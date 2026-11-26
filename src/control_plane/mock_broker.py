@@ -265,6 +265,10 @@ class MockAttemptBroker:
             step = f"Activate {request.control}"
         else:
             return {"error": "denied"}
+        # An authorized action can outlast the lease or overlap cancellation.
+        if not self._live():
+            self.closed = True
+            return {"error": "denied"}
         self.pending = None
         observed = Observation.model_validate(raw)
         self.observations.append(observed)

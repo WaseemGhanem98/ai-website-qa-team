@@ -67,6 +67,7 @@ async def test_normalizes_mock_only_completion_with_bound_evidence(tmp_path):
     result = await worker.start(job)
     assert result.outcome == "bug_candidate"
     assert result.verification == "not_independently_verified"
+    assert (result.input_tokens, result.output_tokens, result.cost_microusd) == (10, 3, 0)
     assert result.artifacts == [f"{job.id}/1/evidence.png"]
     assert await worker.status(job.id) == "completed"
     assert worker.receipt(job.id).session_id == "mock-session"
@@ -119,3 +120,13 @@ async def test_scope_checked_before_mock_session(tmp_path):
     with pytest.raises(HarnessError, match="target_out_of_scope"):
         await worker.start(job)
     assert backend.requests == []
+
+
+async def test_cart_stays_unregistered_at_the_preparatory_backend_boundary(tmp_path):
+    backend = FakeBackend()
+    worker, job = setup(tmp_path, backend)
+    cart = job.model_copy(update={"request": job.request.model_copy(update={"journey": "cart"})})
+    with pytest.raises(HarnessError, match="production_journey_unsupported"):
+        await worker.start(cart)
+    assert backend.requests == []
+    assert worker.receipt(job.id) is None

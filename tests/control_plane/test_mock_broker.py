@@ -16,7 +16,14 @@ from src.harnesses.openai_model import OpenAIModel
 
 @asynccontextmanager
 async def broker_fixture(
-    tmp_path, *, cap_factor=4, fail=None, usage=None, blocked=None, answer='{"control":"open_cart"}'
+    tmp_path,
+    *,
+    cap_factor=4,
+    fail=None,
+    usage=None,
+    blocked=None,
+    browser=None,
+    answer='{"control":"open_cart"}',
 ):
     path = str(tmp_path / "queue.sqlite3")
     store = Store(path)
@@ -71,7 +78,7 @@ async def broker_fixture(
         account=account,
         attempt=attempt,
         controls=("open_cart",),
-        browser=None,
+        browser=browser,
         transport=httpx.MockTransport(transport),
         credential="synthetic-broker-canary",
         seconds=20,
@@ -258,3 +265,39 @@ async def test_closing_broker_with_inflight_request_keeps_hold_on_reopen(tmp_pat
     await asyncio.gather(inflight, return_exceptions=True)
     assert len(traffic) == 1
     assert BudgetLedger(ledger.path).totals(account) == (OpenAIModel.pricing.reservation,) * 2
+
+
+@pytest.mark.parametrize("terminal", ["cancel", "lease_expired"])
+async def test_browser_observation_is_withheld_when_attempt_ends_during_action(tmp_path, terminal):
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    class PausingBrowser:
+        async def activate(self, control):
+            assert control == "open_cart"
+            entered.set()
+            await release.wait()
+            return {"text": "late fixture observation", "evidence_ref": None}
+
+    async with broker_fixture(tmp_path, browser=PausingBrowser()) as (
+        endpoint,
+        store,
+        ledger,
+        account,
+        _,
+        traffic,
+    ):
+        assert (await send(endpoint))["result"]["name"] == "activate"
+        action = asyncio.create_task(send(endpoint, seq=2, op="activate", control="open_cart"))
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=3)
+            if terminal == "cancel":
+                store.transition(account.job, State.CANCELLED)
+            else:
+                with store.connect() as db:
+                    db.execute("UPDATE attempts SET lease_until=0 WHERE job_id=?", (account.job,))
+        finally:
+            release.set()
+        assert await asyncio.wait_for(action, timeout=3) == {"error": "denied"}
+        assert await send(endpoint, seq=3) == {"error": "denied"}
+        assert len(traffic) == 1
+        assert ledger.totals(account) == (8, 8)
