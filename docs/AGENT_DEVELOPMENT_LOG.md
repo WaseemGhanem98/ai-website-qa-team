@@ -910,3 +910,17 @@ Proposed balanced wider allocations for joint review only. No width-5/7 experime
 - `uv run ruff check .`, `uv run ruff format --check .` and `uv run mypy` passed.
 
 **Human review.** None yet.
+
+## Episode: Elad's PRD rows on the Round 2 candidate (2026-11-26, Elad, Claude Code)
+
+**Specification.** Step 1 of the "Final demo and documentation" brief in `docs/handoffs-for-elad/`: compare #45's PRD patch (`docs/prd-elad-status` at `b9ff773`) with current evidence, and update only Elad's rows. Work on a new branch from `integration/round2-offline` at `f3529d4`.
+
+**Change.** `docs/PRD.md` takes #45's core-workflow sentence, journey paragraph, and rows FR-05, FR-06, FR-07, FR-08 and FR-13. Three rows were updated further for the candidate:
+- FR-07 names journey-level credit as the default, its strict expected failure, and the opt-in replay-bound Cart pilot. The default credit basis and ADR-011 remain open joint decisions.
+- FR-08 no longer lists #36 and #41 as open PRs, because the candidate carries both. It cites their tests.
+- FR-13 says the job routes have no authentication, and that the opt-in operator routes take per-operator bearer tokens.
+Waseem's rows (FR-01 to FR-04, FR-09 to FR-12) and the status line are unchanged.
+
+**Evidence checked on the candidate.** Every cited test exists. `benchmark/shop/defects.py` has 12 defects (3 Login, 4 Search, 5 Cart), and `benchmark/shop/oracles.py` has no Search result-navigation oracle. The cited tests pass: shop oracles and checkout (14 passed with the 1 strict xfail), verification service and replay assertion (16 passed), web report, evidence and tenant tests (20 passed), gateway provenance and secret logging (2 passed), and `test_false_claim_is_rejected` (1 passed). This is a documentation-only change. `uv run ruff format --check .` passed; the full suite was not rerun for it.
+
+**Human review.** None yet. #45 stays open as the source.
