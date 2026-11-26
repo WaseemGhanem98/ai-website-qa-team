@@ -4,9 +4,11 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from src.control_plane import store as store_module
 from src.control_plane.attempts import Outcome
 from src.control_plane.engine import ControlPlane
 from src.control_plane.models import State
@@ -39,7 +41,11 @@ def process_worker(tmp_path, behavior):
 
 
 @pytest.mark.parametrize("concurrency", [2, 3])
-async def test_parallel_workers_respect_limit(tmp_path, concurrency):
+async def test_parallel_workers_respect_limit(tmp_path, concurrency, monkeypatch):
+    # Exercise real heartbeats and SQLite while controlling their lease clock. Host
+    # scheduling stalls should not expire a batch in this concurrency test.
+    now = 1_000.0
+    monkeypatch.setattr(store_module, "time", SimpleNamespace(time=lambda: now))
     store = make_store(tmp_path)
     plane = ControlPlane(store, concurrency=concurrency, lease_seconds=0.2)
     gate = asyncio.Event()
@@ -68,8 +74,15 @@ async def test_parallel_workers_respect_limit(tmp_path, concurrency):
     runner = asyncio.create_task(plane.run())
     try:
         await until(lambda: len(active) == concurrency)
-        first_lease = store.watch(jobs[0].id).attempts[0].lease_until
-        await until(lambda: store.watch(jobs[0].id).attempts[0].lease_until > first_lease)
+        running = [job.id for job in jobs if store.get(job.id).state == State.RUNNING]
+        first_leases = {job_id: store.watch(job_id).attempts[0].lease_until for job_id in running}
+        now += 0.05
+        await until(
+            lambda: all(
+                store.watch(job_id).attempts[0].lease_until > first_lease
+                for job_id, first_lease in first_leases.items()
+            )
+        )
         assert sum(store.get(job.id).state == State.RUNNING for job in jobs) == concurrency
         gate.set()
         await until(lambda: all(store.get(job.id).state == State.COMPLETED for job in jobs))
