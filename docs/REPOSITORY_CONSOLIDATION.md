@@ -82,6 +82,10 @@ The consolidation branch is `integration/consolidate-main`. Its review may be fo
 3. Fetch and test the exact resulting main commit in a separate checkout. Run full pytest, both isolated rehearsals and a live loopback quickstart. Pin that commit for the presentation. Keep hosted namespace skips distinct from Ubuntu verification.
 4. Only after post-merge verification, mark a source PR obsolete where ancestry or its complete attributed port proves inclusion. Retain #55 and #57 for joint review, #25 as an excluded historical preview, and source branches carrying unique commits until an explicit retention decision.
 
+## Browser consolidation finding
+
+The automated review on #67 flagged inconsistent destructive-control checks for Enter. Existing click enforcement remains, and the keyboard path checks the explicit control, actual focus and any default submitter implicated by an input. Added inert Chromium tests for the three denied cases and an allowed control. This is a gateway interaction guard within the existing authorized local scope. It does not substitute for browser network policy or OS isolation.
+
 ## Decisions and demo limits
 
 - **#55:** keep the scripted web application and fake-only experiment offline. Live execution requires a separate broker security domain, provider-only OS egress, authenticated usage reconciliation, whole-launch PID/CPU/memory limits and exact-host evidence.

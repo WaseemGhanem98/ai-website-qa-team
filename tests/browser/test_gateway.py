@@ -66,6 +66,16 @@ def site(outside: str) -> tuple[FastAPI, Counter[str], dict[str, str]]:
         <img src="{outside}/pixel.png">
         <script>fetch("{outside}/beacon").catch(() => {{}});</script>"""
 
+    @app.get("/keyboard-controls", response_class=HTMLResponse)
+    def keyboard_controls() -> str:
+        return """<!doctype html><title>Keyboard controls</title>
+        <button autofocus data-qa-destructive>Restricted</button>
+        <button>Allowed</button>
+        <form onsubmit="event.preventDefault()">
+          <label>Fixture note <input></label>
+          <button data-qa-destructive>Restricted form submit</button>
+        </form>"""
+
     @app.post("/login")
     async def login(request: Request) -> Response:
         form = parse_qs((await request.body()).decode())
@@ -340,6 +350,28 @@ async def test_destructive_controls_are_blocked_before_click(servers, tmp_path, 
         await browser.perform(ActionRequest(kind="navigate", path="/"))
         result = await browser.perform(ActionRequest(kind="click", locator=locator))
     assert result.outcome == "blocked" and result.reason == reason
+
+
+@pytest.mark.parametrize(
+    "locator",
+    [
+        Locator(role="button", name="Restricted"),
+        None,
+        Locator(label="Fixture note"),
+    ],
+)
+async def test_enter_respects_the_destructive_control_policy(servers, tmp_path, locator):
+    origin, _, _, _ = servers
+    async with gateway(origin, tmp_path) as browser:
+        assert (
+            await browser.perform(ActionRequest(kind="navigate", path="/keyboard-controls"))
+        ).outcome == "ok"
+        result = await browser.perform(ActionRequest(kind="press", key="Enter", locator=locator))
+        assert (result.outcome, result.reason) == ("blocked", "destructive_control")
+        allowed = await browser.perform(
+            ActionRequest(kind="press", key="Enter", locator=Locator(role="button", name="Allowed"))
+        )
+        assert allowed.outcome == "ok"
 
 
 async def test_destructive_http_methods_are_blocked(servers, tmp_path):
