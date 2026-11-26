@@ -11,6 +11,7 @@ from src.control_plane.budget import Account, BudgetLedger
 from src.control_plane.mock_broker import MockAttemptBroker
 from src.control_plane.models import JobRequest, State
 from src.control_plane.store import Store
+from src.harnesses.contracts import HarnessError
 from src.harnesses.openai_model import OpenAIModel
 
 
@@ -23,6 +24,8 @@ async def broker_fixture(
     usage=None,
     blocked=None,
     browser=None,
+    on_broker=None,
+    report_after_action=False,
     answer='{"control":"open_cart"}',
 ):
     path = str(tmp_path / "queue.sqlite3")
@@ -48,6 +51,7 @@ async def broker_fixture(
             return httpx.Response(200, content=usage)
         if fail:
             raise fail("synthetic-broker-canary")
+        report = report_after_action and len(traffic) == 2
         return httpx.Response(
             200,
             json={
@@ -61,8 +65,12 @@ async def broker_fixture(
                                 {
                                     "type": "function",
                                     "function": {
-                                        "name": "activate",
-                                        "arguments": answer,
+                                        "name": "report" if report else "activate",
+                                        "arguments": (
+                                            '{"outcome":"passed","evidence_action":1}'
+                                            if report
+                                            else answer
+                                        ),
                                     },
                                 }
                             ]
@@ -83,6 +91,8 @@ async def broker_fixture(
         credential="synthetic-broker-canary",
         seconds=20,
     )
+    if on_broker is not None:
+        on_broker(broker)
     async with broker.listen(tmp_path / "ipc") as endpoint:
         yield endpoint, store, ledger, account, attempt, traffic
 
@@ -301,3 +311,43 @@ async def test_browser_observation_is_withheld_when_attempt_ends_during_action(t
         assert await send(endpoint, seq=3) == {"error": "denied"}
         assert len(traffic) == 1
         assert ledger.totals(account) == (8, 8)
+
+
+@pytest.mark.parametrize("after_ack", ["live", "cancelled", "expired"])
+async def test_completed_ipc_cannot_create_result_trace_after_attempt_loses_lease(
+    tmp_path, after_ack
+):
+    brokers = []
+
+    class Browser:
+        async def activate(self, control):
+            assert control == "open_cart"
+            return {"text": "Cart fixture", "evidence_ref": "fixture.png"}
+
+    async with broker_fixture(
+        tmp_path, browser=Browser(), on_broker=brokers.append, report_after_action=True
+    ) as (endpoint, store, ledger, account, _, traffic):
+        assert (await send(endpoint))["result"]["name"] == "activate"
+        assert "result" in await send(endpoint, seq=2, op="activate", control="open_cart")
+        assert (await send(endpoint, seq=3))["result"]["name"] == "report"
+        assert await send(endpoint, seq=4, op="complete") == {"result": True}
+
+    if after_ack == "cancelled":
+        store.transition(account.job, State.CANCELLED)
+    elif after_ack == "expired":
+        with store.connect() as db:
+            db.execute("UPDATE attempts SET lease_until=0 WHERE job_id=?", (account.job,))
+        assert store.recover_expired() == 1
+
+    trace = tmp_path / "agent.jsonl"
+    (broker,) = brokers
+    if after_ack == "live":
+        result = broker.attempt_result(trace)
+        assert (result.input_tokens, result.output_tokens, result.cost_microusd) == (6, 2, 16)
+        assert trace.is_file()
+    else:
+        with pytest.raises(HarnessError, match="worker_result_stale"):
+            broker.attempt_result(trace)
+        assert not trace.exists()
+        assert store.get(account.job).result is None
+    assert ledger.totals(account) == (16, 16) and len(traffic) == 2

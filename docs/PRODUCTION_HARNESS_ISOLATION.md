@@ -70,3 +70,15 @@ Only version-pinned thread/turn lifecycle events, bounded agent messages, approv
 For each, revoke broker and gateway authority first, terminate and confirm reaping of the tree, and mark the attempt `FAILED` with its sanitized code where the lease permits. A kill that cannot be confirmed stays inconclusive and cannot be retried. Publish no successful detector result, finding or raw CLI payload. Keep only typed policy event, supervisor timestamp, attempt identity and cost disposition in trusted diagnostics. Network namespace denial blocks the packet even when it does not emit a JSON event. A detectable attempted unauthorized destination is a violation, and reliable out-of-process detection and attribution of attempts to connect must be tested locally before the live path can be approved. A zero-hit endpoint alone proves prevention, not audit completeness.
 
 **Remaining decision.** Elad and Waseem must approve the per-attempt Responses ingress and MCP bridge, confirm the exact Linux host and delegated limits, and freeze the supported event schema. Implement the fake transport and same-Job conformance only after that approval. Live use separately requires the credential, egress, receipt provenance, isolation and exact-run approval gates.
+
+## Approval checklist for a fake-only implementation
+
+Both Waseem and Elad record approve, revise, or defer on #55 against its design SHA before starting the executable transport:
+
+- Confirm the target Ubuntu, architecture, service identities, private runtime files, mount set and aggregate PID, CPU, memory and deadline policy.
+- Approve the isolated Responses ingress and gateway bridge, their distinct peer identities and the exact named tools. Confirm external addresses have no available route.
+- Freeze the fake event schema, version, limits, permitted events and exact fail-closed error categories. Shell, filesystem, search and unapproved MCP stay denied.
+- Define cancellation ordering, hard-stop and descendant reaping evidence, unconfirmed teardown handling, and the conditions prohibiting resume.
+- Agree on Cart Job/Result/evidence semantics, attempt-bound provenance, session/usage recording, and the independent replay and gate test that both harnesses must pass.
+
+Existing in-process ProductionWorker tests cover validated receipts, scope, lifecycle, timing and cancellation suppression. They establish the adapter contract only. Fake-only approval does not authorize real credentials or egress.

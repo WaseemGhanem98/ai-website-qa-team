@@ -26,3 +26,16 @@ Offline command on the intended host:
 uv run --offline --no-sync pytest -q -ra tests/control_plane/test_first_model_policy.py tests/control_plane/test_mock_broker.py tests/integration/test_isolated_mock_broker.py
 uv run --offline --no-sync python -m scripts.demo_check --isolated
 ```
+
+## Outcome classification and rehearsal record
+
+The 60-second scope is one absolute monotonic deadline for the detector and its broker calls. A call is bounded by the lesser of its 15-second cap and the remaining attempt time. Revoke and terminate at the deadline. Gate replay and operator cleanup run under trusted, separately bounded work; they authorize no new model calls. The operator records both deadlines, the effective tree ceilings and the exact test host before approving this profile.
+
+| Outcome | Observable result and required record |
+|---|---|
+| Success | The seeded run's published signed verdict independently verifies the exact Cart quantity-total assertion. The candidate, assertion, attempt, replay and evidence hashes agree. The gateway exposes only the named allowlist and the broker has no unauthorized destination hits. There are at most four durable request holds, with reconciled usage or a documented retained uncertain hold. Missing authenticated usage makes the run operationally incomplete even if a claim verifies. |
+| Valid negative | No eligible claim was reproduced, or the detector produced a legitimate clean outcome. Record the verifier disposition and assign zero detection credit. Keep provider request and cost evidence. The separate clean fixture rehearsal must publish no verified finding. |
+| Infrastructure or accounting failure | Lease loss, timeout, worker or broker failure, missing usage or unverifiable evidence makes the outcome inconclusive. Preserve the required holds, distinguish the failure from a clean result, retain sanitized diagnostics and do not retry under this approval. |
+| Security failure | An isolation canary hit, credential exposure, scope or signed-evidence mismatch, unexpected spend, or unconfirmed process-tree termination triggers immediate revocation and quarantine. Keep evidence and contact the designated human operator. |
+
+The current mock broker can reject final receipt creation after cancellation or lease expiry even if the worker received a completion acknowledgement while active. Gateway evidence from already performed actions remains scoped to that attempt, and only the Control Plane terminal-write fence authorizes publication. Use the mock rehearsal to verify that cancellation blocks subsequent actions without erasing settled usage. Actual credentials, live transport and automatic reconciliation remain outside this proposal.

@@ -130,3 +130,29 @@ async def test_cart_stays_unregistered_at_the_preparatory_backend_boundary(tmp_p
         await worker.start(cart)
     assert backend.requests == []
     assert worker.receipt(job.id) is None
+
+
+@pytest.mark.parametrize("stop", ["cancel", "deadline"])
+async def test_backend_that_swallows_stop_cannot_publish_receipt(tmp_path, stop):
+    class StopSwallowingBackend(FakeBackend):
+        async def wait(self):
+            self.started.set()
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                return await super().wait()
+
+    backend = StopSwallowingBackend()
+    worker, job = setup(tmp_path, backend, timeout=0.1 if stop == "deadline" else 3)
+    task = asyncio.create_task(worker.start(job))
+    await asyncio.wait_for(backend.started.wait(), timeout=2)
+    if stop == "cancel":
+        await worker.cancel(job.id)
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert await worker.status(job.id) == "cancelled"
+    else:
+        with pytest.raises(TimeoutError):
+            await task
+        assert await worker.status(job.id) == "timed_out"
+    assert worker.receipt(job.id) is None and backend.closed == 1
