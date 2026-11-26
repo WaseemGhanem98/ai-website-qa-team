@@ -72,3 +72,929 @@ Record date/agent, exact specification link, generated changes/commit, actual co
 **Generated change.** `docs/CONTRACTS_V2.md` on branch `contract/result-v2`, stacked on `foundation/bootstrap`. The document is a proposal only. It changes no code and no `src/control_plane/` files. It lists the v1 constraints that block the next issues and proposes shapes for a multi-journey request, a findings list, a gateway action log, verifier verdicts and benchmark toggles. Five decisions are left to Waseem.
 
 **Human review.** None yet. Awaiting Waseem's review on the PR.
+
+## Episode: test-first workflow proposal (2026-11-21, Elad, Claude Code)
+
+**Specification.** Elad asked that both teammates work test-first using gstack skills, and asked to propose this to Waseem.
+
+**Generated change.** Added a "Test-first workflow (gstack)" section to `AGENTS.md` on branch `docs/test-first-gstack`. It defines the red-green loop, requires proof for review findings, maps workflow steps to gstack skills for Claude Code and Codex, and keeps repo rules ahead of skill defaults. No code changed.
+
+**Human review.** None yet. Awaiting Waseem's review on the PR.
+
+## Episode 4 — Issue #3 team-built harness
+
+**Specification.** The user asked for a bounded LLM/tool QA runtime behind the existing Worker contract, restricted browser injection, zero-network tests, Studio 6 attribution and an unmerged PR. They reserved the gateway, benchmark, verifier, frontend and security testing for Elad and required shared-contract agreement before incompatible changes.
+
+**Reference and design.** Inspected Issue #3, the green and merged PR #13, the V2 proposal from `contract/result-v2`, the Worker/dispatcher and browser fixture, and Studio 6's runtime, traces, adapters and spending. Branched from merged `origin/main` at `24e312e`. V1's zero-cost literal prevents honest serialization of paid usage. The V1 bridge rejects paid configuration before dispatch. The standalone harness preserves usage and costs until the team agrees on the shared contract. The OpenAI documentation identified GPT-4.1 mini as deprecated, so the initial uncommitted draft pin was replaced with the supported GPT-5.4 mini snapshot. No provider calls were used to choose or verify the model.
+
+**Generated work.** Added the model/action/observation loop, restricted control capabilities, attempt traces and limits, pinned OpenAI adapter, zero-cost compatibility bridge and sandbox-independent harness tests. The runtime prompt is the `SYSTEM` constant in `src/harnesses/agent.py`. It tells the model to exercise the approved journey, select actions based on untrusted observations, and report a pass or candidate only with evidence. The dispatcher and shared API/schema were left as before.
+
+**Validation.** The 25 new tests passed with browser doubles, mock provider transport and network socket guards. The full suite passed all 50 tests, including the existing real-Chromium cases. Sandboxed Chromium preflight, Ruff format and lint, mypy on 18 source files, and diff whitespace checks passed. Pytest emitted the existing Starlette TestClient deprecation warning. There were no failed test runs in this episode and no live model evidence.
+
+**Human corrections.** None supplied for Issue #3 during implementation. Elad's published contract proposal informed the injection point and evidence mapping questions. It is design input awaiting agreement, rather than approval of the change. See `TEAM_HARNESS.md` for the precise decisions to review.
+
+## Episode 4 — Issue #6 worker lifecycle
+
+**Specification.** The user asked for concurrent dispatch, real process termination, durable attempts and leases, safe restart/retry, and mixed-outcome fan-out/fan-in. They kept Elad's components and Contract V2 outside scope and requested a separate, unmerged PR with code and security review.
+
+**Existing behavior and dependency.** Read the serial dispatcher, V1 Worker, Login integration, tests, architecture, roadmap, security and Elad's proposed V2. Started at green `main` commit `24e312e` (CI run 44977153418). PR #15 was open at `e214780` with passing checks. This branch uses the existing protocol independently. Live team/production harness process factories still depend on Issues #3 and #5.
+
+**Generated changes and rationale.** Added durable attempt history, renewable leases and transactional result fencing, bounded lanes, trusted local POSIX Worker factories, and internal batch collection. The API now dispatches the same scoped Login worker in a subprocess. Rejected a coroutine-only deadline, automatic lease-expiry replay and killing persisted PIDs after restart. A lease does not prove an external effect did not occur. Replay requires trusted retry eligibility and a confirmed stop, and stale attempts are quarantined. Shared V1 result shapes and proposed V2 definitions were left intact.
+
+**Corrections and unsuccessful attempt.** The first control-plane-only run advanced through 30 cases but stalled at the abrupt-death case in the restricted tool environment. Stopped that run. The isolated case passed with process-test permissions, followed by a passing full run with the same access. The initial runner stall's exact cause was not established. During self-review, changed cleanup to propagate cancellation of the lane while gathering a cancelled heartbeat, and separated cancellation of a worker hook from cancellation of the lane. Added regressions for a hook that cancels itself and a cooperative worker that returns after its deadline.
+
+**Validation.** `uv run pytest -q` passed 40 tests, including 15 new lifecycle cases. The separate browser integration run passed 3 tests, and the sandboxed Chromium preflight passed. Ruff lint/format, mypy on 17 source files and diff checks passed. The existing Starlette TestClient warning remains. Tests covered three distinct child PIDs, concurrency bounds, competing claims, held/expired leases, restart and safe replay, real SIGKILL escalation, Linux supervisor death, late completion, cancellation persistence, effect non-replay, attempt artifact attribution and mixed outcomes. Existing browser tests ran real Chromium. No live model or paid API was used. Validation remains local to one host and does not establish descendant containment or exactly-once effects.
+
+**Human corrections.** None supplied for this issue during implementation. The user's scope and retry-safety requirements guided the implementation.
+
+## Episode: Issue #4 browser gateway (2026-11-21, Elad, Claude Code)
+
+**Specification.** Elad asked to start #4, then to continue through all of his issues test-first. Acceptance criteria from #4: out-of-scope navigation, downloads and destructive actions fail closed, and evidence references carry attempt provenance, with no synthetic secret leakage.
+
+**Experiments before design.** Two Playwright probes against loopback servers. (1) Fulfilling a 3xx from `route.fetch(max_redirects=0)` let Chromium follow the redirect without calling the route for the next hop (`routed: GET /, POST /add`, while the page reached `/cart`). (2) Serving a refresh page instead made the next hop routed (`GET /cart` appeared), kept `Set-Cookie`, and `route_web_socket` kept a WebSocket from reaching the server (0 server hits). This drove ADR-010.
+
+**Red, then green.** `tests/browser/test_gateway.py` was written first. It covers 19 cases against real sandboxed Chromium and two loopback origins. The first run failed at collection because `src.browser.gateway` did not exist. A fixture needed form parsing without adding `python-multipart`, so the test parses the body itself. The implementation then passed all 19 cases.
+
+**Mutation check.** To show the tests can fail for the right reason, three protections were removed one at a time: passing the raw 3xx to Chromium, skipping percent-decoding of denied paths, and dropping the WebSocket route. Each mutation failed its test (`redirect_chain`, `denied_prefix`, `websockets`). The restored file passed all 19.
+
+**Verification.** Full suite: 44 passed. Ruff lint and format, and mypy on 15 source files, passed. No model calls and no non-loopback targets.
+
+**Human review.** None yet.
+
+## Episode: gateway redirect race on slow machines (2026-11-21, Elad, Claude Code)
+
+**Failure.** Hosted CI failed on the stacked #19, #20 and #21 branches. Oracles came back `inconclusive` with `navigate error: browser_error`, always on the navigation right after a click that went through a gateway-mediated redirect (Add to cart: POST, 303, then `/cart`). #18's own suite passed in CI. Three local macOS runs passed, and so did a Linux container at full speed.
+
+**Reproduction.** The pushed #19 branch in the official Playwright Python Linux image, throttled with `--cpus 0.5`, failed `test_clean_shop_passes_every_oracle` (1 failed, 22 passed).
+
+**Cause.** `_settle` stopped waiting once the gateway had *served* the redirect's final document. The browser commits that document a moment later, and on a slow machine the next `navigate` started in that gap and interrupted it. Iframe redirects also set the shared pending flag.
+
+**Fix.** The gateway now records the landing URL of a redirect chain and waits for the page to reach that URL and finish `domcontentloaded`. Only top-level documents affect redirect tracking. Settling is best effort and never raises.
+
+**Verification.** The same throttled container with the fixed gateway: 42 passed, twice (benchmark and gateway suites). Local: 19 gateway tests passed. Ruff and mypy were clean. A deterministic unit test for this race was not written, because the window depends on how fast the browser commits. The throttled container run is the regression check.
+
+## Episode: Issue #2 shop benchmark (2026-11-21, Elad, Claude Code)
+
+**Specification.** Issue #2 asks for resettable clean and seeded Search and Cart variants, a deterministic oracle and a fresh-state test for each, no real purchases, and public fixtures kept apart from the hidden manifest. The project overview targets about 12 seeded bugs.
+
+**Red, then green.** `tests/benchmark/test_shop.py` was written first and failed at collection. The implementation adds a synthetic shop, a 12-defect catalog, one gateway-driven oracle per defect, an admin reset app on a separate port, and a manifest loader that refuses paths inside the repository. One test failed on the first green run because it clicked "Place order" on an empty cart, which has no such button. I fixed the test, not the code. The assertions were also tightened to require `fail` rather than "not pass", so an oracle that cannot run (`inconclusive`) never counts as catching a defect.
+
+**Evidence that oracles can fail.** Twelve parameterized cases each enable one defect and require its oracle to return `fail`. All twelve oracles return `pass` on the clean shop.
+
+**Verification.** Full suite: 67 passed. Ruff lint and format, and mypy on 20 source files, passed. Smoke runs: the manifest generator wrote 21 scenarios outside the repository and refused a path inside it. The shop runner served on its port, with health on the admin port and a 404 for `/reset` on the shop port. The scripts first failed with `ModuleNotFoundError` when run as files, so they now run as `python -m scripts.<name>`.
+
+**Human review.** None yet.
+
+## Episode: Issue #8 verifier, gate and reports (2026-11-21, Elad, Claude Code)
+
+**Specification.** #8 acceptance: a true defect is reproduced, a false claim is rejected, missing evidence fails closed, and severity, steps and evidence appear in a structured report. Tests must cover false candidates, state contamination, tampered or missing artifacts, and a fresh verifier context.
+
+**Red, then green.** `tests/verification/test_verifier.py` was written first, with 9 cases, and failed at collection. The implementation adds `src/verification/` (models, verifier, gate) and `src/reporting/report.py`. `OracleVerdict` moved from the shop into `src/verification/models.py`, so the verifier depends on a protocol and not on shop code. All 9 cases passed on the first run.
+
+**Mutation check.** Making the gate accept unsigned verdicts failed `gate_publishes`. Removing the evidence hash check failed `bad_evidence[modified]`. Removing the reset before replay did **not** fail the contamination test, because the reset before the first oracle still saw the detector's session. I tightened that test to require exactly one prior session at every reset and one reset per run. The mutation then failed it, and the restored code passed.
+
+**Verification.** Full suite: 76 passed. Ruff fixed two import-order findings in the test, and lint, format and mypy (26 source files) then passed.
+
+**Human review.** None yet.
+
+## Episode: Issue #11 adversarial suite (2026-11-21, Elad, Claude Code)
+
+**Specification.** #11 asks for injection, synthetic canary, redirect/private-network and destructive-action attack fixtures, recorded failures, and an updated trust card with evidence and residual risks.
+
+**Red run.** `tests/security/test_adversarial.py` (16 cases) was written first against the existing gateway and report. It found 3 real failures: a secret could be filled into a non-password field, reflected secrets reached the agent through `ActionResult.url`, and report escaping left `(url)` intact. Before writing tests, I had predicted the first two from reading the gateway.
+
+**Fixes and green run.** Secrets now fill only password inputs. Result URLs are redacted. Report escaping covers parentheses. The suite then passed 16/16, and the full suite 92 passed. Ruff and mypy were clean.
+
+**Human review.** None yet. The OS egress review with Waseem is still open.
+
+## Episode: Issue #9 web tier (2026-11-21, Elad, Claude Code)
+
+**Specification.** #9 asks for authentication, tenant access checks on jobs and artifacts, progress, cancel and report views, and no arbitrary target. It also says to introduce Next.js only after the backend contracts stabilize. They have not, so this episode builds the server-rendered web tier that owns the security checks, and defers Next.js.
+
+**Red, then green.** `tests/frontend/test_web.py` (7 cases) was written first and failed at collection. It runs the real demo fixture, the real API with its dispatcher, and the web tier. All 7 passed on the first implementation run.
+
+**Mutation check.** Dropping the tenant ownership check, the CSRF check on job creation, and the screenshot-only artifact rule each failed its test.
+
+**Visual check.** Headless screenshots of the login, new job, running, result and job list pages were reviewed. The result page shows the "Not independently verified" banner, the steps, the screenshot and the timeline. A nav alignment tweak followed.
+
+**Verification.** On this branch (based on `main`): 32 passed. Ruff and mypy were clean, with `frontend` added to the mypy file list.
+
+**Human review.** None yet.
+
+## Episode: Login worker on the gateway (2026-11-21, Elad, Claude Code)
+
+**Specification.** Elad asked me to keep developing in parallel with Waseem. The Login worker kept its own copy of the network policy, so it now runs through the gateway. That leaves one enforcement point and one action log, and the constructor signature that #15 and #16 call stays the same.
+
+**Red, then green.** `tests/browser/test_login_worker.py` was written first. It failed with `FileNotFoundError` for `actions.jsonl`, because the old worker writes no gateway log. After the rewrite: 47 passed, including the existing healthy, broken and redirect-escape API integration tests. Results now list a screenshot and the action log, not a trace, so no synthetic password lands in artifacts.
+
+**Compatibility.** In a throwaway worktree, the #16 branch was merged with #18 and this worker: 61 passed, 1 skipped (Linux-only). #16's process supervisor accepted the new artifact paths.
+
+**Human review.** None yet.
+
+## Episode: harness adapter, candidate builder and pipeline demo (2026-11-21, Elad, Claude Code)
+
+**Specification.** Elad asked me to keep building in parallel with Waseem. The adapter connects the #15 harness tool protocol to the gateway. The candidate builder answers TEAM_HARNESS.md question 2 (harness actions to gateway action IDs). A demo shows the full chain for the presentation.
+
+**Red, then green.** `tests/integration/test_pipeline.py` was written first and failed at collection. After implementation, one assertion was wrong: I had assumed an evidence range starts at action 1, but it covers only that control's actions. I corrected the test, not the code. `tests/integration/test_demo_pipeline.py` was then written first for the demo script and also failed at collection before the script existed.
+
+**Integration with #15.** The harness test is skipped until #15 merges. In a throwaway worktree with #15 merged, it passed: a scripted model drove Waseem's real `AgentHarness` through the gateway, and the candidate was verified by the oracle. The combined suite there had 129 passed and mypy was clean. Nothing was pushed to his branch.
+
+**Demo run.** Seeded shop: the verifier reports `reproduced` (`cart.total_reflects_quantity: fail`), and the gate publishes 1 finding. Clean shop: `not_reproduced`, with all 5 cart oracles passing. The Markdown report showed `&quot;` entities, so quotes are no longer HTML-escaped there. `<`, `>` and `&` still are.
+
+**Human review.** None yet.
+
+## Episode: handoff notes for Waseem's agents (2026-11-22, Elad, Claude Code)
+
+**Specification.** Elad asked for detailed notes for Waseem's coding agents before pausing development.
+
+**Generated change.** Added `docs/HANDOFF_TO_WASEEM.md` and a pointer to it in `AGENTS.md`. The notes cover the PR stack and merge order, the #15/#16 `retry_safe` fix, the files of Waseem's that #26 changed, the interfaces for #3, #5, #6, #7, #10 and #12, known gotchas, and the open joint decisions. I checked the facts against the branches: control counts per journey, evidence path format, the detector's `MISSED` set, the API run command and the factory signature. Docs only; no code changed.
+
+**Human review.** None yet.
+
+## Episode: minimal Contract v2, baseline detector and verification wiring (2026-11-21, Elad, Claude Code)
+
+**Specification.** Elad asked me to keep going and to take over Waseem's parts where they block progress, and to tell him. I told him on #16 before starting. I kept away from his core L4 work (#5, #7, #10, supervision) and built on #15 and #16 through the integration preview (#25), without pushing to his branches.
+
+**Integration preview (#25).** All open PRs merged cleanly apart from the development log. Two cross-PR failures showed up. #15's resume test needs `retry_safe=True` under #16's replay rule; that's fixed on the integration branch and flagged to Waseem. #22's web test hardcoded `login.png`; that's fixed on #22. Combined: 154 passed.
+
+**Red, then green.**
+- *v2 contract:* tests were written first and failed at collection. The models widen `journey`, and add `findings` and usage fields. The API gained a shop mode.
+- *Baseline detector:* the first green run missed `search.case_sensitive`. Comparing `mug` with `MUG` could not catch it, because both fail. A generic check replaced it: a search must find a product the site has already listed.
+- *Verification service:* tests were written first, plus a service-level case where findings captured on a seeded shop are verified against a clean one. A mutation that upgraded verdicts before the gate failed that test, because the gate rejected the altered signatures.
+- *Web report view:* written test-first. It also exposed a never-ending refresh on targets with no verifier. `/report` now returns 501 there, and the page stops waiting.
+
+**Verification.** Local: 181 passed, 1 skipped. Linux container limited to 1 CPU: 182 passed. Ruff and mypy were clean.
+
+**Human review.** None yet.
+
+## Episode: evaluation scoring against the hidden manifest (2026-11-22, Elad, Claude Code)
+
+**Specification.** Elad asked me to continue, then wait for Waseem. The next unblocked piece on Elad's side is a scorer that #10's runner can call. It lives in `benchmark/`, which Elad owns, not in `src/evaluation/`, which is Waseem's.
+
+**Red, then green.** `tests/benchmark/test_scoring.py` (12 cases) was written first. It failed at collection because the module did not exist. All 12 passed on the first implementation run.
+
+**Mutation check.** Dropping the per-scenario deduplication failed `test_duplicates_count_once_and_are_reported`. Dropping the unknown-oracle guard failed `test_unknown_oracle_is_rejected`.
+
+**Finding (reproduced).** While defining the matching rule, I checked how the verifier attributes oracles. A quantity-total claim on a shop seeded only with `cart.discount_applied_twice` was verified with `cart.discount_applied_once`. I reproduced this with a test first, then kept it as a strict expected failure (`test_unrelated_claim_is_not_credited_with_another_defect`). This is an evaluation-validity question for both teammates, so the verifier was not changed. Options are in `docs/EVALUATION_SCORING.md`.
+
+**Human review.** None yet.
+
+## Overnight session — integration triage and Issue #7
+
+The user requested a test-first session across Issues #7, #10 and #5 with no merges, external targets or provider calls. Inspected Elad's handoff and PRs #15–#27. Their check suites were passing when inspected. On a detached worktree, the #15 resume case failed with `retry_not_authorized` at `fbc5543^` and passed at `fbc5543`. The commit only tags the deterministic test job replay-safe. It is sufficient and makes no production policy change. No duplicate fix was applied. The handoff's statement that `AttemptResult` lacks token counts is stale for #15. Its missing v2 finding projection and v1 zero-cost constraint still need integration decisions.
+
+Issue #7 red evidence: `uv run pytest -q tests/control_plane/test_governance.py` failed to collect on missing policy modules. After adding them, six tests passed. The added priced-harness test then failed because an unbound model was invoked before the durable-budget check. The harness now denies that path before opening the gateway. The metering anomaly test subsequently failed because a sibling reservation could still be placed despite an overrun. The ledger now holds the actual amount and freezes affected accounts. No credentials or provider responses were used.
+
+Human review of this change: none yet. Elad's handoff and `fbc5543` are prior human-authored integration evidence. Operator HTTP identity, live-attempt cancellation binding, and V2 result semantics require joint review.
+
+Issue #7 green evidence: 33 focused policy/harness cases and 58 full-suite tests passed, including existing real Chromium integrations. Ruff lint, format, mypy, and diff checks passed. The existing Starlette deprecation warning remains.
+
+Additional integration evidence: applied this branch's source/test diff to a detached `4c783a9` checkout (the full #27 stack) without publishing or merging it. The combined harness, policy and scorer selection passed 45 tests, including the corrected resume case. A separate artifact-path probe showed that an existing file resolves with `Path.resolve(strict=True)` while the same reference with `#actions=1-3` raises `FileNotFoundError`. #24 emits the decorated reference, #15 includes it verbatim in `Result.artifacts`, and #16 requires a real file there. This is a pre-integration contract mismatch, not a failure of #24's existing direct-harness demonstration. Agree with Elad on carrying the scoped reference in `Finding.evidence_ref` and the plain resolved file in result artifacts, while preserving both provenance and file containment.
+
+## Overnight session — Issue #10 offline evaluation
+
+The user requested a matched width experiment without changing Elad's scorer or hiding attribution weakness. Branched from #27 at `4c783a9` so this diff contains only runner orchestration, tests and its documentation. Model-facing assignments receive the public journeys and budgets, while the trusted evaluator loads and scores the private manifest. Receipts omit hidden scenario content.
+
+Test-first evidence: `uv run pytest -q tests/evaluation` initially failed to collect because the runner did not exist. The first implementation passed three cases. A fourth failed when an executor's `CancelledError` aborted the matrix. The runner now isolates the executor task and preserves worker cancellation as an infrastructure failure while propagating experiment shutdown. A later test failed on missing per-worker seeds and summary latency. Added separate worker seeds and p50/p95 in the arm summary. The runner exposes the optional fixed vague-claim arm with synthetic report fixtures. It does not claim bug-level recall or change the strict verifier xfail.
+
+Human review: none yet. Elad's existing scorer, joint attribution questions and strict expected failure are preserved. No model calls or hidden-manifest detector tuning took place.
+
+Issue #10 green evidence: the runner and unchanged scorer passed 16 focused tests. Ruff lint/format, mypy on 46 source files and diff checks passed. The full stacked suite was started on the same branch before the final receipt-only assertions were added. Hosted CI will validate the pushed revision.
+
+The full stacked suite completed with 198 passed and one expected attribution failure. A follow-up red run rejected a control-only plan with `invalid_condition_widths`. Enabled control-only runs, then passed 17 focused cases and preserved one strict xfail. The additional case ran a fixed vague claim through both the real sandboxed loopback verifier and signed gate. It received journey credit for the public seeded discount fixture (1/1) and no false-positive credit on the clean fixture (0/1). This is reproducible attribution evidence from two public fixtures. It is not an AI measurement or a score on the private manifest.
+
+## Overnight session — Issue #5 transport preparation
+
+The user requested an offline, provider-neutral lifecycle slice after budget and evaluation validation. Inspected Issue #5 and official Codex CLI noninteractive documentation. The CLI's read-only mode and structured output do not prove that a worker has only scoped gateway capabilities. Deferred executable wiring, paid execution, and shared schema changes. Added a mock session adapter that returns an unverified V1 result using only attempt-bound evidence from a trusted resolver. Provider IDs and usage remain process-local until transport review.
+
+Test-first evidence: the new test module failed to collect because `src.harnesses.production` did not yet exist. After implementation, 32 harness tests passed including scope refusal, opaque evidence handling, invalid provider output, nonzero V1 cost denial, timeout, and cancellation. Ruff exposed an unused local in the initial fixture and it was removed. A fresh offline uv environment could not install an uncached Playwright wheel. Reused the existing frozen environment with no sync and passed all 57 tests, Ruff lint/format and mypy. No provider was run.
+
+Human review: none yet. Instructor and joint integration decisions are listed in `PRODUCTION_HARNESS_PREP.md`.
+
+## Full integration candidate — release review
+
+Replayed the source PR deltas listed in INTEGRATION_READINESS from green main. Read the current handoff and all source PR checks and threads. #25 was used only to calculate #26's diff base. It is absent from branch ancestry. No published source branch moved. All source patches applied without a source conflict. Independently appended development entries were kept.
+
+Test-first evidence: the combined harness resume test failed with `retry_not_authorized` before the fixture-only opt-in. New regressions failed on absent V2 evidence projection, malformed JSON escaping rejection, accepted outward action-log symlink and inverted range, raw OpenAI mock transport without a reservation, absent live-attempt approval revocation, and absent metering marked as observed. A separate gate regression showed one signed verdict credited twice when candidate identities were duplicated. The corrected focused boundary, harness, policy and evaluator selection passed 55 tests, and the duplicate-identity regression passed with the updated boundary suite. The first evidence fixture was missing required screenshot kind and action ID fields and was corrected before the reproducible red run. The fixed vague-claim control and strict unrelated-claim xfail are retained.
+
+Human review of the integration candidate: pending. Prior approvals for #15 and #16 were observed. The candidate and verifier/gate edits need joint review. No live models, external test targets, paid calls, or deployment were used.
+
+The loopback pipeline, verifier, API reporting and vague-control selection passed 27 tests with the original one strict xfail. It includes concurrent scripted Search/Cart workers using the ledger, persisted attempt-owned artifacts, and separately signed reports. A final approval regression reopened the store with default settings after cancellation. It initially consumed the approval because the live-attempt flag was process-local. A SQLite migration now persists the flag on each scoped approval. The final focused boundary/harness/policy/evaluator suite passed 56 tests. Ruff lint and format and mypy passed on 52 source files.
+
+Full-suite red run: 226 passed, one existing xfail, and the gateway popup containment case failed. Its same-origin popup reached the synthetic account endpoint before the Page event. A targeted run reproduced the missing denial, then the strengthened canary assertion reproduced one account hit. This candidate proposes an explicitly joint-reviewed gateway fix: reject requests without a proven managed page before fetch, settle scheduled popup closes before returning an action, and handle target-closed errors in fetch cleanup. The regression retains all prior assertions and adds zero popup endpoint hits. An offline timeout probe separately confirmed an actual TIMED_OUT job, closed mock gateway and retained 26 micro-USD synthetic in-flight reservation.
+
+## Attribution and first-model readiness (2026-11-23)
+
+**Specification.** Review the integrated PR #32 at `ba81783`, reproduce the attribution failure, propose deterministic attribution, and prepare a controlled one-agent smoke test without paid calls or changes to Elad's verification semantics. Both base checks were successful. The automated code review summary was for `afe50f5`, an earlier commit, and listed no security review.
+
+**Baseline.** The targeted verifier, vague control, evaluator, release-boundary and integration selection returned 18 passed and 1 expected failure. Running the strict attribution test alone with `--runxfail` exposed the failure directly. A Cart quantity-total claim received `reproduced` with `cart.discount_applied_once` on the double-discount fixture. The fixed vague claim still earned 1/1 seeded journey credit and 0/1 clean false positives. The verifier ran its oracles independently after resetting replay state. No verifier, gate, report or scorer behavior was changed.
+
+**Red/green.** `uv run pytest -q tests/evaluation/test_runner.py::test_receipts_identify_matched_arms_even_when_trial_seeds_collide` failed with `KeyError: 'match_group'`. The runner now adds a run-local grouping ordinal without changing randomization, assignments, hidden manifest access or score calculation. The combined evaluation and new harness smoke selection passed all eight tests. The smoke uses the real HTTP adapter's request and response code through `httpx.MockTransport`, the team worker, local Chromium and signed gate. Four scripted requests settled 24 synthetic input and 4 synthetic output tokens at 44 micro-USD. The below-hold account sent zero mock requests. The final test adds a specific denial-trace assertion to prevent unrelated errors from satisfying the case.
+
+**Decisions and review.** Compare a replay-bound assertion pilot to blinded human adjudication, retain the original metrics and strict expected failure, and request joint review of any new matching rule. The runbook records a proposed cap and explicit blockers around instructor/owner approval, credential brokering, process and network isolation, and attempt-bound reserves. The test ran in process with synthetic credentials. No live provider, human code review or approval was observed for this episode.
+
+## Episode: review of Waseem's #29–#33, and the replay-bound assertion pilot (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad asked me to review all of Waseem's additions and continue development.
+
+**Review.**
+- Every source PR replayed into #32 is at its current head. 14 of 16 patch IDs match. #18 and #23 differ only in diff context, with identical changed lines.
+- Full suite on #32's head: 226 passed, 1 skipped, 1 xfailed.
+- Break test of Waseem's gateway popup fix: removing the ownership check let the popup reach the account page (`hits["account"] == 1`), so his test does guard the fix.
+- One evaluation issue in #30, reproduced with a test: recall drops failed trials from the denominator. An arm that found 1 of 2 seeded defects, and failed on the other, reported recall 1.0. I posted the reproduction on #32 and pointed to it from #30. I did not change his runner.
+
+**Red, then green.**
+- `tests/verification/test_replay_assertion.py` (11 cases, following `docs/ATTRIBUTION_PROPOSAL.md`) failed at collection: no `Assertion` model and no shop assertion suite. All 11 passed after the implementation.
+- Two credit-basis scoring tests failed (unexpected keyword, no error raised), then passed.
+
+**Mutation checks.**
+- Removing the gate's assertion-equality check failed the swapped-assertion test.
+- Making the probe always fail broke the discount-only and clean-counterpart cases.
+
+**Human review.** None yet.
+
+## Episode: check-in on #34 CI and Waseem's responses (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad asked me to resume work and check for anything new from Waseem first.
+
+**Checks.**
+- `gh pr list` and the issue and review comment APIs since 2026-11-23: Waseem has posted no comments or reviews since Elad's #32 review (18:46 UTC). The only reviews on his PRs are from the Codex bot. His branch heads have not moved.
+- `docs/BUDGET_AND_ESCALATION.md` on #32: the approval API has no network routes yet. It plans a 409 for expired or already-decided records, but with no reason codes, and nothing refuses a decision whose actor is the requesting worker. The web escalation views stay blocked.
+- CI on #34 (`c98bf61`): both the push and pull_request runs passed in about 7 minutes.
+
+**Outward action.** With Elad's go-ahead, I posted a comment on #34 asking Waseem three things:
+1. Accept or amend the replay-assertion contract. If he accepts, the next step is a PR for his review that adds an optional `assertion` field on `Finding`.
+2. Confirm 409 reason codes and the self-approval refusal in the approval API.
+3. Address the #30 recall denominator issue reproduced in the #32 review.
+
+No code changed and no tests ran locally.
+
+**Human review.** None yet.
+
+## Episode: shared workers bypassed the gateway's request policy (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad asked me to continue development in his areas while the joint decisions wait on Waseem. I started from the open review nit "requests from service workers or web workers get the reason `popup_closed`".
+
+**The nit, checked with probes (scratch scripts, not committed).**
+- A dedicated `Worker`'s requests are routed and attributed to the managed page. Policy applied normally: `origin_out_of_scope`, `method_denied` and `path_denied` were all recorded. The nit is wrong for dedicated workers.
+- Service workers never register, because the context is created with `service_workers="block"`.
+- **A `SharedWorker`'s requests never reach the context route.** From the shop origin, a shared worker's `DELETE /item` and `GET /__bench/reset` both reached the server, with no denial line. Its cross-origin fetch failed inside Chromium before reaching the outside server. The gateway did not stop it, so it is not counted as a defense.
+
+**Red, then green.**
+- Added `tests/browser/test_gateway.py::test_workers_are_blocked_so_shared_workers_cannot_bypass_policy`, with five variants: `url`, `blob`, `frame` (srcdoc), `subframe` (network-loaded iframe) and `dedicated`. Each page writes `blocked` or `ran` into its DOM, and the test polls for one of them, so a slow runner cannot pass by not having run yet.
+- Red: `uv run pytest -q tests/browser/test_gateway.py -k workers_are_blocked` failed all five variants with `assert 'ran' == 'blocked'`.
+- Fix (`src/browser/gateway.py`): every fulfilled document response gets `Content-Security-Policy: worker-src 'none'`, comma-joined with the site's own policy so both are enforced. about:blank, srcdoc, data: and blob: documents inherit it. This also blocks dedicated workers. No benchmark uses workers.
+- Green: 24 passed in `tests/browser/test_gateway.py`.
+
+**Mutation checks.**
+- Replacing the site's CSP instead of combining it failed the site-policy check (`hits["worker-pixel"]`, the site's `img-src 'none'`).
+- Adding the policy only to main-frame documents failed the `subframe` variant.
+- Dropping `set-cookie` in the rewrite did **not** fail a cookie assertion I had added. The cookies were still set, so `route.fetch` evidently stores them in the context's jar before fulfill. That assertion guarded nothing, and I removed it.
+
+**Not covered.** A blocked worker is a browser CSP violation, so it does not appear as a `Denial` in `network.jsonl`. Other unrouted request paths (for example `navigator.sendBeacon` or prefetch) were not probed in this episode.
+
+**Full checks.** `uv run pytest -q`: 231 passed, 1 skipped, 1 xfailed (the existing strict attribution xfail). `ruff check`, `ruff format --check` (after formatting the new test) and `mypy` (52 files) passed.
+
+**Joint review.** This is a security change to the gateway, so it needs Waseem's review. It is based on #32 because #32 carries his popup-ownership fix to the same route handler.
+
+**Human review.** None yet.
+
+## Episode: probing other request paths, egress sink, WebRTC (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad asked me to probe `sendBeacon` and prefetch too, then to continue on everything.
+
+**Probe (scratch script, not committed).** Each channel targeted its own same-origin path under `/__bench/` and a path on a second loopback origin.
+- **Routed and policed:** `sendBeacon`, keepalive `fetch`, `<link rel=prefetch|preload|modulepreload>`, `EventSource`, paint worklet and `<a ping>`. Each produced `path_denied` or `origin_out_of_scope`, and neither server was hit.
+- **Not routed:** speculation-rules `prefetch` and `prerender` reached the denied same-origin path **and the outside origin**. An audio worklet reached the same-origin denied path.
+- **Chromium switches did not help.** I tried `--disable-features=Prerender2,SpeculationRulesPrefetchFuture,SpeculationRulesPrefetchProxy` and `--disable-blink-features=SpeculationRules,AudioWorklet`. Every hit remained.
+- **A deny-all proxy given through Playwright's `proxy=` option broke all navigation.** `route.fetch` also went through it, and the sink saw only a CONNECT.
+- **The same proxy given as raw `--proxy-server` and `--proxy-bypass-list=<-loopback>` switches worked.** Routed pages loaded, and all six unrouted requests arrived at the sink as absolute-form requests. With the CSP fix reverted, the sink alone also caught all five shared-worker requests.
+- **WebRTC.** A page's `RTCPeerConnection` sent 4 UDP packets to a STUN listener. `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` brought that to 0.
+
+**Red, then green.**
+- `uv run pytest -q tests/browser/test_gateway.py -k "unrouted or egress_sink"`:
+  - `test_unrouted_browser_requests_are_refused_and_recorded[prefetch|prerender|audio-worklet]` failed, because no `unrouted_request` denials appeared within the wait.
+  - `test_egress_sink_survives_malformed_connections` failed with `AttributeError: _egress_port`.
+- Implemented the per-gateway sink: an `asyncio` server on 127.0.0.1, port 0, a 16 KiB head limit and a 5 s read timeout. It answers 403, records `unrouted_request` with the method and a bounded target, and cancels its own handler tasks on close. Green: 28 gateway tests passed.
+- `test_webrtc_cannot_send_udp_around_the_gateway` first failed on its "gathering finished" condition rather than on packets. I changed the loop to stop at the first packet. It then failed with one STUN binding request received. It passed after adding the WebRTC switch.
+
+**Mutation checks.**
+- Dropping `<-loopback>` failed all three unrouted variants.
+- Removing all the proxy switches failed all three unrouted variants.
+- Refusing without recording a denial failed all three unrouted variants.
+- Removing the request-line bound first survived, because my overlong junk line had only two space-separated parts and was never parsed as a URL. After I changed the test to send well-formed 9,000- and 70,000-character request lines, the same mutation failed it.
+- Removing the WebRTC switch is the red run above.
+
+**Full checks.** `uv run pytest -q`: 236 passed, 1 skipped, 1 xfailed (the existing strict attribution xfail). `ruff check`, `ruff format --check` and `mypy` (52 files) passed.
+
+**Not covered.** This is browser-level policy, not OS egress isolation. Chromium may still resolve DNS names for preconnect. Traffic that does not use Chromium's proxy settings is outside these tests.
+
+**Human review.** None yet.
+
+## Episode: end-to-end UI run on the release candidate, and three web-tier fixes (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad asked me to run the whole product flow end to end in a real browser on the #32 candidate, then to fix what it found.
+
+**End-to-end run.** Loopback only, on #32 plus #35's gateway fixes. The shop ran with `BENCHMARK_DEFECTS=cart.total_ignores_quantity`, the API in shop mode, and the web tier as a generated test operator. The built-in browser drove the UI.
+- **Login:** the detector passed, with 0 verified findings.
+- **Search:** the detector passed, with 0 verified findings.
+- **Cart:** the detector raised a `bug_candidate`, and the report showed one verified finding. The oracle `cart.total_reflects_quantity` reproduced it in a fresh browser: expected `Total: $24.00`, observed `Total: $12.00`, with 4 replay steps.
+- Each job went from queued to completed in about 1–2 s.
+- Not exercised from the UI: Cancel, because jobs finish before it can be clicked. Existing tests cover cancel and tenant isolation.
+
+**Gaps found.**
+1. `scripts/run_web.py` never passed `journeys`, so the documented runner offered only Login.
+2. The page put the detector's unverified result above the verified findings.
+3. The page showed only the detector's last five screenshots. The step that showed the defect (`010-set_mug_quantity_two`) and the verifier's screenshots were never shown, though the report carries them as `detector_evidence` and `verifier_evidence`.
+
+**Red, then green.**
+- `uv run pytest -q tests/frontend/test_web.py` first failed at collection: `cannot import name 'build_web' from 'scripts.run_web'`.
+- After the runner change, `test_shop_journey_shows_the_verified_report` failed with `StopIteration`: the page had no verifier screenshot.
+- Implemented:
+  - `build_web` and `--journeys` in the runner, defaulting from `QA_BENCHMARK_KIND` and validated against `Journey`;
+  - the page order: summary, then verified findings, then detector result, then timeline;
+  - `/jobs/{id}/findings/{n}/evidence/{m}`, which serves report evidence by index, only non-sensitive PNG screenshots, inside the detector or verifier root, with a matching SHA-256, and detector evidence only from the same job.
+- Green: 13 web-tier tests passed. Two new runner tests cover the kind-based default, the explicit `--journeys` and rejection of unknown names. One new unit test covers the evidence reader. The shop end-to-end test now also checks the order, that the evidence loads, out-of-range indexes, a tampered verifier screenshot and another tenant.
+- I then repeated the browser run with the real runner, `QA_BENCHMARK_KIND=shop python -m scripts.run_web`. Cart was offered, the verified finding came first, and all three of its screenshots loaded: `010-set_mug_quantity_two`, `005-replay` and `006-oracle-failure`.
+
+**Mutation checks.** Each of these failed a test:
+- detector result rendered before verified findings;
+- no hash check;
+- no root containment;
+- sensitive evidence allowed;
+- detector evidence accepted from any job;
+- the runner ignoring `QA_BENCHMARK_KIND`.
+
+**Full checks.** `uv run pytest -q`: 231 passed, 1 skipped, 1 xfailed (the existing strict attribution xfail). `ruff check`, `ruff format --check` and `mypy` passed.
+
+**Instructor approval.** Elad shared the instructor's reply. It is recorded separately in `docs/INSTRUCTOR_APPROVAL.md`.
+
+**Human review.** None yet.
+
+## Episode: recording the instructor's approval (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad shared the instructor's reply to Waseem's pivot request and asked for it to be recorded.
+
+**Change.**
+- `docs/INSTRUCTOR_APPROVAL.md` now quotes the reply in full, with sender, recipient and date. Email addresses are left out.
+- It states what the approval does and does not cover. It does not cover spending money or live model runs.
+- It records the requested follow-up ("update the spec") and keeps the five earlier clarification questions as still open.
+- `docs/COURSE_REQUIREMENTS.md` and the status line of `docs/PRD.md` now say the workload is approved, with the spec update pending.
+
+**Not done.** The approved scope is whatever Waseem's proposal email said, and that text is not in the repository. The spec update the instructor asked for is joint work and has not started.
+
+**Tests.** Documentation only; no tests run.
+
+**Human review.** None yet.
+
+## Episode: recording the spec approval (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad reported that the instructor and a TA approved the spec at office hours, and asked for it to be recorded.
+
+**Change.**
+- `docs/spec/AI-Website-QA-Team-Final-Project-Specification.pdf` is the 9-page spec the team prepared on 2026-11-23. Its SHA-256 is recorded.
+- `docs/INSTRUCTOR_APPROVAL.md` records the verbal approval and the four approved points: scope, two harness types, the deterministic verifier as fan-in verification, and the matched evaluation design.
+- It records that the spec's defaults stand for questions 1–5, since no different answers were reported. Question 6 (deadline and format) stays open.
+- It restates that the spec does not approve paid model calls.
+- `docs/PRD.md` and `docs/COURSE_REQUIREMENTS.md` status lines now point to it.
+
+**Not done.** No written confirmation exists, and the TA's name is not recorded. Aligning `docs/PRD.md` with the spec is joint work and has not started.
+
+**Tests.** Documentation only; no tests run.
+
+**Human review.** None yet.
+
+## Episode: recording the submission deadline (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad reported the answer to the spec's question 6: the final project is due 2026-12-11, and no format is required.
+
+**Change.** `docs/INSTRUCTOR_APPROVAL.md` (question 6) and `docs/COURSE_REQUIREMENTS.md` record the deadline and that no format is required. The spec's milestones still have no dates.
+
+**Tests.** Documentation only; no tests run.
+
+**Human review.** None yet.
+
+## Episode: a spec summary for a TA (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad asked for a shortened spec to send to a TA, including everything the team needs the professor to approve.
+
+**Change.** A 5-page summary of the 9-page spec, written as a doc and exported to `docs/spec/AI-Website-QA-Team-Spec-Summary.pdf`. It leads with the four approval points and the five design questions with their defaults, and gives the 2026-12-11 deadline. Elad sent it by email himself. `docs/INSTRUCTOR_APPROVAL.md` records that and the file's hash.
+
+**Not done.** No reply from the TA is recorded.
+
+**Tests.** Documentation only; no tests run.
+
+**Human review.** Elad sent the summary himself. Whether he edited it first is not recorded, and the committed PDF is the exported version.
+
+## Episode: login rate limiting for the web tier (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad asked me to continue on his areas. `docs/WEB_FRONTEND.md` listed login rate limiting as not done, so this adds it to the web tier.
+
+**Red, then green.**
+- `uv run pytest -q tests/frontend/test_web.py -k "lock or reset or spraying"` failed all three new tests with `TypeError: create_web() got an unexpected keyword argument 'clock'`:
+  - `test_repeated_failures_lock_the_username_even_for_the_right_password`
+  - `test_success_resets_the_username_count`
+  - `test_one_client_spraying_many_usernames_is_limited_and_it_persists`
+- Implemented:
+  - a `login_failures` table in `UserStore`;
+  - `LoginLimits`: 5 per username and 20 per client address, per 15 minutes;
+  - `create_web(clock=..., login_limits=...)`;
+  - a `POST /login` that refuses with 429 before checking the password, counts unknown usernames like real ones, and clears only the username's count on success.
+- Green: 16 web-tier tests passed.
+- Added `test_failure_rows_are_bounded_and_expired_rows_are_purged` for the 64-character key bound and the purge on write.
+
+**Mutation checks.**
+- Checking the limit after the password failed the lockout and spraying tests.
+- Dropping the table on startup failed the persistence part of the spraying test.
+- Counting only existing accounts failed the lockout and spraying tests.
+- Windows that never expire failed the lockout and spraying tests.
+- Unbounded keys failed the bound test.
+- No purge failed the bound test.
+- **A success that also clears the client count first survived.** In the spraying test, the client is already blocked before the sprayer's own login, so the reset never ran. I added `test_logging_in_to_your_own_account_does_not_reset_the_client_count` (19 failures, own login, one more failure, then 429), and the same mutation then failed it.
+
+**Full checks.** `uv run pytest -q`: 236 passed, 1 skipped, 1 xfailed (the existing strict attribution xfail). `ruff check`, `ruff format --check` and `mypy` (52 files) passed.
+
+**Not covered.** Behind a reverse proxy, all users share one client address. Forwarded headers are deliberately not trusted. Anyone who knows a username can lock it for 15 minutes. Both are documented in `docs/WEB_FRONTEND.md`.
+
+**Human review.** None yet.
+
+## Episode: the documented quickstart as an end-to-end test (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad asked me to keep working on his areas. The last "Not done" item in `docs/WEB_FRONTEND.md` was an outside-user onboarding test.
+
+**Test.** `tests/integration/test_documented_quickstart.py` reads the `bash` block under "Run it" in `docs/WEB_FRONTEND.md` and runs each command as a real process:
+- Only the documented ports are swapped for free ones, and `uv run` for the test's interpreter.
+- It feeds the password prompt from the user-creation command.
+- It runs from a throwaway checkout, using symlinks to `src`, `benchmark`, `frontend` and `scripts`, so the documented default `var/` paths stay in the test's directory.
+- A real sandboxed Chromium then does what the doc says: logs in as the documented user, starts a Cart job, and waits until the page shows a verified finding or a terminal failure. The test checks the oracle, the expected and observed totals, that verified findings come before the detector result, and that the verifier's screenshots load.
+
+**What it found.** Two problems that only an outside user following the doc would hit:
+1. **The first run failed.** The API answered `POST /jobs` with 422 and the page said the control plane refused the job. The doc's web command relied on `run_web`'s built-in `--target` default, `http://127.0.0.1:8001`, which matches the shop only on the documented ports. The doc now passes `--target` explicitly and says it must equal the API's `QA_BENCHMARK_URL`.
+2. **The second run failed.** The job went to `FAILED` (`worker_failed`) within about 20 ms. The control plane starts workers with `python -m src.control_plane.process_entry` and an allowlisted environment that excludes `PYTHONPATH`, so workers find the code only when started from the repository root. That is a deliberate isolation choice in the control plane, and I did not change it. The doc now says to run the commands from the repository root, and the test mirrors a checkout instead of setting `PYTHONPATH`.
+
+While debugging, the test waited 150 s for a finding on a job that had already failed. It now stops as soon as the page shows a finding, a failed state or a refused job.
+
+**Green.** The test passed in about 8 s.
+
+**Red checks** (each defect put back, then restored):
+- the runner from before #36 (Login only): failed at selecting Cart;
+- the doc's web command without `--target`: failed with "The control plane refused the job";
+- the doc seeding no defect: failed with a completed Cart job and no verified finding.
+
+**Full checks** (Python 3.12, as in CI). `uv run pytest -q`: 237 passed, 1 skipped, 1 xfailed (the existing strict attribution xfail). `ruff check`, `ruff format --check` and `mypy` passed.
+
+**Not covered.** A real outside user has not tried the quickstart. The test proves the documented commands work, not that a newcomer finds them clear.
+
+**Human review.** None yet.
+
+## Offline integration and trust-boundary review (2026-11-23, Codex)
+
+**Request.** Review PRs #32–#39, build a separate offline candidate, reproduce material findings, and prepare but do not launch a live model. The original checkout's Git metadata was read-only for fetch and GitHub DNS was unavailable in the default shell sandbox. Used an authorized isolated clone and GitHub PR reads. Verified each merge base. Cherry-picked #33 and #34–#39 with source attribution and kept both append-only log entries on conflicts. Excluded #25 and the separate rejected-claims branch. The new review, provenance and remaining gates are in [OFFLINE_INTEGRATION_REVIEW](OFFLINE_INTEGRATION_REVIEW.md).
+
+**Red and green.** The commands below used the installed Python 3.12.12 project environment. Browser cases ran with the Chromium sandbox and loopback services, with an otherwise cleared process environment.
+
+- `python -m pytest -q tests/evaluation/test_runner.py::test_failed_seeded_trial_stays_in_recall_denominator` reproduced Elad's #32 finding, reporting one eligible defect instead of two. Green: all seven runner tests passed, including headline recall 0.5 and completed-only recall 1.0.
+- `python -m pytest -q tests/verification/test_replay_assertion.py::test_gate_requires_exact_candidate_for_attribution` produced one published finding for a changed candidate. Green: the exact-candidate and existing mismatch tests both passed.
+- `python -m pytest -q "tests/harnesses/test_first_model_smoke.py::test_single_cart_smoke_with_mock_provider_transport[True-True]"` initially reported the missing assertion configuration. Added opt-in model tool, stored finding, candidate transfer and matched verifier/gate wiring for the Cart pilot.
+- `python -m pytest -q tests/frontend/test_web.py::test_documented_web_runner_disables_proxy_header_rewriting` failed because the web runner passed no proxy-header configuration to Uvicorn. Green: one configuration test passed. A separate Chromium test passed against the documented web stack, returning 401 on five synthetic failures and 429 on the next attempt.
+- `python -m pytest -q tests/control_plane/test_release_boundaries.py -k attempt_bound_mock_requests` gave three failures because the adapter did not accept a lease binding. Green: three cases passed, covering wrong owner, cancelled attempt, and expired lease, with no additional HTTP transport calls. A transport-side check confirms the correct attempt number and uncertain state before I/O, and the hold still counts after reopening the ledger.
+
+**Environment and authority.** Offline lock sync in a fresh environment lacked the cached Playwright 1.65.2 wheel. Tests used the installed lock-matching Playwright, isolated app directories and fresh SQLite state. The named gstack skills were unavailable locally. Used direct Git diff, red/green commands and real Chromium. An unprivileged user/network/mount namespace probe exited successfully, but no combined secure worker launch was established. No live execution, paid requests, deployments, external benchmark traffic or branch merges. Elad's earlier PR #32 feedback is recorded and addressed. Human review of the resulting candidate and new shared boundary changes is still pending.
+
+**Fresh environment.** Recreated Python 3.12.12 with `uv sync --frozen`. The installed sandboxed Chromium passed `uv run --offline --no-sync python scripts/check_browser.py`. `uv run --offline --no-sync pytest -q tests/integration/test_documented_quickstart.py tests/harnesses/test_first_model_smoke.py` passed all five tests, including verified Cart screenshots, browser throttling, legacy and replay mock smokes, and insufficient-budget denial. Ruff lint and format, mypy and the complete candidate diff whitespace check passed.
+
+## Isolated mock-provider Cart execution (Codex)
+
+Started from draft #40 at `e662b676d305fcb87332f42863a63d31d3275738`; its head and PR CI were verified through GitHub. The original checkout was clean. Created a separate worktree and branch. The existing Linux user, mount, PID and network facilities were exercised directly. The available gstack skills were checked and were absent. Used direct repository checks and real Chromium.
+
+- `python -m pytest -q tests/control_plane/test_mock_broker.py` initially failed at collection because the broker was absent. Added a per-attempt Unix socket, strict request decoding, lease and capability checks, broker-owned tool history, and the existing attempt-bound budget decorator. Tests cover disallowed scope and parameters, replay, expired and cancelled leases, exhausted budget, and retained uncertainty. The unoffered-response regression subsequently failed because an unlisted control crossed IPC. Fixed by validating and canonicalizing provider tool arguments before returning them.
+- `python -m pytest -q tests/integration/test_isolated_mock_broker.py` initially failed at collection because the isolated worker was absent. Added the ProcessWorker launch, restricted source projection, capability-only detector IPC, and shared TeamAgentWorker result projection. Reused the independent Cart verifier and signed gate.
+- `test_gateway_chromium_has_its_own_network_namespace` failed before the opt-in Chromium namespace argument existed. A follow-up assertion found a synthetic provider credential in the Chromium environment. The namespaced launch now supplies an explicit, minimal environment while preserving native browser sandboxing. Elad's joint review is requested for these changes.
+- `test_openai_adapter_cannot_enable_real_transport` initially failed because an adapter could be constructed without a mock. Real transport construction now fails closed. Existing mock-only integration tests remain supported.
+- [Isolated mock execution](ISOLATED_MOCK_EXECUTION.md) records the threat model, launch prerequisites, canary tests and live-release gates. The detector receives no checkout, evaluation data, verifier outputs or provider credentials. No real HTTP provider transport was used. Human review is pending.
+
+The focused broker and launch suite passed all 21 cases on Ubuntu 24.04.3 with Linux 7.0.0-43-generic, bubblewrap 0.9.0, CPython 3.12.12, and sandboxed Playwright 1.65.2 Chromium. Also passed Ruff lint, Ruff format, mypy and whitespace checks. The mock Cart attempt created four durable holds, settled 44 micro-USD synthetic usage and published one independently reproduced assertion. Three real localhost listener controls registered zero detector-originated hits. Detached descendants closed their Unix socket after cancellation, timeout and parent death.
+
+## Episode: forged forwarded addresses on the web login limit (2026-11-24, Elad, Claude Code)
+
+**Specification.** While reviewing Waseem's #40, Elad's agent confirmed that #40's `9821d9a` (`proxy_headers=False`) fixes a hole in #38. Elad asked for #38 to be fixed too, with a behavior test.
+
+**Finding (reproduced).** uvicorn trusts `X-Forwarded-For` from `127.0.0.1` by default, and on loopback every client connects from `127.0.0.1`. A client that forged a new address on each request was never blocked by the per-client limit. Repro against `ba15e22` on a real uvicorn server, 25 failed logins with new usernames: 0 responses were 429 under the default, while `proxy_headers=False` gave 429 from attempt 21. `docs/WEB_FRONTEND.md` already said forwarded headers were not trusted, which was false for the documented runner.
+
+**Change.**
+- `scripts/run_web.py` builds its uvicorn settings in `server_config(app, port)` with `proxy_headers=False`, and `main` serves from that config.
+- `docs/WEB_FRONTEND.md` now says how the runner disables proxy headers.
+
+**Red run.** First the refactor alone, with behavior unchanged. Then `uv run pytest -q tests/frontend/test_web.py -k forged`: `test_documented_runner_ignores_forged_forwarded_addresses` failed with `assert 401 == 429`, because the 21st forged-address failure was not limited.
+
+**Green run.** The same command passed with `proxy_headers=False`. Full checks on Python 3.12: `uv run pytest -q` 237 passed, 1 skipped, 1 xfailed; `ruff check`, `ruff format --check` and `mypy` clean.
+
+**Mutation checks.**
+- Proxy headers back on: the test fails.
+- `forwarded_allow_ips="*"` with proxy headers still off: the test passes. That's an equivalent mutation, since uvicorn ignores the trust list while proxy headers are off.
+
+**Credit.** Waseem's #40 found and fixed the hole first. This brings the same fix to #38 with a test of the actual behavior instead of the call's arguments.
+
+**Human review.** None yet.
+
+## Episode: rejected claims on the web report (2026-11-23, Elad, Claude Code)
+
+**Specification.** Elad asked to continue development. The approved spec's demo shows "one false claim is rejected by the verifier", but the web report printed every unresolved claim as one line with a raw code, such as `Phantom discount: not_reproduced`.
+
+**Change.** `frontend/web/app.py` splits unresolved claims into two sections after the verified findings:
+- **Rejected by the verifier:** `not_reproduced` and `rejected_evidence`.
+- **Not verified:** everything else.
+
+Each item shows a plain-language reason, its journey and the claim as escaped untrusted text. An unknown reason code goes under "Not verified" with its code shown, never under "Rejected". `docs/VERIFICATION.md` describes the split.
+
+**Red run.** `uv run pytest -q tests/frontend/test_web.py -k "rejected_claims or neither_section"`. `test_rejected_claims_are_shown_apart_from_findings_and_undecided_claims` failed with `ValueError: substring not found`: the page had no "Rejected by the verifier" heading. `test_report_without_unresolved_claims_shows_neither_section` passed before and after; it guards against empty sections.
+
+**Green run.** Same command: 2 passed. `tests/frontend/test_web.py`: 20 passed. Full checks on Python 3.12: `uv run pytest -q` 238 passed, 1 skipped, 1 xfailed; `ruff check`, `ruff format --check` and `mypy` clean.
+
+**Mutation checks.** Each was caught by the new test, then reverted:
+- unknown reasons counted as rejections;
+- the claim rendered unescaped;
+- the rejected section dropped.
+
+**Not done (first commit).** The tests rendered the report directly, and the Markdown report kept a single "Unresolved candidates" list. Both are addressed below.
+
+**Follow-up: the Markdown report and a real rejection, end to end.**
+- `render_markdown` in `src/reporting/report.py` now uses the same two sections. Its header counts are "Rejected: R. Not verified: U."; `Report.counts` is unchanged.
+- The wording lives in `REJECTED_REASONS` and `UNDECIDED_REASONS`. The web tier keeps an identical copy, since it imports nothing from `src/`, and a test checks the copies match.
+- **Red run:** `uv run pytest -q tests/verification/test_verifier.py -k "both_reports or same_way"`.
+  - `test_false_claim_reaches_both_reports_as_rejected` failed with `ValueError: substring not found`: the Markdown had no "Rejected by the verifier" section.
+  - `test_web_and_markdown_reports_explain_reasons_the_same_way` failed with `AttributeError`: no `REJECTED_REASONS` existed yet.
+- **Green run:** verifier, adversarial and web tests: 47 passed, 1 xfailed. `test_markdown_never_shows_an_unknown_reason_as_a_rejection` was added afterwards as a guard, not test-first.
+- **End to end:** `test_false_claim_reaches_both_reports_as_rejected` runs a false Cart claim through the gateway against the clean shop, then through the real verifier (`not_reproduced`), the signed gate and `build_report`. It renders both the web report and the Markdown, and asserts the claim appears only under "Rejected by the verifier".
+- **Mutation checks,** each caught and then reverted:
+  - unknown reasons counted as rejections;
+  - the claim left unescaped (caught by the adversarial suite);
+  - the rejected section mislabeled;
+  - Markdown wording drifting from the web copy.
+
+**Human review.** None yet.
+
+## Episode: refreshing the boundary-of-trust card (2026-11-24, Elad, Claude Code)
+
+**Specification.** Elad asked to fix whatever is needed and keep going. The approved spec lists a boundary-of-trust card as a deliverable. The card on #32 still said the gateway was "not yet used by the Login worker or harnesses", that verification's "control-plane wiring" was planned, and that auth was missing.
+
+**Change.** `docs/BOUNDARY_OF_TRUST.md`, docs only:
+- Updated the four rows in Elad's areas: User → API (web tier), Worker → tools, Detector → verifier and Artifacts → reader. Each claim was checked against #32's code, and each fix still in an open PR is named by its PR.
+- Replaced "missing auth" in the residual risks.
+- Added a table of validation results from #35, #36 and #38.
+- Waseem's three rows are flagged for him, not edited.
+
+**Tests.** Documentation only; no tests run.
+
+**Human review.** None yet.
+
+## Episode: reviewing Waseem's #40 and #42 from the browser and web side (2026-11-24, Elad, Claude Code)
+
+**Specification.** Elad asked for a review of #40's changes to his areas, then to fix whatever was needed and keep going.
+
+**#40 ([comment](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/40#issuecomment-7121520552)).**
+- `9821d9a` (`proxy_headers=False`) fixes a real hole in #38. Reproduced on a real uvicorn server against `ba15e22`: 0 of 25 forged-address failures were limited under the default, against a 429 from attempt 21 with the fix. #38 took the same fix with a behavior test (`3a79718`).
+- `cf5df69` binds verdicts to the exact candidate. Mutation check: making the gate ignore the hash fails `test_gate_requires_exact_candidate_for_attribution`.
+- The move of `Assertion` into `src/control_plane/models.py` is flagged for the joint contract review.
+
+**#42 ([comment](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/42#issuecomment-7121791667)).** Reproduced in `mcr.microsoft.com/playwright/python:v1.65.2-noble`: under `isolate_network=True`, #35's bypass paths (prefetch, prerender, audio worklet) reach nothing (0 hits) but are no longer recorded (0 `unrouted_request` denials), because Chromium's namespace cannot reach the host sink. WebRTC ICE gathering also never completes. Options (record in the namespace, or document and test both modes) are left to a joint decision. The `HOME` directory deleted while Chromium runs is labeled unconfirmed. The probe (`tests/browser/test_isolation_probe.py`, run against #42's head) is not committed, because `isolate_network` exists only on #42. The comment describes it and offers it as a PR into #42's branch.
+
+**Not done.** Neither review is an approval. No change was pushed to Waseem's branches.
+
+**Human review.** None yet.
+
+## First-model launch readiness review (Codex)
+
+Verified GitHub state for #32, #40, #41, #42 and #43, including Elad's comments and the #41/#38 stack update. Created a separate branch from #42 at `d210a4f538cd378c6adeb31310c57ca75d3b4f43`. Cherry-picked compatible #41 and #43 deltas and the new #38 server test with source attribution. Kept both sides of append-only log conflicts and preserved the existing forwarded-header defense. The [readiness decision](FIRST_MODEL_LAUNCH_READINESS.md) contains pinned provenance and remaining joint review items. The gstack skills were unavailable. Used direct test-first and browser checks instead.
+
+- Red: the report implied evidence rejection established a bug-free page. The mock adapter also accepted an ambient synthetic credential. Both focused regressions passed after the reporting correction and removal of ambient credential lookup. Legacy mock tests now supply explicit synthetic credentials.
+- Red: `tests/control_plane/test_first_model_policy.py` first failed to import the missing policy. Added the transactional run grant and scoped reconciliation. The self-approval check initially failed, then passed after forbidding requester approval for model-run grants.
+- Red: duplicate JSON usage fields settled against the last token value. The adapter now rejects ambiguous JSON, and duplicate or incomplete usage retains the full hold. Tested cancellation with a complete in-flight response and broker shutdown with an unresolved request.
+- Red: the detector lacked the requested descriptor and core limits, and Chromium's temporary home could outlive teardown after being removed prematurely at launch. Added hard per-process limits and lifetime-owned cleanup. Host probe confirmed a route-less separate namespace, absent host `CAP_NET_ADMIN`, and visible writable memory/PID cgroup controls, without a configured launch subtree or an exposed CPU controller. No host configuration changed.
+- The real-provider switch remains disabled. No provider wall-clock or billing assumptions were tested. No key was read, requested, or provisioned. Existing human review on source PRs was considered. Human review of this candidate is pending.
+
+Focused validation passed with 36 broker, approval, namespace and replay cases. A separate local browser, report, quickstart and broker selection passed with 69 tests and the preserved strict journey-level expected failure. The approved mock launch settled four turns per fixture and published only the seeded quantity-total assertion. The browser canaries observed zero unauthorized endpoint hits in all three isolated unrouted-channel cases. Ruff, format checking, mypy and whitespace checks passed.
+
+## Issue #7 operator escalation and cancellation
+
+Red: `pytest -q tests/control_plane/test_operator_routes.py` could not import the missing operator API. Added a trusted opt-in bearer-to-tenant/actor map and three loopback routes. The decisions and audit are scoped, with 401/403/404/409 behavior. Revocation runs in the queue's SQLite cancellation transaction and keeps uncertain spend. Mutation: omitting revocation let a previously approved legacy grant be consumed after cancellation. Restored it. Red: the scripted escalation test lacked `scripts.demo_escalation`; green: its worker performed the synthetic marker action only after approval, with denial and expiry blocked. The API, guard, governance and demo checks passed locally. Frontend delegation and CSRF integration await Elad's review. Human review: none yet.
+
+## Issue #7 Round 2 terminal grants and operator API
+
+Elad reproduced the stale legacy grant on #54. Test-first terminal-transition cases inspected durable rows before any read-side cleanup. Completion, failure, timeout, direct cancellation and expired-lease recovery now revoke unused grants transactionally. Tests reopen the database, check audit events and refuse new grants across tenant scopes. The identity and served configuration cases were red without their routes/loader and passed with the fixed implementation. Focused operator and governance suite: 24 passed. Manual test-first and diff review substituted for unavailable gstack. #57 remains pending joint approval on identity checks, client egress and secret handling.
+
+Removing the fenced finish transaction's revocation call made all four direct terminal cases fail on the durable approval state before read-side cleanup. Restored it. The separate expired-lease recovery test still passed with the mutation in place.
+
+## Issue #3 opt-in localhost team harness
+
+Verified #49 against #44. Reused AgentHarness, TeamAgentWorker, ProcessWorker, the named shop controls and the verifier. The scripted selector stays opt-in and started jobs cannot retry. Red: `pytest -q tests/harnesses/test_scripted_shop.py -k hidden` failed because the scripted shop worker did not exist. Green: all three focused tests passed, including all three real shop journeys and the independently verified seeded Cart result. Mutation: removing the harness control membership check caused the real-page injection test to fail at `dependency_failed`, proving the hostile control reached the gateway boundary. Restored the guard. No model credentials or provider traffic. Human review: none yet. Joint API and tool boundary review requested.
+
+The full suite exposed that factory dispatch had mistaken existing duck-typed harness adapters for factories. The existing five evidence-provenance tests provide the regression cases. Dispatch now calls only callable factories and retains the existing `run` path for supplied adapters.
+
+Green after the dispatch fix: `pytest -q tests/control_plane/test_release_boundaries.py tests/harnesses/test_scripted_shop.py` passed all 17 cases.
+
+## Issue #3 Round 2 receipt provenance
+
+Elad identified the need to label expected-value knowledge and guard indirect imports. Red: the real shop receipt assertion in `test_opt_in_team_worker_runs_all_shop_journeys` failed with a missing detector label. The trusted scripted factory now adds an optional, constrained label to the worker result that #50 carries to its evaluation receipt. Added an isolated-interpreter transitive import regression. Manual review and checks substituted for unavailable gstack. Elad's joint review of the result and BrowserTools contracts remains pending.
+
+Mutation: adding a hidden oracle import through `team_worker.py`, a dependency of the scripted factory, failed the fresh-interpreter assertion with `benchmark.shop.oracles` loaded. The import was restored. The new receipt and import evidence applies to the scripted fixture path.
+
+The real Chromium harness and existing release-boundary selection passed 18 tests. A detached composition with #54 preserved both app-factory keywords and passed a smoke check that registered the scripted worker and authenticated the operator identity route in the same app.
+
+## Issue #6 specialist supervision and attempt ceiling
+
+Red: `pytest -q tests/control_plane/test_specialists.py -k capped` returned 200 on a third public dispatch request. The queued-legacy regression also dispatched an over-cap job before the claim guard existed. Installed a two-attempt ceiling in resume and the transactional dispatcher. Added a three-journey batch on the existing queue. A real shop subprocess completes its Cart check while a sibling crashes and another is killed after a hang. Reopening the database preserves child provenance and the completed finding, and the expired child cannot publish. The focused lifecycle and specialist tests passed. Mutation: deleting the resume guard reproduced the HTTP 200. Guard restored. Human review: none yet.
+
+## Issue #6 Round 2 specialist request preservation
+
+Elad identified manual request copying as a future-field risk. Red: `pytest -q tests/control_plane/test_specialists.py -k copy_every` failed because the reconstructed request dropped a synthetic future field. Green: the same test passed with `model_copy(update={"journey": journey})`. Tests also exercise persisted values for every currently declared field. The three-distinct-journey cap, attempt fencing and retry behavior are unaffected. Manual test-first and diff review substituted for unavailable gstack. Widths five and seven await joint preregistration.
+
+## Issue #10 real-shop deterministic comparison
+
+Red: `pytest -q tests/evaluation/test_shop_session.py` could not import the missing real prepare adapter. Reused the benchmark, ProcessWorker, VerificationService, signed gate and the demo's loopback server setup. Each worker gets independent ephemeral state, and detector jobs and verification use the trusted reset channel. Green: eight focused evaluation tests passed. The public baseline smoke observed 1/1 eligible seeded Cart detection, 0/1 clean false positives and zero model spend. No private manifest was opened. Preregistration is a draft pending specialist integration, attribution and peer freeze. Human review: none yet.
+
+## Episode: scripted-reference runner for #10 (2026-11-24, Elad, Claude Code)
+
+**Specification.** Elad asked for a command that runs the deterministic shop detector across a whole evaluation manifest, so #10 has reference numbers. It goes as a PR into #50's branch (`milestone/10-shop-evaluation` at `10c993a`). gstack loop: /plan-eng-review, then /office-hours (design doc, an independent second opinion, and spec review rounds), then test-first, /verify and /review. gstack v1.100. Codex second opinions are disabled in its config, so a Claude subagent gave the second opinion.
+
+**Design changes from review.**
+- The run is labeled "scripted reference (benchmark-aware, journey-level credit)", not a floor, because the detector's scripts were written with the defect catalog in view.
+- Results are reported per scenario (detected in every repetition, any false positive, identical across repetitions), not pooled over 120 trials.
+- The runner's own `reliable` verdict overrides the wrapper's score. A rejected trial is unscored.
+- The flake bound is an exact one-sided 95% Clopper-Pearson limit, replacing the rule of three.
+- Errors print an error code or an exception type, never a message.
+
+**Red run.** `uv run pytest -q tests/evaluation/test_run_baseline.py` failed at collection with `ImportError: cannot import name 'run_baseline' from 'scripts'`. All 5 first tests failed for the expected reason. **Green:** 5 passed (21.9 s).
+
+**Round-1 fixes.** These tests were written after the code change. They are not test-first, so a mutation check backs each protection instead. Added 9 tests:
+- a varying detection;
+- a clean false positive;
+- over-budget receipts the runner rejects;
+- a failed session whose message names a label;
+- a two-defect scenario;
+- the Clopper-Pearson values;
+- an exception carrying a label;
+- an in-repo `TMPDIR`;
+- no pooled report.
+
+Green: 14 passed. The first run of the fixture `prepare` had a test bug: it built each receipt twice, which shifted the repetition counter.
+
+**Mutation checks.** Each mutant was run against the focused suite, then the file was restored.
+
+| Mutant | What fails |
+|---|---|
+| M1: ignore the runner's `reliable` flag | `test_trials_the_runner_rejects_are_unscored_even_if_the_worker_found_the_defect` |
+| M2: print the exception text | `test_an_exception_carrying_a_label_exits_with_its_type_only` (it printed the label) |
+| M3: drop the `TMPDIR` check | `test_a_temporary_directory_inside_the_repository_is_refused` |
+| M4: count any detection as found | First survived: it is equivalent on single-defect scenarios. After the two-defect test was added, that test fails. |
+
+**Public twin, expected before running.**
+- Made with `uv run python -m scripts.make_manifest ~/qa-private/twin.json --seed 20261124`. sha256 `9d5b893a2368c3a73d6a65e2d07a7f62bc02a2813110a6cd4b2e7df1120f7f09`, 21 scenarios.
+- Expected at 10 repetitions:
+  - seeded detected every repetition 10/12, because `tests/benchmark/test_detector.py` pins misses on `search.drops_last_result` and `cart.discount_applied_twice`;
+  - clean with any false positive 0/9;
+  - identical 21/21;
+  - reliable 210/210, flaky 0, bound 0.0142;
+  - cost 0.
+- This expectation comes from per-journey detector tests, not from a full-manifest run.
+
+**Spec review round 2** (quality 7). It stopped on convergence with 6 blocking findings: unscored-trial rules, how a twin mismatch is resolved, hidden-run reruns, a symlinked `TMPDIR`, which fields are compared, and the detection rule. All 6 were fixed in the design. The finalizer confirmed "issues verified: 6 of 6" by text check, not a reviewer verdict. The 8 minor findings are recorded under "Reviewer Concerns" in `docs/designs/scripted-reference-runner.md`, and most were addressed too. Elad told the agent overnight to take recommended options, so the design was marked approved without his reading it.
+
+**Fully scored, test-first.**
+- Red: `uv run pytest -q tests/evaluation/test_run_baseline.py -k "not reports_per_scenario"` failed 3 tests with `KeyError: 'scenarios_fully_scored'`:
+  - `test_summary_has_no_pooled_report_and_names_its_condition`;
+  - `test_trials_the_runner_rejects_are_unscored_even_if_the_worker_found_the_defect`;
+  - `test_a_failed_session_is_unscored_and_its_message_stays_private`.
+- Green: 14 passed.
+- M5 (count scenarios as fully scored without checking scores) failed the last two.
+
+The symlinked-`TMPDIR` test passed on first run, because `_outside_repository` already calls `resolve()`. It is kept as a regression guard, not a red-green pair.
+
+**Twin caveat.** The twin run started before `scenarios_fully_scored` existed, so its summary lacks that field. `scenarios_identical` also requires every trial to be scored, so identical 21/21 implies fully scored 21/21.
+
+**Hidden manifest.** Generated with `uv run python -m scripts.make_manifest ~/qa-private/manifest.json` (default random seed), mode 600, outside the repository. Output: 21 scenarios, sha256 `f1fb1e8c7d8d74a536f739461cdc71f8275e4262217ddb74852b6f5aaf2a284e`. Nobody has opened it.
+
+**Eng review** (condensed, after implementation): 2 issues, both resolved, 0 critical gaps. Logged with `gstack-review-log`.
+
+**Public twin result** (10 repetitions, run `3cb23b2a1cf04e5b8778d7eab7bb77c9`, runner seed 0, manifest sha256 `9d5b893a…f7f09`). It matches the expectation written above on every compared field:
+- seeded detected every repetition 10/12, and in any repetition 10/12;
+- clean with any false positive 0/9;
+- identical 21/21;
+- reliable 210/210, flaky 0, unscored 0, bound 0.0142;
+- cost 0 µUSD.
+
+Trial p50 was 4.9 s and p95 16.3 s, about 26 minutes in all. The receipts stay under `~/qa-private/twin-reference/`, uncommitted. No mismatch, so the hidden run may proceed.
+
+**Hidden result** (10 repetitions, run `9601991cbebe4c83a002ea4715560175`, runner seed 0, manifest sha256 `f1fb1e8c7d8d74a536f739461cdc71f8275e4262217ddb74852b6f5aaf2a284e`). It matches the twin on every compared field:
+- fully scored 21/21;
+- seeded detected every repetition 10/12, and in any repetition 10/12;
+- clean with any false positive 0/9;
+- identical 21/21;
+- reliable 210/210, flaky 0, unscored 0, bound 0.0142;
+- cost 0 µUSD.
+
+Trial p50 was 4.8 s and p95 16.2 s. The stdout summary is committed verbatim as `docs/results/scripted-reference-hidden.json`. It holds no scenario or defect IDs, which a grep confirmed. The receipts stay under `~/qa-private/reference/`, uncommitted and unopened. Neither the manifest nor the receipts were read. These are journey-level numbers. Claim attribution (#34) is still a joint decision, so they are not frozen.
+
+**Human review.** On 2026-11-25 Elad read the design doc and said it looks good. No human has reviewed the code, tests or results yet. Waseem's opinion on the design was requested by email, mainly on reading the runner's trial-file names and `reliable` flag.
+
+**Checks** (macOS, Python 3.12.12, 2026-11-25).
+- `uv run pytest -q`: 301 passed, 12 skipped, 1 xfailed, 18 failed. All 18 failures are in `tests/control_plane/test_mock_broker.py` with `OSError: AF_UNIX path too long`, the known macOS socket-path limit. CI on Ubuntu runs them.
+- `ruff check`, `ruff format --check` and `mypy` passed. `mypy scripts/run_baseline.py` passed too, since `scripts/` is outside mypy's configured files.
+
+The full gstack `/review` skill was not run. The agent did a line-by-line self-review of the diff instead and found one cosmetic nit: the stderr progress count skips a trial whose session fails to start.
+
+## Issue #10 Round 2 reference review and width-three plumbing
+
+Reviewed #56's source, tests and checked-in aggregate. The manifest, reset and scorer enter through the trusted preparation path. Its wrapper's ordered receipt filenames are an implementation dependency, so #50 proposes typed final verdict callbacks without changing receipt filenames or the public summary. Red: the pipeline's import loaded evaluation and the new specialist layout and verdict contract were missing. Green: evaluation runner and fixture-contract tests passed. Removing the width safeguard failed the five/seven refusal test. The real width-three script test requires #53's worker without replaying its code onto #50. Manual test-first and diff review substituted for unavailable gstack. The formal attribution basis and five/seven assignment await joint approval.
+
+Verification: detached checkout `6b9a41f` combined #50 with the minimal #53 worker and result files. All 13 evaluation tests passed, including both matched real-shop arms. Each ran one public seeded scenario and received 1/1 journey-oracle credit with zero model cost. Review of #56 ran its 15 tests and independently generated a public seed-17 manifest with 21 cases. One full public repetition produced 10/12 seeded detections, 0/9 clean false-positive scenarios and 21/21 reliable trials. The private ten-repetition aggregate (210/210 reliable) was checked against the committed summary. The private manifest was not opened or rerun. The callback recommendation was posted on #56.
+
+## Issue #12 offline demo rehearsal
+
+Replaced the obsolete Login-only plan with a presenter sequence, trusted-operator commands, evidence table and contributor-owned reflection headings. Reviewed source #39, #45–#49 and documented their unique deltas and safe replay order. Red: `pytest -q tests/control_plane/test_demo_check.py` failed because the rehearsal entry point did not exist. Green: the unit test passed. Rehearsed `python -m scripts.demo_check --isolated` in a separate #44-based checkout with Python 3.12.12 and pinned dependencies. Sandboxed Chromium preflight passed, as did 28 quickstart, lifecycle and isolated-provider tests. The pipeline produced one verified finding for the seed and zero for its clean counterpart. No outside-user session or model performance is claimed. Human review: none yet.
+
+## Issue #12 Round 2 rehearsal proof
+
+Elad confirmed that pytest exits successfully when a required check skips. Red: all six new checks in `tests/control_plane/test_demo_check.py` exposed missing structured evidence, Git state or module invocation. Green: 6 passed. Mutation: bypassing the skip allow-list failed the unexpected-skip case. The only named exception is the macOS parent-death test in default mode, which prints that its evidence is absent. Isolated mode allows no skips. Manual test-first and diff review substituted for unavailable gstack. The source-attributed #39 readiness changes are rehearsed separately to keep the source PR independent.
+
+Rehearsed detached clean checkout `3a13b0039038678ee8e6f76306c77421bd10d7a0` with Elad's unique #39 title, readiness-marker and early-exit test changes (`edfa10b`, `9f4f20f`, `4c59bd7)). Kept the existing Chromium throttle test when resolving the overlap. `uv run --offline --no-sync python -m scripts.demo_check --isolated` printed that revision, passed sandboxed Chromium and all 31 pytest checks with zero skips, and produced one independently reproduced seeded Cart finding and zero clean findings. The #39 code stays in its source PR.
+
+## Issue #5 production isolation design
+
+Reviewed handoff #49 at `911d222` and the existing ProductionWorker on #44. Wrote `PRODUCTION_HARNESS_ISOLATION.md` as the prerequisite for the fake-binary transport, including mounted runtime, capability-only tools, denial of ambient credentials, uncertain accounting and hard termination. The handoff requires Elad's joint isolation decision first. Fake transport and two-harness acceptance remain pending that decision. Documentation-only change. Human review: none yet.
+
+## Issue #5 Round 2 design review
+
+Answered Elad's four questions on #55. Checked current first-party configuration reference, CLI version/help, Ubuntu/kernel/bubblewrap and the visible cgroup mount. No CLI session or provider request. Read-only cgroup tooling in this context cannot qualify the intended launch. Design only, so no red behavior test. Manual design/diff review substitutes for unavailable gstack skills. Joint design approval remains pending before the fake transport.
+
+## Round 2 draft composition and Elad handoffs
+
+Refreshed the 43 open source PRs and recorded review and exact CI state in `docs/handoffs-for-elad/OPEN_PR_SNAPSHOT.md`. Draft based on #44 at `389bff7`. Preserved Waseem milestone ancestry with six local merge commits and both versions of the append-only log. Resolved #53/#54 by preserving both app keywords, and confirmed #51's cap coexists with #54's terminal revocation. Ported unique source changes from Elad's #39, #46 and #47 with attribution. Kept #45/#48/#49/#56/#57 separate; see dependency map for review criteria. No source branch was rewritten and no GitHub PR was merged. Human approval of this draft remains pending.
+
+Test-first composition evidence: `python -m pytest -c pyproject.toml -q /tmp/qa-int-factory-regression.py` on standalone #54 failed with an unknown `shop_detector` keyword. The committed test passed on the composed candidate with both options active. Extended the matched scripted test to a fresh clean scenario. Retained the Chromium throttle check, report evidence rejection wording, and legacy strict scoring XFAIL. Existing milestones record the terminal revocation, hidden-import, width guard and unexpected skip mutations. The only new code on the composition beyond source deltas is compatibility/test coverage. Manual test-first and diff review substituted for unavailable gstack.
+
+Clean source SHA `434265566537b9e0f29d836a93f4c584b2bb21e8`: 95 focused tests passed and the isolated rehearsal passed all 31 checks with zero skips, one signed seeded Cart finding and no clean findings. CLI escalation separately exercised approve, deny and expire. Ruff lint/format, mypy and diff checks passed. Detailed boundaries, owner responsibilities and commands are in the Elad handoff index and readiness report.
+
+## Next phase: offline agent boundary regressions
+
+Started from #58 at `f3529d4`. Git filename checks confirmed the dotenv file is ignored, no matching secret filename is tracked or staged, and the only matching tracked file is the example. No credential contents or inherited credential values were inspected. Test commands ran with a clean inherited environment and synthetic fixtures. #55's current formal reviews are comments. Its per-attempt Responses ingress, gateway bridge, tool/event schema, release host, aggregate quotas and hard-stop contract still need both owners before any fake executable transport.
+
+Red: `pytest -q tests/harnesses/test_production_prep.py tests/control_plane/test_mock_broker.py -k 'normalizes_mock or observation_is_withheld'` failed three cases. The existing ProductionWorker projected zero input/output counts despite the trusted completion recording 10/3; the mock broker returned a late browser observation after cancellation or lease expiry. Green: project validated counts into the existing Result fields, keep V1's zero-cost and scope restrictions, and recheck the live lease after the awaited gateway action before publishing an observation. The Cart negative test proves the preparatory worker cannot open a Cart backend while design is pending. Model usage remains settled and late results are denied. Focused production, broker, scope-policy, and host namespace suite passed 46 tests. Removing both fixes in a detached mutation worktree failed all three corresponding checks again. Scoped actions are still owned by the gateway; this regression certifies the disposition of late results.
+
+The independent broker proposal and exact experiment profile document current assumptions, prerequisites and stop/cleanup policy. No provider access or executable transport was added. Gstack unavailable; manual test-first, mutation and diff review used. New changes await human review.
+
+## Production milestone: mock finalization and adapter checks
+
+Verified #55–#60 live on GitHub. #55 has a COMMENTED review and no documented joint approval, so the fake executable, event adapter and same-Cart conformance remain blocked. Posted the precise approval checklist on #55. Git filename checks showed ignored dotenv, only the tracked example, and no staged or tracked matching secret file. Test subprocesses inherit a clean environment and use synthetic fixtures.
+
+Test-first red: `pytest -q tests/control_plane/test_mock_broker.py tests/harnesses/test_production_prep.py -k 'completed_ipc or swallows_stop'` failed the cancelled and expired post-acknowledgement cases because the broker could still create an attempt receipt. The Control Plane already fences durable publication. Order the small completion-receipt write with the Store's cancellation/ownership transaction and require a live owner again. Valid completion and both prior settled model calls remain accounted. The two existing in-process ProductionWorker stop paths passed even when the backend suppressed cancellation. This adds evidence about the existing adapter, without new transport or process kill claims.
+
+Green: 51 focused production, broker, approval-policy and isolated Chromium cases passed. Mutation: deleting the completion lease guard reproduced both stale-artifact failures. Deleting the existing ProductionWorker cancellation check reproduced a premature successful receipt for the cancelling in-process backend. Ruff lint/format, mypy and whitespace passed. Manual test-first and mutation review substituted for unavailable gstack. Human approval of this change and of #55 remains pending.
+
+## Independent sprint: fake executable Cart harness
+
+Verified #55 and #58–#61 heads and status. Used #61 as the development parent and #60 only in a detached combined verification checkout so source history and existing PRs stay intact. Waseem explicitly authorized this separate fake-only experiment. The reviewed #55 production architecture remains pending. Filename-only Git checks established that the dotenv path is ignored. No credential contents or provider use. Manual test-first and verification substituted for unavailable gstack.
+
+Red: the new executable conformance suite could not import the missing prototype. After the initial implementation its 23 cases passed. Additional red cases reproduced altered saved-job scope, an expired gateway observation still entering the trace, and missing demo opt-in and Chromium prerequisite error handling. The new tests preserve the saved request, fence both sides of gateway actions, require an explicit isolated experimental flag and give a fixed preflight failure. The existing AgentHarness, gateway, projections, and signer perform the browser and result work. See EXPERIMENTAL_EXECUTABLE_HARNESS.md for the authorization and reproduction boundary. Human review pending.
+
+Green: 36 focused executable and preflight tests passed with real loopback Chromium and Linux namespaces. Five disposable mutations verified the identity fence, late duplicate rejection, post-browser lease fence, synthetic environment canary and teardown proof. Each mutation produced the intended failure. For the teardown mutation the process was quarantined after pipe EOF could not be confirmed; the unmodified test reaped a fixture descendant in a separate session. The clean and seeded tests verified real signatures and exact action, usage and spend parity with TeamAgentWorker. Only the fake adapter and public fixture assumptions were exercised.
+
+## Next phase: one evaluation trial deadline
+
+Started from #58 at `f3529d4`. Red: `pytest -q tests/evaluation/test_runner.py -k fixture_preparation_consumes` observed two scored attempts despite setup plus execution exceeding the declared wall-clock budget. Green: establish one absolute deadline at the trial's monotonic start and pass it to setup and every worker. Teardown remains outside the timed wait to preserve fixture cleanup. The test checks unscored typed verdicts, retained assigned denominator, explicit missing usage, timeout counts and cleanup. Evaluation and scoring suites passed 28 tests with sandboxed Chromium and the real public matched 1/3 fixtures. Resetting the worker deadline after setup in a detached mutation worktree failed the regression again.
+
+Proposed balanced wider allocations for joint review only. No width-5/7 experiment was run, and the existing scripted provenance and score bases are unchanged. Updated Elad's evaluation handoff with a concrete #56 callback acceptance test. Gstack unavailable; manual test-first, mutation and diff review used. New changes await human review.
+
+## Episode: #56 Round 2, trusted verdict callback replaces filename pairing (2026-11-25, Elad, Claude Code)
+
+**Specification.** Waseem's Round 2 review of #56 at `ca49453` asked to replace the sorted `trial-*.json` pairing and the wrapper's duplicate scoring with #50's optional trusted `on_trial(TrialVerdict)` callback. The aggregate should use the verdict's final reliability, score and private scenario id, keep that payload in trusted memory, and retain the unscored and missing denominators. The review carries no approval.
+
+**Merge.** Merged `origin/milestone/10-shop-evaluation` into `eval/baseline-runner` (merge, not rebase). Conflicts in this log and `docs/PREREGISTRATION.md` were resolved by keeping both sides.
+
+**Red.** Added `test_the_aggregate_follows_verdicts_not_trial_file_names`. It wraps the real `run_experiment`, then reverses which `trial-*.json` name holds which receipt, without changing any verdict. The seeded scenario's first session fails (an infrastructure trial). Against the filename pairing: `uv run pytest -q tests/evaluation/test_run_baseline.py -k follows_verdicts` failed with `assert (2, 1) == (1, 1)` on `(unscored_trials, flaky_trials)`. The reordered file marked a healthy trial unscored.
+
+**Change.** `scripts/run_baseline.py` no longer wraps `prepare`, scores receipts or reads receipt files. It passes an `on_trial` observer to `run_experiment`. The observer records one frozen in-memory `_Trial` per verdict, keyed by the verdict's `scenario_id`. It takes the score only when the verdict is `reliable`; every other trial is unscored. `_summary` fails with `trial_verdict_mismatch` when the verdict count differs from `attempted_trials`. It fails with `manifest_changed` when the runner's manifest hash differs from the one read before the run. The per-scenario "fewer runs than repetitions" checks are unchanged. The stderr progress count now runs once per verdict, so it no longer skips a trial whose session failed to start (the earlier self-review nit).
+
+**Green.** All 16 tests in `tests/evaluation/test_run_baseline.py` passed, including the real-Chromium public run.
+
+**Mutation checks** (each reverted afterwards).
+- Remove `on_trial=observe` from the fixture path: 7 tests failed, including the new pairing test.
+- Remove `on_trial=observe` from the real-browser path: the real-Chromium test failed.
+- Ignore the verdict's `reliable` and use any score: all tests still passed. No fixture produced a scored but unreliable verdict. Added `test_a_scored_but_unreliable_verdict_is_unscored`, where the worker completes only the cart journey. The runner scores it but marks it unreliable. With the mutation reapplied, that test failed with `assert 0 == 4`. Without the mutation, it passed. This test was written after the mutation survived, not before the change.
+
+**Docs.** `docs/designs/scripted-reference-runner.md` now describes the trusted observer and the callback pairing, and marks the old filename reconciliation as superseded.
+
+**Not done.** No rerun on the private manifest. The committed results and receipts are unchanged. The callback changes only how the counts are assembled, so the committed numbers are expected to be unaffected, but that was not re-measured on the hidden set.
+
+**Checks** (macOS, Python 3.12).
+- `uv run pytest -q`: 306 passed, 13 skipped, 1 xfailed, 18 failed. All 18 failures are in `tests/control_plane/test_mock_broker.py` with `OSError: AF_UNIX path too long`, the known macOS socket-path limit. CI on Ubuntu runs them. `tests/evaluation/test_run_baseline.py`: 17 passed.
+- `uv run ruff check .`, `uv run ruff format --check .` and `uv run mypy` passed. `uv run mypy scripts/run_baseline.py` passed too.
+
+**Human review.** None yet.
+
+## Episode: #48's guard tests on the Round 2 candidate (2026-11-26, Elad, Claude Code)
+
+**Specification.** Step 1 of the "Verifier and attribution" and "Browser and isolation" briefs in `docs/handoffs-for-elad/`: compare #48's guard tests (`tests/uncovered-guards` at `d651d1c`) with the candidate. Keep only the unique ones, and prove each fails under a small mutation of the guard it covers. Work on a new review branch from `integration/round2-offline` at `f3529d4`. Elad's earlier instruction for the session was to continue the unblocked work; no human reviewed this specific change.
+
+**Comparison.** The candidate has none of #48's tests. All eight are ported unchanged: malformed actions, relative denied prefixes, bad attempt identity and secrets (gateway); expired sessions, bad usernames, tenants and short passwords (web users); exact evidence-rejection reasons including a corrupt log and an unreplayable action, the gate's `wrong_job` case, and unsafe candidate ids (verifier). The cherry-pick conflicted only because the candidate had added other tests at the same places. The candidate's tests were kept, and #48's were added beside them. No existing test was removed or weakened. #48's dev-log entry was not copied; it stays on #48.
+
+**Green, not red.** These are tests for guards that already exist, so they passed on first run: `uv run pytest -q tests/browser/test_gateway.py tests/frontend/test_web.py tests/verification/test_verifier.py` gave 94 passed and 1 xfailed (the strict legacy journey-oracle case).
+
+**Mutation checks** on the candidate's code. Each was applied alone, run against its test, then reverted. All 14 were caught.
+- Gateway: key allowlist, label pattern, `secret_ref` pattern, absolute denied prefixes, job-id shape, empty secret value.
+- Verification: the gate's `wrong_job` check, the `invalid_action_log` and `unreplayable_action` reasons (each changed to `unknown_action`), the candidate job-id check, and the finding-id pattern.
+- Web users: username pattern, 12-character password minimum (lowered to 8), and deleting an expired session.
+
+**Checks** (macOS, Python 3.12).
+- `uv run pytest -q`: 354 passed, 12 skipped, 1 xfailed, 18 failed. All 18 failures are in `tests/control_plane/test_mock_broker.py` with `OSError: AF_UNIX path too long`, the known macOS socket-path limit.
+- `uv run ruff check .`, `uv run ruff format --check .` and `uv run mypy` passed.
+
+**Human review.** None yet.
+
+## Episode: Elad's PRD rows on the Round 2 candidate (2026-11-26, Elad, Claude Code)
+
+**Specification.** Step 1 of the "Final demo and documentation" brief in `docs/handoffs-for-elad/`: compare #45's PRD patch (`docs/prd-elad-status` at `b9ff773`) with current evidence, and update only Elad's rows. Work on a new branch from `integration/round2-offline` at `f3529d4`.
+
+**Change.** `docs/PRD.md` takes #45's core-workflow sentence, journey paragraph, and rows FR-05, FR-06, FR-07, FR-08 and FR-13. Three rows were updated further for the candidate:
+- FR-07 names journey-level credit as the default, its strict expected failure, and the opt-in replay-bound Cart pilot. The default credit basis and ADR-011 remain open joint decisions.
+- FR-08 no longer lists #36 and #41 as open PRs, because the candidate carries both. It cites their tests.
+- FR-13 says the job routes have no authentication, and that the opt-in operator routes take per-operator bearer tokens.
+Waseem's rows (FR-01 to FR-04, FR-09 to FR-12) and the status line are unchanged.
+
+**Evidence checked on the candidate.** Every cited test exists. `benchmark/shop/defects.py` has 12 defects (3 Login, 4 Search, 5 Cart), and `benchmark/shop/oracles.py` has no Search result-navigation oracle. The cited tests pass: shop oracles and checkout (14 passed with the 1 strict xfail), verification service and replay assertion (16 passed), web report, evidence and tenant tests (20 passed), gateway provenance and secret logging (2 passed), and `test_false_claim_is_rejected` (1 passed). This is a documentation-only change. `uv run ruff format --check .` passed; the full suite was not rerun for it.
+
+**Human review.** None yet. #45 stays open as the source.
+
+## Issue #9 outside-user protocol rehearsal on the Round 2 candidate
+
+Rehearsal record, not outside-user evidence. Elad asked the agent to rehearse `docs/OUTSIDE_USER_SESSION.md` and prepare a blank results record, following brief 5 in `docs/handoffs-for-elad/outside-user-validation.md`. Code under test: `f3529d48746fe964f8f181d5bf153df6b0053dbe`, Python 3.12.12. `uv run pytest -q tests/integration/test_documented_quickstart.py` passed (5 tests). The agent started the shop with `cart.total_ignores_quantity`, the API in shop mode and the web tier with the documented commands, all on 127.0.0.1. It made a rehearsal account in tenant `outside` in the ignored `var/web.sqlite3`, and drove tasks 1 to 7 in the built-in browser. No model, provider or external site was used, and no person took part.
+
+All seven tasks worked as written. The Cart detector finished in 1.9 s, and the verified HIGH finding (expected $24.00, observed $12.00) was on the page about 12 s after the job started. Search finished in 1.0 s with no verified findings and no chance to cancel. #46's labels are in the candidate, so the "Not independently verified" banner did not appear. Risks recorded in the protocol for the operator to watch:
+
+- Task 3 shows `COMPLETED` while verification is still running.
+- Task 5's three screenshots carry no visible caption saying whose they are.
+- `[untrusted detector claim]` appears inside the verified finding.
+- The authorization checkbox's accessible name is "yes".
+- The job list shows ids without journeys.
+
+Nothing was fixed, because product changes are out of scope for a rehearsal. The protocol now ends with a blank session record pinned to the rehearsed commit, with a field for the task 5 rule that Elad decides before the session.
+
+Documentation-only change: there is no behavior change, so there is no red test. Not done: recruitment, consent, the participant session itself and any participant feedback. Those belong to the human operator. Human review: none yet.
+
+## November 26 independent offline integration review
+
+Verified the live PR graph and latest handoff. Based #66 on #62, preserved #59 and #61 ancestry, and composed #60, #56 and #63–#65 with source parents and both versions of the development history. Kept #57 out of the draft while the actor and rotation contract awaits both owners. No formal source approval or new human correction was available. Used manual source review, test-first and mutation checks where gstack was unavailable. The dotenv filename was ignored, only the example matched tracked filenames, and no credential material was read.
+
+Red for the flaky lifecycle test: `pytest -q 'tests/control_plane/test_lifecycle.py::test_parallel_workers_respect_limit[3]'` in a disposable checkout failed renewal with an injected 230 ms scheduler pause at the active batch barrier. Green: width two and three passed with the same pause and a controlled SQLite lease clock. Removing heartbeat renewal failed width three again. Removing the typed reference callback failed `test_the_aggregate_follows_verdicts_not_trial_file_names` with `trial_verdict_mismatch`. Removing deletion of expired sessions failed `test_expired_sessions_are_refused_and_deleted`. Mutations and the artificial pause were kept out of the candidate.
+
+Local exact commands `uv run --offline --no-sync python -m scripts.demo_check --isolated` and the same command with `--experimental` passed 31 and 59 checks, respectively, without skips at clean source `3be08f4`. Ruff lint and format, mypy, baseline command mypy and diff checks passed. The detached #57 loopback suite passed 45 checks with sandboxed Chromium browser approval and denial. A real connection refusal yielded 500 instead of the controlled 502. The detached suggested fix and outage regression passed with the same checks, 46 total. See the review report for exact source dependencies and the scope of each result.
+
+## Episode: handoff briefs for Waseem's Codex agents (2026-11-24, Elad, Claude Code)
+
+**Specification.** Waseem asked Elad in person for handoffs his Codex agents can work from. The Nov 22 `docs/HANDOFF_TO_WASEEM.md` predates #29–#48, and several of its "still needs" items are now done (for example, `TeamAgentWorker` already emits findings per journey). Added `docs/handoffs/`: a README with the rules, starting branch, current PR map and open joint decisions, and one brief each for #3, #5, #6, #7, #10 and #12. Each brief quotes the issue's acceptance criteria, lists what exists at `389bff7` (#44's head), and gives a start-here section (files to read, exact signatures, existing test doubles, a focused test command, pitfalls), the remaining work as test-first tasks, what not to do, and what done means. `HANDOFF_TO_WASEEM.md` now points to the folder.
+
+**Checks.** Every file, function and test name the briefs cite was checked against `389bff7` with grep. Two drafted claims were wrong and corrected before commit: the demo's mug price ($12.00, not $6.00), and how approval-expiry tests control time (they patch `src.control_plane.escalation.time`; there is no injectable clock). Relative links were checked to resolve. Four checks on this branch, macOS, Python 3.12.12: 285 passed, 12 skipped, 1 xfailed, **18 failed**, all in `tests/control_plane/test_mock_broker.py` with `OSError: AF_UNIX path too long` (macOS's 104-byte socket path limit). The change is docs only, so the failures belong to the branch on macOS, and #44's CI on Ubuntu passes. Ruff, format and mypy passed. A first run picked Python 3.14 because the new worktree wasn't synced. It was rerun on 3.12, and the README now warns about both. The branch comparison found which of Elad's PRs are not in #44: #39's latest commits and #45–#48. Docs only; no code changed.
+
+**Judgment calls.** The briefs leave the joint decisions open (attribution, named controls, Contract v2, egress isolation, ADR-011, Assertion ownership, first model run), and tell agents to raise them on a PR rather than settle them. The #12 brief forbids an agent from drafting either member's reflection.
+
+**Human review.** None yet.
+
+## Handoff README: test-first with gstack (2026-11-25)
+
+**Specification.** Elad asked that Waseem's agents use the gstack test-first loop and that his own work do the same.
+
+**What was checked.** The dev-log additions on #50–#55 each record a red run, but none records a gstack skill. #44's entry says the skills were unavailable. The gstack checkout's README and `setup --help` give the Codex install (`./setup --host codex`, experimental) and say the skills install as `gstack-*` under `~/.codex/skills/`. Each skill named in the new table (`plan-eng-review`, `verify`, `review`, `ship`, `qa`, `qa-only`) exists in that checkout.
+
+**Change.** `docs/handoffs/README.md` now has a "Test-first with gstack" section with install commands, Codex invocation names, and the evidence each step leaves in this log. The sample prompt points to it. Docs only, no tests run.
+
+**Human review.** None yet.
+
+## Episode: Round 2 handoff briefs (2026-11-25, Elad, Claude Code)
+
+**Specification.** Elad asked for organized handoffs for Waseem's agents after #50–#55. Each brief in `docs/handoffs/` now has a "Round 2" section. It names the PR branch to continue on and ticks the Round 1 tasks that PR finished. It turns Elad's review comments on #50–#55 into test-first tasks. The two confirmed findings carry their reproductions: legacy grants usable after timeout (#54) and `demo_check` passing on skipped tests (#52). The README gained an ordered Round 2 table, #56 in the PR map, and joint decisions 8 (width rule for 5 and 7 workers) and 9 (web-tier delegation to the operator routes).
+
+**Sources.** The PR diffs' file lists and Elad's review comments at `10c993a`, `6576c3e`, `bf1a987`, `fbd6463`, `a8cb961` and `5457141`. A Round 1 task is ticked only where the PR's diff contains it.
+
+**Checks.** Documentation only: no code or tests changed, and no tests were run.
+
+**Human review.** Elad asked for this change. He has not reviewed the text yet.
+
+**Update, same day: #57.** Elad's operator approval views are open as #57, into #54's branch. The #7 brief's Round 2 now asks Waseem's agent to review #57, which settles or changes decision 9. It also has two API tasks #57 depends on:
+- `GET /operator/identity`, so the web tier can refuse a token mapped to the wrong tenant at login;
+- an opt-in operator tokens file for the served API.
+
+The #12 brief notes that the escalation row can then be shown live in the browser. Documentation only. Human review: none yet.
+
+**Fix, same day: CI format failure.** CI's `ruff format --check .` failed on #49: ruff 0.17 formats Python blocks inside Markdown, and two reproduction snippets (the #3 import guard and the #7 legacy-grant repro) were not formatted. Reproduced locally with `uv run ruff format --check .` (2 files would be reformatted), then ran `uv run ruff format` on those two files. Only line breaks changed; the code is the same. After: `ruff format --check .` reports 138 files formatted and `ruff check .` passes. Human review: none yet.
+
+## Controlled consolidation review for main
+
+Waseem authorized a protected merge conditional on approval, security review and validation. GitHub required one approving review and current `checks` on `main` at `24e312e93b9f431b96241620e1c2b82c20ae58fe`. Audited the 54 existing pull requests, 55 remote branches and review metadata. Reused verified #66 history and merged Elad's #49 handoff documentation with both development-log histories retained. Kept #57's approval delegation and #55's production transport pending. The credential filename checks showed only the tracked example. No credentials, provider calls or real Codex executable were used.
+
+Red: `pytest -q tests/frontend/test_web.py -k 'web_completion_waits or web_control_plane_outage or shop_journey_shows'` failed on premature completion, invisible evidence provenance and the generic outage error. The offline detector label regression also failed before the label was added. Green: all 49 Web and operator API tests passed, including real seeded Cart browser verification, evidence checks and scoped operator decisions. The supported Web shows `VERIFYING` until the report arrives, displays evidence captions and returns a controlled error on upstream connection failure. The raw Control Plane lifecycle and server-side authorization remain independent. Manual test-first and verification substituted for unavailable gstack. Shared Web contract changes are awaiting Elad's review.
+
+Follow-up red: `pytest -q tests/frontend/test_web.py::test_web_completion_waits_for_the_independent_report` returned 200/COMPLETED when the report endpoint returned 404. The client now recognizes only the documented 501 as an explicitly unconfigured verifier. The report's 404 remains a failed lookup. The existing fixture with explicit 501 retains its execution-only result and disclaimer.
+
+Automated review of #67 flagged inconsistent destructive-control enforcement for keyboard activation. Red: `pytest -q tests/browser/test_gateway.py -k enter_respects` failed all three cases on an inert loopback page. Green: six gateway checks passed after applying the guard to Enter with an explicit target, current focus and an implicit form submitter. The same test exercised an allowed control. Click and existing network-denial checks still passed. Elad's browser and security review remains required.
+
+Exact application source `8f3e7e9` passed 445 local tests, with one strict attribution XFAIL and no skips or failures. Both sandboxed rehearsals passed all 31 and 59 checks, with an independently verified seeded Cart finding and no verified finding for the clean fixture. The escalation demo exercised approve, deny and expiry. Ruff and mypy passed. Hosted PR run `45877117696` finished pytest with 406 passed, 39 hosted skips and one XFAIL, then exceeded the job's 10-minute wall clock during cache cleanup. The parallel push run also reached the ceiling. Raised the whole Actions job limit to 15 minutes to allow the unchanged pipeline to finish. Test timeouts, resource limits and isolation policy were unchanged.

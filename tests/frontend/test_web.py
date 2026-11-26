@@ -1,0 +1,653 @@
+"""Web tier: authentication, tenant isolation, job workflow and artifact access."""
+
+import hashlib
+import re
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from frontend.web.app import create_web
+from frontend.web.users import UserStore
+from scripts.run_web import build_web
+from src.api.app import create_app
+from tests.conftest import benchmark_server
+
+ALICE = ("alice", "alice-test-password", "team-a")
+BOB = ("bob", "bob-test-password", "team-b")
+
+
+@contextmanager
+def stack(tmp_path: Path, *, dispatch: bool = True):
+    with benchmark_server() as fixture:
+        api = create_app(
+            str(tmp_path / "api.sqlite3"),
+            auto_dispatch=dispatch,
+            benchmark_url=fixture,
+            artifacts=tmp_path / "artifacts",
+        )
+        with benchmark_server(app=api) as api_url:
+            users = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+            for name, password, tenant in (ALICE, BOB):
+                users.add(name, password, tenant)
+            web = create_web(
+                users=users,
+                api_url=api_url,
+                target_url=fixture,
+                artifacts=tmp_path / "artifacts",
+            )
+            yield web, fixture
+
+
+def login(client: TestClient, user: tuple[str, str, str]) -> None:
+    response = client.post(
+        "/login", data={"username": user[0], "password": user[1]}, follow_redirects=False
+    )
+    assert response.status_code == 303, response.text
+
+
+def csrf(client: TestClient, path: str = "/jobs/new") -> str:
+    match = re.search(r'name="csrf" value="([^"]+)"', client.get(path).text)
+    assert match, "form has no CSRF token"
+    return match.group(1)
+
+
+def create_job(client: TestClient) -> str:
+    response = client.post(
+        "/jobs",
+        data={"csrf": csrf(client), "authorized": "yes", "journey": "login"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303, response.text
+    return response.headers["location"].rsplit("/", 1)[1]
+
+
+def wait_done(client: TestClient, job: str) -> str:
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        state = client.get(f"/jobs/{job}/status.json").json()["state"]
+        if state not in {"PENDING", "RUNNING", "VERIFYING"}:
+            return state
+        time.sleep(0.1)
+    raise AssertionError("job did not finish")
+
+
+def test_pages_require_login(tmp_path):
+    with stack(tmp_path, dispatch=False) as (web, _), TestClient(web) as client:
+        for path in ("/", "/jobs", "/jobs/new", f"/jobs/{'a' * 32}"):
+            response = client.get(path, follow_redirects=False)
+            assert response.status_code == 303 and response.headers["location"] == "/login"
+        assert client.get(f"/jobs/{'a' * 32}/status.json").status_code == 401
+
+
+def test_login_logout_and_cookie_flags(tmp_path):
+    with stack(tmp_path, dispatch=False) as (web, _), TestClient(web) as client:
+        bad = client.post("/login", data={"username": "alice", "password": "nope"})
+        assert bad.status_code == 401 and "Invalid username or password" in bad.text
+        response = client.post(
+            "/login", data={"username": ALICE[0], "password": ALICE[1]}, follow_redirects=False
+        )
+        cookie = response.headers["set-cookie"].lower()
+        assert "httponly" in cookie and "samesite=strict" in cookie
+        assert client.get("/jobs").status_code == 200
+        client.post("/logout", data={"csrf": csrf(client, "/jobs")})
+        assert client.get("/jobs", follow_redirects=False).status_code == 303
+
+
+def test_passwords_are_hashed(tmp_path):
+    store = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+    store.add("carol", "carol-test-password", "team-c")
+    raw = (tmp_path / "web.sqlite3").read_bytes()
+    assert b"carol-test-password" not in raw
+    assert store.authenticate("carol", "carol-test-password") is not None
+    assert store.authenticate("carol", "wrong") is None
+    with pytest.raises(ValueError):
+        store.add("carol", "another-password", "team-c")
+
+
+def test_job_creation_needs_attestation_and_csrf_and_ignores_target(tmp_path):
+    with stack(tmp_path, dispatch=False) as (web, fixture), TestClient(web) as client:
+        login(client, ALICE)
+        page = client.get("/jobs/new").text
+        assert fixture in page and 'name="target_url"' not in page
+        no_csrf = client.post("/jobs", data={"authorized": "yes", "journey": "login"})
+        assert no_csrf.status_code == 403
+        no_consent = client.post("/jobs", data={"csrf": csrf(client), "journey": "login"})
+        assert no_consent.status_code == 422
+        hostile = client.post(
+            "/jobs",
+            data={
+                "csrf": csrf(client),
+                "authorized": "yes",
+                "journey": "login",
+                "target_url": "http://169.254.169.254/",
+            },
+            follow_redirects=False,
+        )
+        assert hostile.status_code == 303
+        job = hostile.headers["location"].rsplit("/", 1)[1]
+        assert fixture in client.get(f"/jobs/{job}").text
+
+
+def test_tenants_cannot_see_or_touch_each_others_jobs(tmp_path):
+    with stack(tmp_path, dispatch=False) as (web, _):
+        with TestClient(web) as alice:
+            login(alice, ALICE)
+            job = create_job(alice)
+            assert job in alice.get("/jobs").text
+        with TestClient(web) as bob:
+            login(bob, BOB)
+            assert job not in bob.get("/jobs").text
+            assert bob.get(f"/jobs/{job}").status_code == 404
+            assert bob.get(f"/jobs/{job}/status.json").status_code == 404
+            token = csrf(bob, "/jobs")
+            assert bob.post(f"/jobs/{job}/cancel", data={"csrf": token}).status_code == 404
+            assert bob.get(f"/jobs/{job}/artifacts/login.png").status_code == 404
+
+
+def test_owner_can_cancel_a_pending_job(tmp_path):
+    with stack(tmp_path, dispatch=False) as (web, _), TestClient(web) as client:
+        login(client, ALICE)
+        job = create_job(client)
+        token = csrf(client, f"/jobs/{job}")
+        response = client.post(f"/jobs/{job}/cancel", data={"csrf": token})
+        assert response.status_code == 200
+        assert client.get(f"/jobs/{job}/status.json").json()["state"] == "CANCELLED"
+
+
+def test_end_to_end_job_progress_result_and_screenshot(tmp_path):
+    with stack(tmp_path) as (web, _), TestClient(web) as client:
+        login(client, ALICE)
+        job = create_job(client)
+        running = client.get(f"/jobs/{job}").text
+        assert 'http-equiv="refresh"' in running or "COMPLETED" in running
+        assert wait_done(client, job) == "COMPLETED"
+        page = client.get(f"/jobs/{job}").text
+        assert "passed" in page and "Not independently verified" in page
+        assert 'http-equiv="refresh"' not in page
+        # Screenshot names come from the worker; read the one the page links.
+        name = re.search(rf'src="/jobs/{job}/artifacts/([^"]+)"', page)
+        assert name, "result page shows no screenshot"
+        shot = client.get(f"/jobs/{job}/artifacts/{name.group(1)}")
+        assert shot.status_code == 200 and shot.headers["content-type"] == "image/png"
+        assert shot.content.startswith(b"\x89PNG")
+        for name in ("trace.zip", "..%2F..%2Fapi.sqlite3", "missing.png"):
+            assert client.get(f"/jobs/{job}/artifacts/{name}").status_code == 404
+        headers = client.get("/jobs").headers
+        assert "default-src 'self'" in headers["content-security-policy"]
+        assert headers["x-frame-options"] == "DENY"
+
+
+def test_shop_journey_shows_the_verified_report(tmp_path):
+    from benchmark.shop.app import create_shop
+
+    shop = create_shop(frozenset({"cart.total_ignores_quantity"}))
+    with benchmark_server(app=shop.app) as site:
+        api = create_app(
+            str(tmp_path / "api.sqlite3"),
+            benchmark_url=site,
+            benchmark="shop",
+            artifacts=tmp_path / "artifacts",
+        )
+        with benchmark_server(app=api) as api_url:
+            users = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+            users.add(*ALICE)
+            web = create_web(
+                users=users,
+                api_url=api_url,
+                target_url=site,
+                artifacts=tmp_path / "artifacts",
+                journeys=("login", "search", "cart"),
+            )
+            with TestClient(web) as client:
+                login(client, ALICE)
+                assert '<option value="cart">' in client.get("/jobs/new").text
+                response = client.post(
+                    "/jobs",
+                    data={"csrf": csrf(client), "authorized": "yes", "journey": "cart"},
+                    follow_redirects=False,
+                )
+                job = response.headers["location"].rsplit("/", 1)[1]
+                deadline = time.monotonic() + 150
+                page = ""
+                while time.monotonic() < deadline:
+                    page = client.get(f"/jobs/{job}").text
+                    if "Verified findings" in page:
+                        break
+                    time.sleep(0.3)
+                bad = client.post(
+                    "/jobs",
+                    data={"csrf": csrf(client), "authorized": "yes", "journey": "checkout"},
+                )
+                # The finding's own evidence: the detector step that showed the bug and the
+                # verifier's oracle failure, served by report index rather than by path.
+                shots = re.findall(
+                    rf'<img alt="(Detector|Verifier) screenshot ([^"]+)" '
+                    rf'src="(/jobs/{job}/findings/\d+/evidence/\d+)"',
+                    page,
+                )
+                assert "<figcaption>Detector screenshot</figcaption>" in page
+                assert "<figcaption>Verifier screenshot</figcaption>" in page
+                served = {name: client.get(url) for _, name, url in shots}
+                assert all(
+                    r.status_code == 200 and r.content.startswith(b"\x89PNG")
+                    for r in served.values()
+                )
+                for missing in (
+                    f"/jobs/{job}/findings/0/evidence/99",
+                    f"/jobs/{job}/findings/9/evidence/0",
+                ):
+                    assert client.get(missing).status_code == 404
+                # A screenshot changed after verification no longer matches its signed hash.
+                verifier_url = next(url for who, _, url in shots if who == "Verifier")
+                index = int(verifier_url.rsplit("/", 1)[1])
+                report_json = httpx.get(f"{api_url}/jobs/{job}/report").json()
+                detector_count = len(report_json["verified"][0]["detector_evidence"])
+                ref = report_json["verified"][0]["verifier_evidence"][index - detector_count]
+                tampered = tmp_path / "artifacts" / "verification" / ref["path"]
+                tampered.write_bytes(tampered.read_bytes() + b"tampered")
+                assert client.get(verifier_url).status_code == 404
+            with TestClient(web) as bob_client:
+                users.add(*BOB)
+                login(bob_client, BOB)
+                assert bob_client.get(shots[0][2]).status_code == 404
+    assert "Verified findings (1)" in page
+    assert "cart.total_reflects_quantity" in page
+    assert "Expected: Total: $24.00" in page and "Observed: Total: $12.00" in page
+    # The reproduced finding leads; the detector's raw output follows, without a warning
+    # that would read as the tool doubting a finding its verifier reproduced.
+    assert page.index("Verified findings") < page.index("Detector's raw output")
+    assert "Not independently verified" not in page
+    assert {who for who, _, _ in shots} == {"Detector", "Verifier"}
+    assert any("set_mug_quantity_two" in name for name in served)
+    assert any("oracle-failure" in name for name in served)
+    assert bad.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("argv", "environ", "offered"),
+    [
+        ([], {}, {"login"}),
+        ([], {"QA_BENCHMARK_KIND": "shop"}, {"login", "search", "cart"}),
+        (["--journeys", "cart,search"], {"QA_BENCHMARK_KIND": "shop"}, {"search", "cart"}),
+    ],
+)
+def test_runner_offers_the_journeys_of_the_benchmark(tmp_path, argv, environ, offered):
+    # The documented runner must expose what the API runs, or users can only start Login jobs.
+    db = str(tmp_path / "web.sqlite3")
+    UserStore(db, iterations=1000).add(*ALICE)
+    web = build_web(["--db", db, "--artifacts", str(tmp_path), *argv], environ)
+    with TestClient(web) as client:
+        login(client, ALICE)
+        page = client.get("/jobs/new").text
+    assert set(re.findall(r'<option value="([a-z]+)"', page)) == offered
+
+
+def test_runner_rejects_unknown_journeys(tmp_path):
+    with pytest.raises(SystemExit):
+        build_web(["--db", str(tmp_path / "web.sqlite3"), "--journeys", "login,checkout"], {})
+
+
+def test_evidence_reader_serves_only_hashed_screenshots_inside_its_root(tmp_path):
+    from frontend.web.app import _read_evidence
+
+    base = tmp_path / "artifacts"
+    (base / ("a" * 32) / "1").mkdir(parents=True)
+    shot = base / ("a" * 32) / "1" / "010-step.png"
+    shot.write_bytes(b"\x89PNG fake")
+    outside = tmp_path / "secret.png"
+    outside.write_bytes(b"\x89PNG outside")
+
+    def ref(path: str, data: bytes, **extra: object) -> dict[str, object]:
+        digest = hashlib.sha256(data).hexdigest()
+        fields = {"kind": "screenshot", "path": path, "sha256": digest, "job_id": "a" * 32}
+        return fields | {"sensitive": False} | extra
+
+    good = ref(f"{'a' * 32}/1/010-step.png", shot.read_bytes())
+    assert _read_evidence(good, base.resolve(), "a" * 32, "Detector") == shot.read_bytes()
+    rejected = [
+        (ref("../secret.png", outside.read_bytes()), "Verifier"),  # escapes the root
+        (good | {"sensitive": True}, "Verifier"),
+        (good | {"kind": "trace"}, "Verifier"),
+        (good | {"sha256": "0" * 64}, "Verifier"),
+        (good | {"job_id": "b" * 32}, "Detector"),  # another job's detector evidence
+    ]
+    for candidate, who in rejected:
+        assert _read_evidence(candidate, base.resolve(), "a" * 32, who) is None, candidate
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 1_000_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def limited_web(tmp_path: Path, clock: FakeClock):
+    users = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+    for name, password, tenant in (ALICE, BOB):
+        if users.authenticate(name, password) is None:
+            users.add(name, password, tenant)
+    return create_web(
+        users=users,
+        api_url="http://127.0.0.1:9",  # never called by the login form
+        target_url="http://127.0.0.1:8001",
+        artifacts=tmp_path / "artifacts",
+        clock=clock,
+    )
+
+
+def attempt(client: TestClient, username: str, password: str) -> int:
+    return client.post(
+        "/login", data={"username": username, "password": password}, follow_redirects=False
+    ).status_code
+
+
+def test_repeated_failures_lock_the_username_even_for_the_right_password(tmp_path):
+    clock = FakeClock()
+    with TestClient(limited_web(tmp_path, clock)) as client:
+        assert [attempt(client, "alice", "wrong-password!") for _ in range(5)] == [401] * 5
+        locked = client.post("/login", data={"username": "alice", "password": ALICE[1]})
+        assert locked.status_code == 429 and "Too many attempts" in locked.text
+        assert "sid" not in client.cookies and "qa_session" not in str(client.cookies)
+        assert attempt(client, "bob", BOB[1]) == 303  # another account is unaffected
+        # Unknown names lock the same way, so the limit does not reveal which accounts exist.
+        assert [attempt(client, "nobody", "wrong-password!") for _ in range(6)] == [401] * 5 + [429]
+        clock.now += 15 * 60 + 1
+        assert attempt(client, "alice", ALICE[1]) == 303
+
+
+def test_success_resets_the_username_count(tmp_path):
+    clock = FakeClock()
+    with TestClient(limited_web(tmp_path, clock)) as client:
+        for _ in range(2):
+            assert [attempt(client, "alice", "wrong-password!") for _ in range(4)] == [401] * 4
+            assert attempt(client, "alice", ALICE[1]) == 303
+
+
+def test_one_client_spraying_many_usernames_is_limited_and_it_persists(tmp_path):
+    clock = FakeClock()
+    with TestClient(limited_web(tmp_path, clock)) as client:
+        codes = [attempt(client, f"user{n:02d}", "wrong-password!") for n in range(20)]
+        assert codes == [401] * 20
+        # A successful login of the attacker's own account must not reset the client count.
+        assert attempt(client, "bob", BOB[1]) == 429
+    # A restart keeps the counts: they live in the web tier's database.
+    with TestClient(limited_web(tmp_path, clock)) as client:
+        assert attempt(client, "alice", ALICE[1]) == 429
+        clock.now += 15 * 60 + 1
+        assert attempt(client, "alice", ALICE[1]) == 303
+
+
+def test_failure_rows_are_bounded_and_expired_rows_are_purged(tmp_path):
+    import sqlite3
+
+    from frontend.web.users import LoginLimits
+
+    db = tmp_path / "web.sqlite3"
+    store = UserStore(str(db), iterations=1000)
+    limits = LoginLimits()
+    store.record_login_failure("x" * 10_000, "y" * 10_000, 0.0, limits)
+    with sqlite3.connect(db) as conn:
+        keys = [row[0] for row in conn.execute("SELECT key FROM login_failures")]
+    assert len(keys) == 2 and max(len(key) for key in keys) <= 80
+    # Any later write purges rows whose window has expired.
+    store.record_login_failure("alice", "127.0.0.1", limits.window_seconds + 1, limits)
+    with sqlite3.connect(db) as conn:
+        keys = sorted(row[0] for row in conn.execute("SELECT key FROM login_failures"))
+    assert keys == ["client:127.0.0.1", "user:alice"]
+
+
+def test_logging_in_to_your_own_account_does_not_reset_the_client_count(tmp_path):
+    clock = FakeClock()
+    with TestClient(limited_web(tmp_path, clock)) as client:
+        assert [attempt(client, f"user{n:02d}", "wrong-password!") for n in range(19)] == [401] * 19
+        assert attempt(client, "bob", BOB[1]) == 303  # the sprayer's own account, under the limit
+        assert attempt(client, "user19", "wrong-password!") == 401  # the 20th failure
+        assert attempt(client, "alice", ALICE[1]) == 429
+
+
+def _unresolved(title: str, reason: str, claim: str = "Total looks wrong") -> dict[str, str]:
+    return {
+        "finding_id": title.lower().replace(" ", "-"),
+        "journey": "cart",
+        "title": title,
+        "claim": "[untrusted detector claim] " + claim,
+        "reason": reason,
+    }
+
+
+def test_rejected_claims_are_shown_apart_from_findings_and_undecided_claims():
+    from frontend.web.app import _report_body
+
+    job = {"id": "a" * 32, "state": "COMPLETED"}
+    report = {
+        "verified": [],
+        "unresolved": [
+            _unresolved("Phantom discount", "not_reproduced", "<script>alert(1)</script>"),
+            _unresolved("Edited screenshot", "rejected_evidence"),
+            _unresolved("Verifier crashed", "infra_error"),
+            _unresolved("Strange code", "some_new_reason"),
+        ],
+    }
+    page = _report_body(job, report)
+    verified, rejected, undecided = (
+        page.index("Verified findings (0)"),
+        page.index("Rejected by the verifier (2)"),
+        page.index("Not verified (2)"),
+    )
+    assert verified < rejected < undecided
+    rejected_part, undecided_part = page[rejected:undecided], page[undecided:]
+    # A rejected claim says why, in words, and shows the claim as untrusted text.
+    assert "Phantom discount" in rejected_part and "Edited screenshot" in rejected_part
+    assert "fresh browser" in rejected_part and "did not reproduce" in rejected_part
+    assert "evidence" in rejected_part
+    assert "&lt;script&gt;" in rejected_part and "<script>" not in page
+    assert "Verifier crashed" in undecided_part and "Strange code" in undecided_part
+    assert "some_new_reason" in undecided_part  # unknown reasons still show their code
+    assert "not_reproduced" not in page and "Unresolved candidates" not in page
+
+
+def test_report_without_unresolved_claims_shows_neither_section():
+    from frontend.web.app import _report_body
+
+    page = _report_body({"id": "a" * 32, "state": "COMPLETED"}, {"verified": [], "unresolved": []})
+    assert "Rejected by the verifier" not in page and "Not verified" not in page
+
+
+def test_documented_runner_ignores_forged_forwarded_addresses(tmp_path):
+    # Every local client connects from 127.0.0.1, which uvicorn trusts for X-Forwarded-For
+    # by default. If the runner honoured it, each request could pick its own client key.
+    import socket
+    import threading
+
+    import uvicorn
+
+    from scripts.run_web import build_web, server_config
+
+    web = build_web(["--db", str(tmp_path / "web.sqlite3"), "--artifacts", str(tmp_path)], {})
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    server = uvicorn.Server(server_config(web, port))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started:
+        assert time.monotonic() < deadline, "web runner did not start"
+        time.sleep(0.05)
+    try:
+        codes = [
+            httpx.post(
+                f"http://127.0.0.1:{port}/login",
+                data={"username": f"user{n}", "password": "wrong-password!"},
+                headers={"X-Forwarded-For": f"203.0.113.{n}"},
+            ).status_code
+            for n in range(21)
+        ]
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+    assert codes[:20] == [401] * 20
+    assert codes[20] == 429  # the 21st failure from this one client, whatever it claims
+
+
+def test_documented_web_runner_disables_proxy_header_rewriting(monkeypatch):
+    from scripts import run_web
+
+    app = object()
+    calls = []
+    monkeypatch.setattr(run_web, "_create", lambda _: app)
+    monkeypatch.setattr(run_web, "_parse", lambda *_: SimpleNamespace(port=8003))
+    monkeypatch.setattr(
+        run_web.uvicorn, "Server", lambda config: SimpleNamespace(run=lambda: calls.append(config))
+    )
+    run_web.main()
+    (config,) = calls
+    assert config.app is app
+    assert (config.host, config.port, config.proxy_headers) == ("127.0.0.1", 8003, False)
+
+
+def test_evidence_rejection_does_not_claim_the_site_was_clear():
+    from frontend.web.app import _report_body
+
+    job = {"id": "a" * 32, "state": "COMPLETED"}
+    page = _report_body(job, {"unresolved": [_unresolved("Edited", "rejected_evidence")]})
+    assert "Rejected by the verifier (1)" in page
+    assert "evidence was missing" in page
+    assert "found no bug" not in page
+
+
+def _detected(outcome: str) -> dict[str, Any]:
+    return {
+        "id": "c" * 32,
+        "state": "COMPLETED",
+        "trace": [],
+        "result": {
+            "outcome": outcome,
+            "severity": "high",
+            "expected": "No generic QA check fails",
+            "observed": "Subtotal does not match line items",
+            "reproduction_steps": ["open_cart"],
+            "artifacts": [],
+        },
+    }
+
+
+def test_detector_output_is_not_flagged_as_unsure_once_the_verifier_has_reported():
+    # A rehearsal of the outside-user session: under a reproduced finding, the detector's
+    # section still said "Not independently verified", which reads as the tool being unsure.
+    from frontend.web.app import _detector_body
+
+    for outcome in ("bug_candidate", "passed"):
+        reported = _detector_body(_detected(outcome), {"verified": [], "unresolved": []})
+        assert "Not independently verified" not in reported
+        assert f"Detector's raw output: {outcome}" in reported
+        assert "Only the verified findings above were independently checked." in reported
+
+
+def test_detector_output_keeps_its_warning_until_there_is_a_report():
+    from frontend.web.app import _detector_body
+
+    for report in (None, {"configured": False}):
+        page = _detector_body(_detected("bug_candidate"), report)
+        assert "Not independently verified" in page
+        assert "Detector result: bug_candidate" in page
+
+
+def test_expired_sessions_are_refused_and_deleted(tmp_path):
+    import sqlite3
+
+    store = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+    user = store.add(*ALICE)
+    live = store.start_session(user, 60)
+    expired = store.start_session(user, -1)
+    assert store.session(live) is not None
+    assert store.session(expired) is None
+    with sqlite3.connect(tmp_path / "web.sqlite3") as db:
+        stored = {row[0] for row in db.execute("SELECT token_hash FROM sessions")}
+    assert stored == {hashlib.sha256(live.encode()).hexdigest()}
+
+
+@pytest.mark.parametrize(
+    ("username", "password", "tenant"),
+    [
+        ("Alice", "alice-test-password", "team-a"),
+        ("a", "alice-test-password", "team-a"),
+        ("alice'--", "alice-test-password", "team-a"),
+        ("alice", "short-pass1", "team-a"),
+        ("alice", "alice-test-password", "Team A"),
+    ],
+)
+def test_bad_usernames_tenants_and_short_passwords_are_refused(
+    tmp_path, username, password, tenant
+):
+    store = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+    with pytest.raises(ValueError):
+        store.add(username, password, tenant)
+    assert store.authenticate(username, password) is None
+
+
+def test_web_completion_waits_for_the_independent_report(tmp_path):
+    from fastapi import FastAPI, HTTPException
+
+    api = FastAPI()
+    job_id = "a" * 32
+    report_status = 409
+
+    @api.get("/jobs/{identifier}")
+    def job(identifier: str):
+        return {
+            "id": identifier,
+            "state": "COMPLETED",
+            "attempt": 1,
+            "trace": [],
+            "request": {"target_url": "http://127.0.0.1:8001", "journey": "cart"},
+        }
+
+    @api.get("/jobs/{identifier}/report")
+    def report(identifier: str):
+        if report_status != 200:
+            raise HTTPException(report_status)
+        return {"verified": [], "unresolved": []}
+
+    users = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+    users.record_job(job_id, users.add(*ALICE))
+    with benchmark_server(app=api) as api_url:
+        web = create_web(users=users, api_url=api_url, target_url=api_url, artifacts=tmp_path)
+        with TestClient(web) as client:
+            login(client, ALICE)
+            assert client.get(f"/jobs/{job_id}/status.json").json()["state"] == "VERIFYING"
+            waiting = client.get(f"/jobs/{job_id}").text
+            assert 'State: <span class="tag">VERIFYING</span>' in waiting
+            assert "Independent verification is running" in waiting
+            assert "Offline benchmark · scripted detector (no model calls)." in waiting
+            assert "COMPLETED" not in client.get("/jobs").text
+            report_status = 404
+            assert client.get(f"/jobs/{job_id}/status.json").status_code == 404
+            assert "COMPLETED" not in client.get("/jobs").text
+            report_status = 200
+            assert client.get(f"/jobs/{job_id}/status.json").json()["state"] == "COMPLETED"
+            assert "Verified findings (0)" in client.get(f"/jobs/{job_id}").text
+
+
+def test_web_control_plane_outage_is_a_controlled_response(tmp_path):
+    import socket
+
+    users = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+    users.record_job("a" * 32, users.add(*ALICE))
+    with socket.socket() as offline:
+        offline.bind(("127.0.0.1", 0))
+        url = f"http://127.0.0.1:{offline.getsockname()[1]}"
+        web = create_web(users=users, api_url=url, target_url=url, artifacts=tmp_path)
+        with TestClient(web, raise_server_exceptions=False) as client:
+            login(client, ALICE)
+            assert "UNAVAILABLE" in client.get("/jobs").text
+            assert client.get(f"/jobs/{'a' * 32}").status_code == 502
+            assert client.get(f"/jobs/{'a' * 32}/status.json").status_code == 502

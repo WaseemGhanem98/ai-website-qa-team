@@ -1,68 +1,38 @@
 # AI Website QA Team
 
 Columbia University · Agentic Engineering · TischTeam
-Waseem Ghanem (`WaseemGhanem98`) and Elad Hirsh (`Eladhirsh`)
+Waseem Ghanem and Elad Hirsh
 
-A proposed autonomous website QA product with an L4 control plane coordinating team-built and production agent harnesses. **The alternative Website QA workload and interpretation of the team-built harness require instructor approval.**
+The local web application runs Login, Search and Cart checks against a synthetic shop. A FastAPI control plane dispatches supervised workers, and an independent verifier checks candidates in a fresh Chromium context. The signed gate controls which findings appear in the report. The supported demo uses scripted detectors and requires no provider credentials.
 
-## Current scope
+## Run the supported offline demo
 
-Implemented: FastAPI API, SQLite persistent FIFO queue, transactional dispatch, worker registration, status/attempt traces, cancellation, timeout, sanitized failure records, explicit restart-from-step-one resume, structured results, and a deterministic Playwright Login worker against a controlled local website. Healthy and seeded broken login both produce screenshots and Playwright traces. A completed job means execution completed; a bug candidate is **not independently verified**.
-
-Planned: AI harnesses, parallel specialists, production adapter, independent reproduction gate, shared cost reservations, escalation UI, Search/Cart, web frontend, evaluation. This is a development foundation, not the complete L4 deliverable or a public testing service. No paid API calls are needed. See [architecture](docs/ARCHITECTURE.md) and [requirements](docs/COURSE_REQUIREMENTS.md).
-
-## Setup
-
-Python 3.12 and [uv](https://docs.astral.sh/uv/) are required. On Linux, Chromium may require system libraries. Run as an unprivileged user with a working Chromium sandbox; do not disable it to bypass launch failures.
+From the repository root, with Python 3.12, uv and a working Chromium sandbox:
 
 ```bash
-git clone https://github.com/WaseemGhanem98/ai-website-qa-team.git
-cd ai-website-qa-team
-git checkout foundation/bootstrap
-uv sync --frozen
-uv run playwright install --with-deps chromium
-uv run pytest -q
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy
+uv sync --frozen --python 3.12
+uv run playwright install chromium
+uv run --offline --no-sync python -m scripts.demo_check --isolated
 ```
 
-In terminal 1:
+Use an unprivileged Linux account. The isolated rehearsal needs working Linux namespaces, bubblewrap and Chromium system libraries. The script stops if preflight or a required test fails. See [web setup](docs/WEB_FRONTEND.md#run-it) for the three loopback services and browser sign-in. The seeded Cart run verifies a quantity-total finding. The clean counterpart reports zero verified findings.
+
+The web job list, detail and status endpoint show `VERIFYING` while the independent report is pending. The raw API's `COMPLETED` is the detector lifecycle state. The original Login-only fixture has no independent verifier. The web report says so for that mode.
+
+## Boundaries and experiments
+
+- Keep the shop, API and web service bound to loopback. The web tier authenticates users and scopes job access to their tenant. The raw job API trusts its local caller. The operator API requires explicit per-operator configuration. Web approval delegation needs separate review.
+- The signed report distinguishes findings, rejected claims and undecided claims. Evidence captions show whether the detector or verifier captured each screenshot. Keep raw traces and artifacts local.
+- The opt-in fake-executable Cart comparison runs with `uv run --offline --no-sync python -m scripts.demo_check --isolated --experimental`. It validates the same offline contract with synthetic usage. The supported web demo runs without the experimental executable.
+- **NOT READY FOR API KEY.** See [first-model launch readiness](docs/FIRST_MODEL_LAUNCH_READINESS.md) for the missing production controls. Scripted and fake-executable results provide offline system evidence only.
+
+## Development
 
 ```bash
-uv run uvicorn benchmark.demo_website.app:app --host 127.0.0.1 --port 8001
+uv run --offline --no-sync pytest -q
+uv run --offline --no-sync ruff check .
+uv run --offline --no-sync ruff format --check .
+uv run --offline --no-sync mypy
 ```
 
-In terminal 2:
-
-```bash
-uv run uvicorn src.api.app:app --host 127.0.0.1 --port 8000 --workers 1
-```
-
-In terminal 3:
-
-```bash
-uv run python scripts/demo.py
-```
-
-To show the defect, stop terminal 1 and restart it with:
-
-```bash
-BENCHMARK_BROKEN_LOGIN=1 uv run uvicorn benchmark.demo_website.app:app --host 127.0.0.1 --port 8001
-```
-
-Run the demo again. Expect `COMPLETED` with `outcome: bug_candidate`, observed `Login rejected`, and verification `not_independently_verified`. Healthy mode produces `passed`. The account `qa-user` / `demo-password` is synthetic, public fixture data.
-
-API docs: http://127.0.0.1:8000/docs. `POST /jobs` accepts `target_url`, `authorized: true`, `journey: login`, and optional `timeout_seconds`. `GET /jobs/{id}`, `GET /jobs/{id}/result`, and `POST /jobs/{id}/{cancel,resume}` expose execution state. Resume only applies to failed, timed-out, or cancelled attempts. Results are unavailable (409) until successful execution completion; unknown IDs return 404.
-
-## Operations and boundaries
-
-Only the exact configured `http://127.0.0.1:8001` benchmark is accepted. This is an explicit local development exception, not a general SSRF policy. Bind both servers to loopback; there is no authentication or tenant isolation. Do not point this service at sensitive local applications or expose it remotely. Browser requests are restricted to one GET benchmark document; external requests, downloads and service workers are blocked at the application layer. OS-level egress isolation remains planned.
-
-`QA_DB`, `QA_ARTIFACTS`, `QA_BENCHMARK_URL` and `BENCHMARK_BROKEN_LOGIN` are documented in `.env.example`; export them explicitly. SQLite state and screenshots/traces go to ignored `var/`. Artifacts may contain synthetic credentials; do not upload raw traces. Retain locally only as long as needed. One API process / dispatcher is supported. Pending jobs survive restart; interrupted RUNNING jobs require operator investigation and are **not automatically recovered**. No production durability claim is made.
-
-No Docker Compose is introduced yet: two local processes suffice and preserve the host Chromium sandbox. No license is granted yet: this private academic repository contains graded work; both authors should agree on distribution terms before adding a license. No Studio 6 source or datasets were copied.
-
-## Collaboration and documentation
-
-Use branches and PRs; `main` requires one approval and the `checks` CI job, including for administrators. Elad’s write access is confirmed; issues are assigned to both confirmed collaborators. Proposed ownership is not evidence of acceptance. Follow [AGENTS.md](AGENTS.md), [team responsibilities](docs/TEAM_RESPONSIBILITIES.md), [roadmap](docs/ROADMAP.md), and [development evidence](docs/AGENT_DEVELOPMENT_LOG.md). The initial PR must be reviewed and merged by humans.
+See [architecture](docs/ARCHITECTURE.md), [demo plan](docs/DEMO_PLAN.md), [course approval](docs/INSTRUCTOR_APPROVAL.md) and [development evidence](docs/AGENT_DEVELOPMENT_LOG.md). Use branches and PRs. GitHub requires a human approval and passing checks before merging to `main`.

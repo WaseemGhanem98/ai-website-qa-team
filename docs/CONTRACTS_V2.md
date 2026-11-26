@@ -1,6 +1,6 @@
 # Contract proposal v2: findings, gateway actions and verdicts
 
-**Status: proposal for joint review. Nothing here is implemented.** Author: Elad. Reviewer: Waseem. Base: PR #13 at `3caa98f`.
+**Status: a minimal subset is implemented on `v2/contract-and-verification`** (see "Implemented subset" at the end). The rest is still a proposal. Author: Elad. Reviewer: Waseem. Base: PR #13 at `3caa98f`.
 
 AGENTS.md requires joint review of API schemas. `src/control_plane/models.py` is Waseem's module, so this document states what the browser, benchmark, verifier and reporter need. It does not edit models. Code sketches are illustrative shapes, not final names.
 
@@ -165,3 +165,11 @@ The report is a pure function of `Job`, `Result` and `list[Verdict]`. It has thr
 3. Should verification be child jobs or a `VERIFYING` state?
 4. Should the action log go into SQLite or into artifacts only?
 5. Should usage keep `cost_microusd`, or should the ledger own pricing, with workers reporting tokens only?
+
+## Implemented subset (2026-11-21)
+
+Elad implemented this to unblock #8 and #9, and told Waseem on #16:
+
+- `JobRequest.journey` is `login | search | cart`. A run covering several journeys is several jobs submitted with `Store.fan_out` (from #16), instead of a `journeys` list. This keeps one journey per attempt, lease and report (ADR-011).
+- `Result.findings` is a list of `Finding` (finding ID, journey, title, claim, gateway evidence reference). `cost_microusd` is a non-negative integer, with `input_tokens` and `output_tokens` beside it. Severity gains `low`, `medium` and `critical`. Stored v1 results still validate.
+- Still open: the `ObjectiveOutcome` list, gateway injection into `Worker.start`, the `VERIFYING` state, and where the action log is persisted. Verification runs as a service next to the dispatcher instead of as a job state.

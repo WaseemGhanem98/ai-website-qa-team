@@ -1,0 +1,100 @@
+"""Single-call OpenAI adapter. The team harness owns tools, state and spend."""
+
+import json
+
+import httpx
+
+from src.control_plane.budget import RateCard
+from src.harnesses.agent import _unique_keys
+from src.harnesses.budgeted_model import consume_reserved_call
+from src.harnesses.contracts import HarnessError, JsonObject, ModelCall, Pricing
+
+_MODEL = "gpt-5.4-mini-2026-03-17"
+_ENDPOINT = "https://api.openai.com/v1/chat/completions"
+
+
+class OpenAIModel:
+    # Reserve the full published input context plus our bounded output.
+    # Integer rates round above the published standard input/output prices.
+    pricing = Pricing(
+        max_input_tokens=400_000,
+        max_output_tokens=512,
+        input_microusd_per_token=1,
+        output_microusd_per_token=5,
+    )
+
+    rate_card = RateCard("openai", _MODEL, "conservative-2026-11-22", 1, 5)
+
+    def __init__(
+        self,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        mock_credential: str | None = None,
+    ):
+        if not isinstance(transport, httpx.MockTransport):
+            raise ValueError("real_provider_disabled")
+        self._mock_credential = mock_credential
+        self._transport = transport
+
+    async def call(
+        self, system: str, history: list[JsonObject], tools: list[JsonObject]
+    ) -> ModelCall:
+        consume_reserved_call(self)
+        api_key = self._mock_credential
+        if not api_key:
+            raise HarnessError("provider_not_configured")
+        payload = {
+            "model": _MODEL,
+            "messages": [{"role": "system", "content": system}, *history],
+            "tools": tools,
+            "tool_choice": "required",
+            "parallel_tool_calls": False,
+            "max_completion_tokens": self.pricing.max_output_tokens,
+            "service_tier": "default",
+            "reasoning_effort": "none",
+            "store": False,
+        }
+        try:
+            async with (
+                httpx.AsyncClient(
+                    timeout=15, follow_redirects=False, trust_env=False, transport=self._transport
+                ) as client,
+                client.stream(
+                    "POST", _ENDPOINT, json=payload, headers={"Authorization": f"Bearer {api_key}"}
+                ) as response,
+            ):
+                response.raise_for_status()
+                body = bytearray()
+                async for chunk in response.aiter_bytes(chunk_size=8192):
+                    body.extend(chunk)
+                    if len(body) > 65536:
+                        raise HarnessError("provider_response_too_large")
+        except httpx.TimeoutException:
+            raise TimeoutError("provider_timeout") from None
+        except httpx.HTTPError:
+            raise HarnessError("provider_request_failed") from None
+
+        try:
+            data = json.loads(body, object_pairs_hook=_unique_keys)
+            choices = data["choices"]
+            if data["model"] != _MODEL or len(choices) != 1:
+                raise ValueError
+            choice = choices[0]
+            message = choice["message"]
+            calls = message["tool_calls"]
+            if (
+                choice["finish_reason"] != "tool_calls"
+                or message.get("refusal")
+                or len(calls) != 1
+                or calls[0]["type"] != "function"
+            ):
+                raise ValueError
+            function = calls[0]["function"]
+            return ModelCall(
+                name=function["name"],
+                arguments=function["arguments"],
+                input_tokens=data["usage"]["prompt_tokens"],
+                output_tokens=data["usage"]["completion_tokens"],
+            )
+        except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+            raise HarnessError("malformed_provider_response") from None

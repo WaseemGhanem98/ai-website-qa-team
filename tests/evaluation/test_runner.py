@@ -1,0 +1,287 @@
+import asyncio
+import json
+from contextlib import asynccontextmanager
+
+from benchmark.shop.manifest import Manifest, Scenario
+from src.evaluation.runner import Arms, Budget, Experiment, WorkerReceipt, run_experiment
+
+SEEDED = Scenario(id="seeded", defects=("cart.total_ignores_quantity",))
+CLEAN = Scenario(id="clean", defects=())
+
+
+def fixture_report(*, verified):
+    finding = {
+        "finding_id": "f1",
+        "journey": "cart",
+        "title": "Fixture",
+        "severity": "high",
+        "claim": "Something looks wrong.",
+        "steps": [],
+        "expected": "x",
+        "observed": "y",
+        "oracle_id": "cart.total_reflects_quantity",
+        "detector_evidence": [],
+        "verifier_evidence": [],
+    }
+    return {
+        "job_id": "a" * 32,
+        "generated_at": "2026-11-22T00:00:00+00:00",
+        "verified": [finding] if verified else [],
+        "unresolved": [],
+        "counts": {"verified": int(verified), "unresolved": 0},
+        "attempt": 1,
+        "invalid_findings": [],
+    }
+
+
+def plan(tmp_path, *, repetitions=2, budget=None, arms=None):
+    private = tmp_path / "manifest.json"
+    private.write_text(Manifest(version=1, scenarios=(SEEDED, CLEAN)).model_dump_json())
+    return Experiment(
+        manifest=private,
+        journeys=("cart",),
+        repetitions=repetitions,
+        seed=17,
+        budget=budget or Budget(101, 101, 101, 101, 1.0),
+        provider="offline",
+        model="synthetic",
+        configuration={"temperature": 0},
+        arms=arms or Arms(),
+    )
+
+
+async def test_matched_trials_credit_and_receipts(tmp_path):
+    experiment = plan(tmp_path, arms=Arms(vague_control=True))
+    contexts = []
+
+    @asynccontextmanager
+    async def prepare(scenario):
+        assignments = []
+        contexts.append((scenario.id, assignments))
+
+        async def execute(task):
+            assignments.append(task)
+            assert not hasattr(task, "scenario") and not hasattr(task, "manifest")
+            await asyncio.sleep(0)
+            return WorkerReceipt(
+                outcome="completed",
+                objectives=("cart",),
+                reports=(fixture_report(verified=scenario.id == "seeded"),),
+                artifacts=("fixture.json",),
+            )
+
+        yield execute
+
+    run = await run_experiment(experiment, prepare, tmp_path / "out")
+    assert sum(len(items) for _, items in contexts) == 68
+    assert len(contexts) == 20
+    for _, items in contexts:
+        assert len({task.seed for task in items}) == 1
+        assert len({task.worker_seed for task in items}) == len(items)
+        assert sum(task.budget.actions for task in items) == 101
+        assert sum(task.budget.cost_microusd for task in items) == 101
+        if items[0].fixed_claim:
+            assert len(items) == 1 and items[0].fixed_claim == "Something looks wrong."
+    assert run["arms"]["agents-7"]["scored_trials"] == 4
+    assert 0 <= run["arms"]["agents-7"]["p50_seconds"] <= run["arms"]["agents-7"]["p95_seconds"]
+    assert run["arms"]["agents-7"]["metrics"]["eligible"] == 2
+    assert run["arms"]["agents-7"]["metrics"]["recall"] == 1
+    assert run["arms"]["fixed-vague-claim"]["metrics"]["credit_basis"] == "journey_oracle"
+    assert len(run["manifest_sha256"]) == len(run["configuration_sha256"]) == 64
+    data = [json.loads(p.read_text()) for p in (tmp_path / "out").glob("*/trial-*.json")]
+    assert len(data) == 20
+    assert "cart.total_ignores_quantity" not in json.dumps(data)
+    assert all("latency_seconds" in worker for row in data for worker in row["workers"])
+
+
+async def test_infrastructure_and_behavioral_failures_separate(tmp_path):
+    @asynccontextmanager
+    async def prepare(scenario):
+        if scenario.id == "clean":
+            raise RuntimeError("secret must not enter receipt")
+
+        async def execute(task):
+            if task.slot == 0:
+                return WorkerReceipt(outcome="behavioral_failure")
+            return WorkerReceipt(
+                outcome="completed", objectives=("cart",), reports=(fixture_report(verified=False),)
+            )
+
+        yield execute
+
+    run = await run_experiment(plan(tmp_path, repetitions=1), prepare, tmp_path / "out")
+    arm = run["arms"]["agents-3"]
+    assert (arm["attempted_trials"], arm["scored_trials"], arm["reliable_trials"]) == (2, 1, 0)
+    assert arm["worker_counts"]["behavioral_failure"] == 1
+    assert arm["infrastructure_trials"] == 1
+    assert arm["metrics"]["eligible"] == 1 and arm["metrics"]["recall"] == 0
+    assert arm["metrics"]["clean_scenarios"] == 0
+    assert "secret must not" not in json.dumps(run)
+
+
+async def test_budget_violation_or_timeout_never_counted_as_behavioral_failure(tmp_path):
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            if scenario.id == "clean":
+                await asyncio.Future()
+            return WorkerReceipt(
+                outcome="completed",
+                objectives=("cart",),
+                reports=(fixture_report(verified=True),),
+                cost_microusd=task.budget.cost_microusd + 1,
+            )
+
+        yield execute
+
+    run = await run_experiment(
+        plan(tmp_path, repetitions=1, budget=Budget(20, 20, 20, 20, 0.025)),
+        prepare,
+        tmp_path / "out",
+    )
+    arm = run["arms"]["agents-1"]
+    assert arm["scored_trials"] == 0
+    assert arm["worker_counts"]["timeout"] == 1
+    assert arm["worker_counts"]["infrastructure_failure"] == 1
+    assert arm["metrics"]["recall"] == 0
+    assert arm["metrics"]["recall_completed_only"] is None
+    assert arm["cost_microusd"] == 21
+    assert arm["workers_without_usage"] == 1
+
+
+async def test_worker_self_cancellation_does_not_abort_trial_matrix(tmp_path):
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            raise asyncio.CancelledError
+
+        yield execute
+
+    run = await run_experiment(
+        plan(tmp_path, repetitions=1, arms=Arms((1,))), prepare, tmp_path / "out"
+    )
+    arm = run["arms"]["agents-1"]
+    assert arm["attempted_trials"] == 2
+    assert arm["infrastructure_trials"] == 2
+    assert arm["worker_counts"]["infrastructure_failure"] == 2
+
+
+async def test_executor_exception_leaves_usage_unobserved(tmp_path):
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            raise RuntimeError("no receipt")
+
+        yield execute
+
+    run = await run_experiment(
+        plan(tmp_path, repetitions=1, arms=Arms((1,))), prepare, tmp_path / "out"
+    )
+    arm = run["arms"]["agents-1"]
+    assert arm["infrastructure_trials"] == 2
+    assert arm["workers_without_usage"] == 2
+
+
+async def test_receipts_identify_matched_arms_even_when_trial_seeds_collide(tmp_path, monkeypatch):
+    experiment = plan(tmp_path, arms=Arms((1, 3), vague_control=True))
+    monkeypatch.setattr("src.evaluation.runner.random.Random.randrange", lambda *_: 23)
+
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            return WorkerReceipt(
+                outcome="completed", objectives=("cart",), reports=(fixture_report(verified=False),)
+            )
+
+        yield execute
+
+    schedules = []
+    for run in range(2):
+        root = tmp_path / f"repeat-{run}"
+        await run_experiment(experiment, prepare, root)
+        rows = [json.loads(path.read_text()) for path in sorted(root.glob("*/trial-*.json"))]
+        assert {row["seed"] for row in rows} == {23}
+        schedule = [(row["repetition"], row["match_group"], row["arm"]) for row in rows]
+        assert {group for _, group, _ in schedule} == {1, 2, 3, 4}
+        for group in range(1, 5):
+            paired = [(repetition, arm) for repetition, match, arm in schedule if match == group]
+            assert len(paired) == 3
+            assert {repetition for repetition, _ in paired} == {(group + 1) // 2}
+            assert {arm for _, arm in paired} == {"agents-1", "agents-3", "fixed-vague-claim"}
+        assert all("scenario_id" not in row and "defects" not in row for row in rows)
+        schedules.append(schedule)
+    assert schedules[0] == schedules[1]
+
+
+async def test_failed_seeded_trial_stays_in_recall_denominator(tmp_path):
+    experiment = plan(tmp_path, repetitions=1, arms=Arms((1,)))
+    seeded_miss = Scenario(id="seeded-miss", defects=("cart.remove_wrong_item",))
+    experiment.manifest.write_text(
+        Manifest(version=1, scenarios=(SEEDED, seeded_miss)).model_dump_json()
+    )
+
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            if scenario.id == seeded_miss.id:
+                return WorkerReceipt(outcome="infrastructure_failure")
+            return WorkerReceipt(
+                outcome="completed", objectives=("cart",), reports=(fixture_report(verified=True),)
+            )
+
+        yield execute
+
+    root = tmp_path / "out"
+    run = await run_experiment(experiment, prepare, root)
+    arm = run["arms"]["agents-1"]
+    assert arm["metrics"]["eligible"] == 2
+    assert arm["metrics"]["detected"] == 1
+    assert arm["metrics"]["recall"] == 0.5
+    assert arm["metrics"]["recall_completed_only"] == 1.0
+    failed = next(
+        row
+        for path in root.glob("*/trial-*.json")
+        if not (row := json.loads(path.read_text()))["scored"]
+    )
+    assert failed["assigned_recall"] == {"detected": 0, "eligible": 1, "recall": 0.0}
+
+
+async def test_fixture_preparation_consumes_the_same_trial_deadline_as_worker(tmp_path):
+    cleaned = []
+
+    @asynccontextmanager
+    async def prepare(scenario):
+        await asyncio.sleep(0.3)
+
+        async def execute(task):
+            await asyncio.sleep(0.3)
+            return WorkerReceipt(
+                outcome="completed",
+                objectives=("cart",),
+                reports=(fixture_report(verified=scenario.id == "seeded"),),
+            )
+
+        try:
+            yield execute
+        finally:
+            cleaned.append(scenario.id)
+
+    verdicts = []
+    run = await run_experiment(
+        plan(tmp_path, repetitions=1, arms=Arms((1,)), budget=Budget(1, 1, 1, 0, 0.45)),
+        prepare,
+        tmp_path / "out",
+        on_trial=verdicts.append,
+    )
+    assert set(cleaned) == {"seeded", "clean"}
+    assert len(verdicts) == 2 and all(not v.reliable and v.score is None for v in verdicts)
+    arm = run["arms"]["agents-1"]
+    assert (arm["attempted_trials"], arm["reliable_trials"], arm["infrastructure_trials"]) == (
+        2,
+        0,
+        2,
+    )
+    assert arm["worker_counts"] == {"timeout": 2}
+    assert arm["workers_without_usage"] == 2
+    assert (arm["metrics"]["eligible"], arm["metrics"]["detected"]) == (1, 0)
+    assert arm["metrics"]["recall_completed_only"] is None
