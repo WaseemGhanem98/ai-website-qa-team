@@ -713,6 +713,96 @@ Elad identified manual request copying as a future-field risk. Red: `pytest -q t
 
 Red: `pytest -q tests/evaluation/test_shop_session.py` could not import the missing real prepare adapter. Reused the benchmark, ProcessWorker, VerificationService, signed gate and the demo's loopback server setup. Each worker gets independent ephemeral state, and detector jobs and verification use the trusted reset channel. Green: eight focused evaluation tests passed. The public baseline smoke observed 1/1 eligible seeded Cart detection, 0/1 clean false positives and zero model spend. No private manifest was opened. Preregistration is a draft pending specialist integration, attribution and peer freeze. Human review: none yet.
 
+## Episode: scripted-reference runner for #10 (2026-11-24, Elad, Claude Code)
+
+**Specification.** Elad asked for a command that runs the deterministic shop detector across a whole evaluation manifest, so #10 has reference numbers. It goes as a PR into #50's branch (`milestone/10-shop-evaluation` at `10c993a`). gstack loop: /plan-eng-review, then /office-hours (design doc, an independent second opinion, and spec review rounds), then test-first, /verify and /review. gstack v1.100. Codex second opinions are disabled in its config, so a Claude subagent gave the second opinion.
+
+**Design changes from review.**
+- The run is labeled "scripted reference (benchmark-aware, journey-level credit)", not a floor, because the detector's scripts were written with the defect catalog in view.
+- Results are reported per scenario (detected in every repetition, any false positive, identical across repetitions), not pooled over 120 trials.
+- The runner's own `reliable` verdict overrides the wrapper's score. A rejected trial is unscored.
+- The flake bound is an exact one-sided 95% Clopper-Pearson limit, replacing the rule of three.
+- Errors print an error code or an exception type, never a message.
+
+**Red run.** `uv run pytest -q tests/evaluation/test_run_baseline.py` failed at collection with `ImportError: cannot import name 'run_baseline' from 'scripts'`. All 5 first tests failed for the expected reason. **Green:** 5 passed (21.9 s).
+
+**Round-1 fixes.** These tests were written after the code change. They are not test-first, so a mutation check backs each protection instead. Added 9 tests:
+- a varying detection;
+- a clean false positive;
+- over-budget receipts the runner rejects;
+- a failed session whose message names a label;
+- a two-defect scenario;
+- the Clopper-Pearson values;
+- an exception carrying a label;
+- an in-repo `TMPDIR`;
+- no pooled report.
+
+Green: 14 passed. The first run of the fixture `prepare` had a test bug: it built each receipt twice, which shifted the repetition counter.
+
+**Mutation checks.** Each mutant was run against the focused suite, then the file was restored.
+
+| Mutant | What fails |
+|---|---|
+| M1: ignore the runner's `reliable` flag | `test_trials_the_runner_rejects_are_unscored_even_if_the_worker_found_the_defect` |
+| M2: print the exception text | `test_an_exception_carrying_a_label_exits_with_its_type_only` (it printed the label) |
+| M3: drop the `TMPDIR` check | `test_a_temporary_directory_inside_the_repository_is_refused` |
+| M4: count any detection as found | First survived: it is equivalent on single-defect scenarios. After the two-defect test was added, that test fails. |
+
+**Public twin, expected before running.**
+- Made with `uv run python -m scripts.make_manifest ~/qa-private/twin.json --seed 20261124`. sha256 `9d5b893a2368c3a73d6a65e2d07a7f62bc02a2813110a6cd4b2e7df1120f7f09`, 21 scenarios.
+- Expected at 10 repetitions:
+  - seeded detected every repetition 10/12, because `tests/benchmark/test_detector.py` pins misses on `search.drops_last_result` and `cart.discount_applied_twice`;
+  - clean with any false positive 0/9;
+  - identical 21/21;
+  - reliable 210/210, flaky 0, bound 0.0142;
+  - cost 0.
+- This expectation comes from per-journey detector tests, not from a full-manifest run.
+
+**Spec review round 2** (quality 7). It stopped on convergence with 6 blocking findings: unscored-trial rules, how a twin mismatch is resolved, hidden-run reruns, a symlinked `TMPDIR`, which fields are compared, and the detection rule. All 6 were fixed in the design. The finalizer confirmed "issues verified: 6 of 6" by text check, not a reviewer verdict. The 8 minor findings are recorded under "Reviewer Concerns" in `docs/designs/scripted-reference-runner.md`, and most were addressed too. Elad told the agent overnight to take recommended options, so the design was marked approved without his reading it.
+
+**Fully scored, test-first.**
+- Red: `uv run pytest -q tests/evaluation/test_run_baseline.py -k "not reports_per_scenario"` failed 3 tests with `KeyError: 'scenarios_fully_scored'`:
+  - `test_summary_has_no_pooled_report_and_names_its_condition`;
+  - `test_trials_the_runner_rejects_are_unscored_even_if_the_worker_found_the_defect`;
+  - `test_a_failed_session_is_unscored_and_its_message_stays_private`.
+- Green: 14 passed.
+- M5 (count scenarios as fully scored without checking scores) failed the last two.
+
+The symlinked-`TMPDIR` test passed on first run, because `_outside_repository` already calls `resolve()`. It is kept as a regression guard, not a red-green pair.
+
+**Twin caveat.** The twin run started before `scenarios_fully_scored` existed, so its summary lacks that field. `scenarios_identical` also requires every trial to be scored, so identical 21/21 implies fully scored 21/21.
+
+**Hidden manifest.** Generated with `uv run python -m scripts.make_manifest ~/qa-private/manifest.json` (default random seed), mode 600, outside the repository. Output: 21 scenarios, sha256 `f1fb1e8c7d8d74a536f739461cdc71f8275e4262217ddb74852b6f5aaf2a284e`. Nobody has opened it.
+
+**Eng review** (condensed, after implementation): 2 issues, both resolved, 0 critical gaps. Logged with `gstack-review-log`.
+
+**Public twin result** (10 repetitions, run `3cb23b2a1cf04e5b8778d7eab7bb77c9`, runner seed 0, manifest sha256 `9d5b893a…f7f09`). It matches the expectation written above on every compared field:
+- seeded detected every repetition 10/12, and in any repetition 10/12;
+- clean with any false positive 0/9;
+- identical 21/21;
+- reliable 210/210, flaky 0, unscored 0, bound 0.0142;
+- cost 0 µUSD.
+
+Trial p50 was 4.9 s and p95 16.3 s, about 26 minutes in all. The receipts stay under `~/qa-private/twin-reference/`, uncommitted. No mismatch, so the hidden run may proceed.
+
+**Hidden result** (10 repetitions, run `9601991cbebe4c83a002ea4715560175`, runner seed 0, manifest sha256 `f1fb1e8c7d8d74a536f739461cdc71f8275e4262217ddb74852b6f5aaf2a284e`). It matches the twin on every compared field:
+- fully scored 21/21;
+- seeded detected every repetition 10/12, and in any repetition 10/12;
+- clean with any false positive 0/9;
+- identical 21/21;
+- reliable 210/210, flaky 0, unscored 0, bound 0.0142;
+- cost 0 µUSD.
+
+Trial p50 was 4.8 s and p95 16.2 s. The stdout summary is committed verbatim as `docs/results/scripted-reference-hidden.json`. It holds no scenario or defect IDs, which a grep confirmed. The receipts stay under `~/qa-private/reference/`, uncommitted and unopened. Neither the manifest nor the receipts were read. These are journey-level numbers. Claim attribution (#34) is still a joint decision, so they are not frozen.
+
+**Human review.** On 2026-11-25 Elad read the design doc and said it looks good. No human has reviewed the code, tests or results yet. Waseem's opinion on the design was requested by email, mainly on reading the runner's trial-file names and `reliable` flag.
+
+**Checks** (macOS, Python 3.12.12, 2026-11-25).
+- `uv run pytest -q`: 301 passed, 12 skipped, 1 xfailed, 18 failed. All 18 failures are in `tests/control_plane/test_mock_broker.py` with `OSError: AF_UNIX path too long`, the known macOS socket-path limit. CI on Ubuntu runs them.
+- `ruff check`, `ruff format --check` and `mypy` passed. `mypy scripts/run_baseline.py` passed too, since `scripts/` is outside mypy's configured files.
+
+The full gstack `/review` skill was not run. The agent did a line-by-line self-review of the diff instead and found one cosmetic nit: the stderr progress count skips a trial whose session fails to start.
+
 ## Issue #10 Round 2 reference review and width-three plumbing
 
 Reviewed #56's source, tests and checked-in aggregate. The manifest, reset and scorer enter through the trusted preparation path. Its wrapper's ordered receipt filenames are an implementation dependency, so #50 proposes typed final verdict callbacks without changing receipt filenames or the public summary. Red: the pipeline's import loaded evaluation and the new specialist layout and verdict contract were missing. Green: evaluation runner and fixture-contract tests passed. Removing the width safeguard failed the five/seven refusal test. The real width-three script test requires #53's worker without replaying its code onto #50. Manual test-first and diff review substituted for unavailable gstack. The formal attribution basis and five/seven assignment await joint approval.
@@ -774,3 +864,30 @@ Green: 36 focused executable and preflight tests passed with real loopback Chrom
 Started from #58 at `f3529d4`. Red: `pytest -q tests/evaluation/test_runner.py -k fixture_preparation_consumes` observed two scored attempts despite setup plus execution exceeding the declared wall-clock budget. Green: establish one absolute deadline at the trial's monotonic start and pass it to setup and every worker. Teardown remains outside the timed wait to preserve fixture cleanup. The test checks unscored typed verdicts, retained assigned denominator, explicit missing usage, timeout counts and cleanup. Evaluation and scoring suites passed 28 tests with sandboxed Chromium and the real public matched 1/3 fixtures. Resetting the worker deadline after setup in a detached mutation worktree failed the regression again.
 
 Proposed balanced wider allocations for joint review only. No width-5/7 experiment was run, and the existing scripted provenance and score bases are unchanged. Updated Elad's evaluation handoff with a concrete #56 callback acceptance test. Gstack unavailable; manual test-first, mutation and diff review used. New changes await human review.
+
+## Episode: #56 Round 2, trusted verdict callback replaces filename pairing (2026-11-25, Elad, Claude Code)
+
+**Specification.** Waseem's Round 2 review of #56 at `ca49453` asked to replace the sorted `trial-*.json` pairing and the wrapper's duplicate scoring with #50's optional trusted `on_trial(TrialVerdict)` callback. The aggregate should use the verdict's final reliability, score and private scenario id, keep that payload in trusted memory, and retain the unscored and missing denominators. The review carries no approval.
+
+**Merge.** Merged `origin/milestone/10-shop-evaluation` into `eval/baseline-runner` (merge, not rebase). Conflicts in this log and `docs/PREREGISTRATION.md` were resolved by keeping both sides.
+
+**Red.** Added `test_the_aggregate_follows_verdicts_not_trial_file_names`. It wraps the real `run_experiment`, then reverses which `trial-*.json` name holds which receipt, without changing any verdict. The seeded scenario's first session fails (an infrastructure trial). Against the filename pairing: `uv run pytest -q tests/evaluation/test_run_baseline.py -k follows_verdicts` failed with `assert (2, 1) == (1, 1)` on `(unscored_trials, flaky_trials)`. The reordered file marked a healthy trial unscored.
+
+**Change.** `scripts/run_baseline.py` no longer wraps `prepare`, scores receipts or reads receipt files. It passes an `on_trial` observer to `run_experiment`. The observer records one frozen in-memory `_Trial` per verdict, keyed by the verdict's `scenario_id`. It takes the score only when the verdict is `reliable`; every other trial is unscored. `_summary` fails with `trial_verdict_mismatch` when the verdict count differs from `attempted_trials`. It fails with `manifest_changed` when the runner's manifest hash differs from the one read before the run. The per-scenario "fewer runs than repetitions" checks are unchanged. The stderr progress count now runs once per verdict, so it no longer skips a trial whose session failed to start (the earlier self-review nit).
+
+**Green.** All 16 tests in `tests/evaluation/test_run_baseline.py` passed, including the real-Chromium public run.
+
+**Mutation checks** (each reverted afterwards).
+- Remove `on_trial=observe` from the fixture path: 7 tests failed, including the new pairing test.
+- Remove `on_trial=observe` from the real-browser path: the real-Chromium test failed.
+- Ignore the verdict's `reliable` and use any score: all tests still passed. No fixture produced a scored but unreliable verdict. Added `test_a_scored_but_unreliable_verdict_is_unscored`, where the worker completes only the cart journey. The runner scores it but marks it unreliable. With the mutation reapplied, that test failed with `assert 0 == 4`. Without the mutation, it passed. This test was written after the mutation survived, not before the change.
+
+**Docs.** `docs/designs/scripted-reference-runner.md` now describes the trusted observer and the callback pairing, and marks the old filename reconciliation as superseded.
+
+**Not done.** No rerun on the private manifest. The committed results and receipts are unchanged. The callback changes only how the counts are assembled, so the committed numbers are expected to be unaffected, but that was not re-measured on the hidden set.
+
+**Checks** (macOS, Python 3.12).
+- `uv run pytest -q`: 306 passed, 13 skipped, 1 xfailed, 18 failed. All 18 failures are in `tests/control_plane/test_mock_broker.py` with `OSError: AF_UNIX path too long`, the known macOS socket-path limit. CI on Ubuntu runs them. `tests/evaluation/test_run_baseline.py`: 17 passed.
+- `uv run ruff check .`, `uv run ruff format --check .` and `uv run mypy` passed. `uv run mypy scripts/run_baseline.py` passed too.
+
+**Human review.** None yet.
