@@ -774,3 +774,30 @@ The full gstack `/review` skill was not run. The agent did a line-by-line self-r
 Reviewed #56's source, tests and checked-in aggregate. The manifest, reset and scorer enter through the trusted preparation path. Its wrapper's ordered receipt filenames are an implementation dependency, so #50 proposes typed final verdict callbacks without changing receipt filenames or the public summary. Red: the pipeline's import loaded evaluation and the new specialist layout and verdict contract were missing. Green: evaluation runner and fixture-contract tests passed. Removing the width safeguard failed the five/seven refusal test. The real width-three script test requires #53's worker without replaying its code onto #50. Manual test-first and diff review substituted for unavailable gstack. The formal attribution basis and five/seven assignment await joint approval.
 
 Verification: detached checkout `6b9a41f` combined #50 with the minimal #53 worker and result files. All 13 evaluation tests passed, including both matched real-shop arms. Each ran one public seeded scenario and received 1/1 journey-oracle credit with zero model cost. Review of #56 ran its 15 tests and independently generated a public seed-17 manifest with 21 cases. One full public repetition produced 10/12 seeded detections, 0/9 clean false-positive scenarios and 21/21 reliable trials. The private ten-repetition aggregate (210/210 reliable) was checked against the committed summary. The private manifest was not opened or rerun. The callback recommendation was posted on #56.
+
+## Episode: #56 Round 2, trusted verdict callback replaces filename pairing (2026-11-25, Elad, Claude Code)
+
+**Specification.** Waseem's Round 2 review of #56 at `ca49453` asked to replace the sorted `trial-*.json` pairing and the wrapper's duplicate scoring with #50's optional trusted `on_trial(TrialVerdict)` callback. The aggregate should use the verdict's final reliability, score and private scenario id, keep that payload in trusted memory, and retain the unscored and missing denominators. The review carries no approval.
+
+**Merge.** Merged `origin/milestone/10-shop-evaluation` into `eval/baseline-runner` (merge, not rebase). Conflicts in this log and `docs/PREREGISTRATION.md` were resolved by keeping both sides.
+
+**Red.** Added `test_the_aggregate_follows_verdicts_not_trial_file_names`. It wraps the real `run_experiment`, then reverses which `trial-*.json` name holds which receipt, without changing any verdict. The seeded scenario's first session fails (an infrastructure trial). Against the filename pairing: `uv run pytest -q tests/evaluation/test_run_baseline.py -k follows_verdicts` failed with `assert (2, 1) == (1, 1)` on `(unscored_trials, flaky_trials)`. The reordered file marked a healthy trial unscored.
+
+**Change.** `scripts/run_baseline.py` no longer wraps `prepare`, scores receipts or reads receipt files. It passes an `on_trial` observer to `run_experiment`. The observer records one frozen in-memory `_Trial` per verdict, keyed by the verdict's `scenario_id`. It takes the score only when the verdict is `reliable`; every other trial is unscored. `_summary` fails with `trial_verdict_mismatch` when the verdict count differs from `attempted_trials`. It fails with `manifest_changed` when the runner's manifest hash differs from the one read before the run. The per-scenario "fewer runs than repetitions" checks are unchanged. The stderr progress count now runs once per verdict, so it no longer skips a trial whose session failed to start (the earlier self-review nit).
+
+**Green.** All 16 tests in `tests/evaluation/test_run_baseline.py` passed, including the real-Chromium public run.
+
+**Mutation checks** (each reverted afterwards).
+- Remove `on_trial=observe` from the fixture path: 7 tests failed, including the new pairing test.
+- Remove `on_trial=observe` from the real-browser path: the real-Chromium test failed.
+- Ignore the verdict's `reliable` and use any score: all tests still passed. No fixture produced a scored but unreliable verdict. Added `test_a_scored_but_unreliable_verdict_is_unscored`, where the worker completes only the cart journey. The runner scores it but marks it unreliable. With the mutation reapplied, that test failed with `assert 0 == 4`. Without the mutation, it passed. This test was written after the mutation survived, not before the change.
+
+**Docs.** `docs/designs/scripted-reference-runner.md` now describes the trusted observer and the callback pairing, and marks the old filename reconciliation as superseded.
+
+**Not done.** No rerun on the private manifest. The committed results and receipts are unchanged. The callback changes only how the counts are assembled, so the committed numbers are expected to be unaffected, but that was not re-measured on the hidden set.
+
+**Checks** (macOS, Python 3.12).
+- `uv run pytest -q`: 306 passed, 13 skipped, 1 xfailed, 18 failed. All 18 failures are in `tests/control_plane/test_mock_broker.py` with `OSError: AF_UNIX path too long`, the known macOS socket-path limit. CI on Ubuntu runs them. `tests/evaluation/test_run_baseline.py`: 17 passed.
+- `uv run ruff check .`, `uv run ruff format --check .` and `uv run mypy` passed. `uv run mypy scripts/run_baseline.py` passed too.
+
+**Human review.** None yet.

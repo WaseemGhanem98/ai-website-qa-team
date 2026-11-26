@@ -222,6 +222,49 @@ def test_a_failed_session_is_unscored_and_its_message_stays_private(tmp_path, ca
     assert SEEDED not in out + err + json.dumps(summary)
 
 
+def test_the_aggregate_follows_verdicts_not_trial_file_names(tmp_path, monkeypatch):
+    """Reversing which trial-*.json name holds which receipt changes no verdict."""
+    real = run_baseline.run_experiment
+
+    async def then_shuffle_receipts(experiment, prepare, output, **kwargs):
+        result = await real(experiment, prepare, output, **kwargs)
+        files = sorted((output / str(result["run_id"])).glob("trial-*.json"))
+        assert len(files) == 4
+        texts = [file.read_text() for file in files]
+        for file, text in zip(files, reversed(texts), strict=True):
+            file.write_text(text)
+        return result
+
+    monkeypatch.setattr(run_baseline, "run_experiment", then_shuffle_receipts)
+    failed = []
+
+    def cart_fails_once(scenario, number):
+        if scenario.defects and not failed:
+            failed.append(number)
+            return "session_fails"  # an infrastructure trial: attempted, never scored
+        return _found(verified=bool(scenario.defects))
+
+    summary = _reference(tmp_path, _fake(cart_fails_once))
+    assert (summary["reliable_trials"], summary["attempted_trials"]) == (3, 4)
+    assert (summary["unscored_trials"], summary["flaky_trials"]) == (1, 1)
+    assert summary["seeded_detected_every_repetition"] == 0  # one cart run is missing
+    assert summary["seeded_detected_any_repetition"] == 1
+    assert (summary["clean_with_any_false_positive"], summary["clean_scenarios"]) == (0, 1)
+    assert (summary["scenarios_fully_scored"], summary["scenarios_identical"]) == (1, 1)
+
+
+def test_a_scored_but_unreliable_verdict_is_unscored(tmp_path):
+    """A worker that skips assigned journeys still gets a runner score, but no credit."""
+    partial = WorkerReceipt(
+        outcome="completed", objectives=("cart",), reports=(_report(verified=True),)
+    )
+    summary = _reference(tmp_path, _fake(lambda s, n: partial))
+    assert (summary["reliable_trials"], summary["attempted_trials"]) == (0, 4)
+    assert summary["unscored_trials"] == 4
+    assert summary["seeded_detected_any_repetition"] == 0
+    assert summary["clean_with_any_false_positive"] == 0
+
+
 def test_flake_bound_is_the_exact_one_sided_clopper_pearson_limit():
     assert run_baseline.flake_upper_95(0, 0) is None
     assert run_baseline.flake_upper_95(0, 4) == round(1 - 0.05 ** (1 / 4), 4) == 0.5271

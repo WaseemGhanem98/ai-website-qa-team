@@ -78,10 +78,11 @@ Approach A: `uv run python -m scripts.run_baseline <manifest> <output-dir> [--re
 - `Budget(93, 0, 0, 0, 300.0)`. That is 0 tokens and 0 cost. The runner applies the 300 seconds twice: once to shop start-up (entering `prepare`), then separately to execution. So the worst case is about 600 s per trial. It is a hang guard, not a speed target. A trial that hits it is a timeout, counted unscored and flaky.
 - **Duration.** The twin run measured about 15 s per trial, all three journeys, so 210 trials take about 52 minutes. The worst case is 210 × 600 s, about 35 hours. The twin, the hidden run and one rerun of each fit well before 2026-12-11.
 
-**Trusted-side wrapper.** The wrapper goes around `baseline_shop`'s `prepare`.
-- **Recording.** Each `prepare(scenario)` call appends one in-memory record. The runner runs trials one at a time, and with one worker each trial calls `prepare` once. So record *i* is trial *i*.
-- **Scoring.** When the worker's receipt is `completed`, the wrapper scores it with `score_scenario`, inside `try/except`, so the wrapper never raises into the executor.
-- **Reconciling.** After the run, the wrapper reads the runner's own `trial-{run_id}-NNNNNN.json` files in sequence order. If their count differs from the records', the run fails with `trial_sequence_mismatch`. The runner's `reliable` flag wins: any trial it rejected (timeout, budget exceeded, scoring rejected, session failed) becomes unscored, even if the wrapper had scored it.
+**Trusted-side observer.** The command passes #50's optional trusted `on_trial(TrialVerdict)` callback to `run_experiment`. It no longer wraps `prepare` and never scores receipts itself. (Changed in Round 2: Waseem's review of `ca49453` asked to replace the earlier filename-order pairing.)
+- **Recording.** The runner calls `on_trial` once per trial, after its final verdict. The observer keeps one in-memory record per verdict, keyed by the verdict's private `scenario_id`. Records are never serialized, printed or written to receipts.
+- **Scoring.** The record uses the verdict's own `score` only when the verdict's final `reliable` is true. Any trial the runner rejected (timeout, budget exceeded, scoring rejected, session failed, incomplete assigned journeys) is recorded as unscored, even when the runner produced a score.
+- **Denominators.** If the number of verdicts differs from the runner's `attempted_trials`, the run fails with `trial_verdict_mismatch`. A scenario with fewer records than repetitions stays visible as not fully scored. The command also fails with `manifest_changed` if the manifest's hash differs from the one the runner recorded.
+- **No receipt-name coupling.** The command never reads the runner's `trial-*.json` files. A test reverses which file name holds which receipt and checks the aggregate still follows the verdicts.
 - **Detection rule.** A seeded scenario counts as detected in a repetition when every seeded defect is detected (`set(detected) == set(seeded)`, equivalently `missed == ()`). All three journeys run, so every seeded defect is eligible. Detecting one defect of two does not count.
 - **Unscored trials.**
   - An unscored trial makes its scenario not fully scored, not identical and not detected in every repetition.
@@ -89,7 +90,7 @@ Approach A: `uv run python -m scripts.run_baseline <manifest> <output-dir> [--re
   - `scenarios_fully_scored` makes the gap visible. Unless it equals `scenarios`, the per-scenario counts are incomplete, and the run counts as a mismatch under the rules below.
 - **Counts.**
   - `flaky_trials` is attempted minus reliable, by the runner's verdict.
-  - `unscored_trials` is the trials with no wrapper score after reconciliation. It is at least `flaky_trials`, and larger only if the wrapper's own scoring failed on a trial the runner accepted.
+  - `unscored_trials` is the trials without a reliable verdict. Because the observer uses only the runner's verdict, it equals `flaky_trials`; both are kept for the comparison fields.
   - `flake_bound` names the method: `clopper_pearson_one_sided_95_over_attempted_trials`.
 
 **Output.** A JSON summary on stdout. No scenario ids or defect names appear in it. Progress lines on stderr carry counts only.
@@ -365,11 +366,11 @@ Verification is deterministic: a fix counts when its `applied_text` is in the cu
 
 Scope accepted as-is: one script plus tests, no change to `src/evaluation/`.
 
-- **Architecture.** The command reconciles its in-memory records with the runner's `trial-{run_id}-NNNNNN.json` files and their `reliable` key. That couples it to Waseem's receipt format. Accepted: a count mismatch fails the run with `trial_sequence_mismatch` rather than silently misaligning, and the format is pinned by #50's own tests.
-- **Code quality.** No findings. The wrapper never raises into the executor, and every per-scenario rule is written as one expression in `_summary`.
-- **Tests.** The real-browser test checked the receipts for the defect ID and the seeded scenario's ID, but not the clean scenario's ID. Fixed. There are 16 tests in all. Every guarded protection was mutation-checked (M1–M5 in the dev log).
+- **Architecture.** Originally the command reconciled its in-memory records with the runner's `trial-{run_id}-NNNNNN.json` files and their `reliable` key, which coupled it to Waseem's receipt format. Superseded in Round 2: aggregation now goes through #50's trusted `on_trial(TrialVerdict)` callback, and a verdict-count mismatch fails the run with `trial_verdict_mismatch`.
+- **Code quality.** No findings. Every per-scenario rule is written as one expression in `_summary`.
+- **Tests.** The real-browser test checked the receipts for the defect ID and the seeded scenario's ID, but not the clean scenario's ID. Fixed. Round 2 added two tests, for 17 in all. Every guarded protection was mutation-checked (M1–M5 in the dev log, plus the Round 2 callback checks).
 - **Performance.** Trials run one at a time, about 15 s each, about 52 minutes for 210. Accepted: parallel trials would share ports and resets, which is the failure this run exists to detect.
-- **Failure modes.** Hang (300 s guard, twice), crash (type-only exit), wrong-directory scratch (resolved refusal), misaligned records (count check). 0 critical gaps.
+- **Failure modes.** Hang (300 s guard, twice), crash (type-only exit), wrong-directory scratch (resolved refusal), missing verdicts (count check against `attempted_trials`). 0 critical gaps.
 
 ## GSTACK REVIEW REPORT
 

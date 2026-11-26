@@ -21,24 +21,26 @@ import json
 import math
 import sys
 import tempfile
-from collections.abc import AsyncIterator, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from benchmark.shop.controls import SHOP_CONTROLS
 from benchmark.shop.detector import SCRIPTS
-from benchmark.shop.manifest import REPOSITORY, ManifestError, Scenario, load_manifest
-from benchmark.shop.scoring import score_scenario
+from benchmark.shop.manifest import (
+    REPOSITORY,
+    ManifestError,
+    Scenario,
+    load_manifest,
+    manifest_hash,
+)
 from src.control_plane.models import Journey
 from src.evaluation.runner import (
     Arms,
     Budget,
-    Executor,
     Experiment,
     Prepare,
-    WorkerAssignment,
-    WorkerReceipt,
+    TrialVerdict,
     run_experiment,
 )
 from src.evaluation.shop_session import baseline_shop
@@ -49,17 +51,39 @@ JOURNEYS: tuple[Journey, ...] = ("login", "search", "cart")
 TRIAL_SECONDS = 300.0
 
 
-@dataclass
+@dataclass(frozen=True)
 class _Trial:
-    """One prepare() call, in the runner's sequential trial order."""
+    """One runner verdict, held in trusted memory only. Never serialized."""
 
     scenario: Scenario
     detected: frozenset[str] | None = None
     false_positive: bool | None = None
-    key: str | None = None  # every score field except the scenario id
+    key: str | None = None  # every score field except the scenario id; None = unscored
 
-    def unscored(self) -> None:
-        self.detected = self.false_positive = self.key = None
+
+def _observer(
+    scenarios: dict[str, Scenario], trials: list[_Trial]
+) -> Callable[[TrialVerdict], None]:
+    """The runner's trusted `on_trial` callback: its final verdict is the only source."""
+
+    def observe(verdict: TrialVerdict) -> None:
+        scenario = scenarios[verdict.scenario_id]
+        if verdict.reliable and verdict.score is not None:
+            score = verdict.score
+            trials.append(
+                _Trial(
+                    scenario,
+                    frozenset(score.detected),
+                    score.clean_false_positive,
+                    score.model_dump_json(exclude={"scenario_id"}),
+                )
+            )
+        else:
+            # Rejected, failed or timed out: attempted, but unscored.
+            trials.append(_Trial(scenario))
+        print(f"trials finished: {len(trials)}", file=sys.stderr, flush=True)
+
+    return observe
 
 
 def _outside_repository(path: Path, error: str) -> Path:
@@ -107,44 +131,18 @@ def flake_upper_95(failures: int, trials: int) -> float | None:
     return round(high, 4)
 
 
-def _observing(prepare: Prepare, trials: list[_Trial]) -> Prepare:
-    """Record each trial's journey-level score in memory. Never raises into the runner."""
-
-    @asynccontextmanager
-    async def observed(scenario: Scenario) -> AsyncIterator[Executor]:
-        trial = _Trial(scenario)
-        trials.append(trial)
-        async with prepare(scenario) as execute:
-
-            async def run(task: WorkerAssignment) -> WorkerReceipt:
-                try:
-                    receipt = await execute(task)
-                    try:
-                        if receipt.outcome == "completed":
-                            score = score_scenario(scenario, receipt.objectives, receipt.reports)
-                            trial.detected = frozenset(score.detected)
-                            trial.false_positive = score.clean_false_positive
-                            trial.key = score.model_dump_json(exclude={"scenario_id"})
-                    except Exception:
-                        trial.unscored()
-                    return receipt
-                finally:
-                    print(f"trials finished: {len(trials)}", file=sys.stderr, flush=True)
-
-            yield run
-
-    return observed
-
-
-def _summary(result: dict[str, object], trials: list[_Trial], output: Path) -> dict[str, object]:
+def _summary(result: dict[str, object], trials: list[_Trial], digest: str) -> dict[str, object]:
     run_id = str(result["run_id"])
-    files = sorted((output / run_id).glob(f"trial-{run_id}-*.json"))
-    if len(files) != len(trials):
-        raise RuntimeError("trial_sequence_mismatch")
-    # The runner's verdict wins: a trial it rejected (timeout, budget, scoring) counts as unscored.
-    for trial, file in zip(trials, files, strict=True):
-        if not json.loads(file.read_text(encoding="utf-8"))["reliable"]:
-            trial.unscored()
+    if result["manifest_sha256"] != digest:
+        raise RuntimeError("manifest_changed")
+    arms = result["arms"]
+    assert isinstance(arms, dict)
+    arm = arms["agents-1"]
+    attempted, reliable = arm["attempted_trials"], arm["reliable_trials"]
+    # One verdict per attempted trial; a scenario with fewer runs than repetitions stays
+    # visible below as not fully scored.
+    if len(trials) != attempted:
+        raise RuntimeError("trial_verdict_mismatch")
 
     by_scenario: dict[str, list[_Trial]] = {}
     for trial in trials:
@@ -157,10 +155,6 @@ def _summary(result: dict[str, object], trials: list[_Trial], output: Path) -> d
         # Every seeded defect detected (all three journeys run, so every one is eligible).
         return trial.detected is not None and trial.detected == set(trial.scenario.defects)
 
-    arms = result["arms"]
-    assert isinstance(arms, dict)
-    arm = arms["agents-1"]
-    attempted, reliable = arm["attempted_trials"], arm["reliable_trials"]
     return {
         "label": LABEL,
         "condition": CONDITION,
@@ -212,7 +206,10 @@ async def reference(
     seed: int = 0,
     prepare: Prepare | None = None,
 ) -> dict[str, object]:
+    digest = manifest_hash(manifest)
+    scenarios = {scenario.id: scenario for scenario in load_manifest(manifest).scenarios}
     trials: list[_Trial] = []
+    observe = _observer(scenarios, trials)
     experiment = Experiment(
         manifest=manifest,
         journeys=JOURNEYS,
@@ -225,15 +222,14 @@ async def reference(
         arms=Arms(widths=(1,)),
     )
     if prepare is not None:
-        result = await run_experiment(experiment, _observing(prepare, trials), output)
-        return _summary(result, trials, output)
+        result = await run_experiment(experiment, prepare, output, on_trial=observe)
+        return _summary(result, trials, digest)
     # Refuse before creating anything: TMPDIR may point inside the repository.
     _outside_repository(Path(tempfile.gettempdir()), "scratch_inside_repository")
     with tempfile.TemporaryDirectory(prefix="qa-reference-") as directory:
         scratch = _outside_repository(Path(directory), "scratch_inside_repository")
-        observed = _observing(baseline_shop(scratch), trials)
-        result = await run_experiment(experiment, observed, output)
-    return _summary(result, trials, output)
+        result = await run_experiment(experiment, baseline_shop(scratch), output, on_trial=observe)
+    return _summary(result, trials, digest)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
