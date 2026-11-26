@@ -41,7 +41,9 @@ def _check_pytest_evidence(path: Path, *, isolated: bool) -> None:
             print(f"Platform exception, evidence absent for {item[1]} ({item[2]})", flush=True)
 
 
-def rehearse(*, isolated: bool) -> None:
+def rehearse(*, isolated: bool, experimental: bool = False) -> None:
+    if experimental and not isolated:
+        raise SystemExit("experimental rehearsal requires --isolated")
     if isolated and not detector_sandbox_available():
         raise SystemExit("isolated rehearsal requires working Linux namespaces")
     revision, status = (
@@ -57,9 +59,16 @@ def rehearse(*, isolated: bool) -> None:
     ]
     if isolated:
         cases.append("tests/integration/test_isolated_mock_broker.py")
-    subprocess.run(
-        [sys.executable, "-m", "scripts.check_browser"], cwd=_ROOT, timeout=180, check=True
-    )
+    if experimental:
+        cases.append("tests/harnesses/test_executable_harness.py")
+    try:
+        subprocess.run(
+            [sys.executable, "-m", "scripts.check_browser"], cwd=_ROOT, timeout=180, check=True
+        )
+    except (OSError, subprocess.SubprocessError):
+        raise SystemExit(
+            "Sandboxed Chromium prerequisite failed; check the locked Chromium installation and host sandbox"
+        ) from None
     with TemporaryDirectory(prefix="qa-rehearsal-") as directory:
         report = Path(directory) / "pytest.xml"
         subprocess.run(
@@ -77,7 +86,11 @@ def rehearse(*, isolated: bool) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--isolated", action="store_true", help="require the Linux namespace demo")
-    rehearse(isolated=parser.parse_args().isolated)
+    parser.add_argument(
+        "--experimental", action="store_true", help="include the offline fake executable comparison"
+    )
+    args = parser.parse_args()
+    rehearse(isolated=args.isolated, experimental=args.experimental)
 
 
 if __name__ == "__main__":

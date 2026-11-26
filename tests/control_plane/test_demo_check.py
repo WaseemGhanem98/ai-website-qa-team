@@ -78,3 +78,31 @@ def test_parent_death_exception_only_applies_to_exact_platform_case(monkeypatch,
     monkeypatch.setattr(demo_check.sys, "platform", "linux")
     with pytest.raises(SystemExit, match="pytest evidence"):
         demo_check.rehearse(isolated=False)
+
+
+def test_executable_comparison_is_an_explicit_isolated_opt_in(monkeypatch):
+    calls = fake_run(monkeypatch, report=junit())
+    with pytest.raises(SystemExit, match="experimental rehearsal requires --isolated"):
+        demo_check.rehearse(isolated=False, experimental=True)
+    assert calls == []
+    monkeypatch.setattr(demo_check, "detector_sandbox_available", lambda: True)
+    test = "tests/harnesses/test_executable_harness.py"
+    demo_check.rehearse(isolated=True)
+    assert all(test not in cmd for cmd in calls)
+    demo_check.rehearse(isolated=True, experimental=True)
+    assert any(test in cmd for cmd in calls)
+
+
+def test_browser_preflight_failure_stops_before_pytest(monkeypatch):
+    calls = fake_run(monkeypatch, report=junit())
+    run = demo_check.subprocess.run
+
+    def fail_browser(command, **kwargs):
+        if command[-1] == "scripts.check_browser":
+            raise subprocess.CalledProcessError(1, command)
+        return run(command, **kwargs)
+
+    monkeypatch.setattr(demo_check.subprocess, "run", fail_browser)
+    with pytest.raises(SystemExit, match="Sandboxed Chromium prerequisite failed"):
+        demo_check.rehearse(isolated=False)
+    assert all("pytest" not in cmd for cmd in calls)
