@@ -30,7 +30,7 @@ Read each task aloud as written. If they ask for help, say "What would you try?"
 |---|---|---|
 | 1 | "Sign in with the account on the paper." | They reach the job list. |
 | 2 | "Start a check of the shop's Cart." | A Cart job exists, and they confirmed the authorization statement themselves. |
-| 3 | "Wait until it's finished. Tell me what it's doing while you wait." | They can say whether it is still being checked or finished. The detector finishes in about 2 seconds, and the independent check takes about 10 more. |
+| 3 | "Wait until it's finished. Tell me what it's doing while you wait." | They can say whether it is still being checked or finished. The detector finishes in about 2 seconds, and the independent check took 3 to 12 seconds more in rehearsals. |
 | 4 | "Did it find a problem? Tell me what it is, how serious it is, and why you believe it." | They describe the cart total ignoring the quantity, give its severity, and point to the replay steps or a screenshot. |
 | 5 | "Show me the picture that proves it." | They point to the verifier's screenshot showing quantity 2 and a $12.00 total. |
 | 6 | "Now check the shop's Search." | A Search job finishes with no verified findings. |
@@ -38,7 +38,7 @@ Read each task aloud as written. If they ask for help, say "What would you try?"
 
 ## Not covered by this session
 
-- **Cancelling a job.** In rehearsal, a Search job went from queued to completed in under a second, and the cancel button was gone before the page loaded. On main at `81b280d`, the button shows for about a second after a job starts, and the page's 2-second refresh then removes it. A person can't cancel reliably on this benchmark, so cancelling is covered only by automated tests (`test_owner_can_cancel_a_pending_job`).
+- **Cancelling a job.** In rehearsal, a Search job went from queued to completed in under a second, and the cancel button was gone before the page loaded. On main at `81b280d`, the button shows for about a second after a job starts, and the page's 2-second refresh then removes it. A person can't cancel reliably on this benchmark, so cancelling is covered only by automated tests (`test_owner_can_cancel_a_pending_job`). Since #70, a cancel that arrives after the job finished returns to the job page with "This job had already finished, so there was nothing to cancel."
 - **Escalation and approval.** The local operator API is opt-in. Web approvals are under separate review in #57 and outside this protocol.
 
 ## Questions afterwards
@@ -103,6 +103,30 @@ Setup:
 
 Still true: the detector's step list uses internal names such as `set_mug_quantity_two`, and the job list shows ids and states without the journey. The 2026-11-26 risks for tasks 3 and 5 are resolved by #67; the caption placement and the brief Cancel button are new to this version.
 
+## Rehearsal after the web fixes (2026-11-27, operator only)
+
+The operator's agent reran the setup and tasks 1 to 7 on main at `87ab103cf5601e5199d65de568d2e533cfd6f3e6`, after #70's web fixes. It used Python 3.12.12, the built-in browser, the loopback services and a rehearsal account in tenant `outside`. It started from empty ignored databases and artifact directories. This is not outside-user evidence. Nobody else took part.
+
+Setup:
+
+- Step 1 passed: the quickstart test reported 5 passed.
+- Step 2: the three services started with the documented commands.
+- Step 3: the documented `frontend.web.users` command added `p1` to `outside`, with the password piped in.
+
+| # | Rehearsal result after #70 |
+|---|---|
+| 1 | Works. Signing in lands on "Jobs" with "No jobs yet. Start one." |
+| 2 | Works. Without the authorization box ticked, the browser refuses to submit. |
+| 3 | Works. The detector finished 2.0 s after the job was queued, and the verified report existed 5.0 s after it was queued, faster than the 12 to 13 s seen before. The agent's first look came after the report, so it saw `COMPLETED` but not the `VERIFYING` window in between; automated tests cover that state. At human speed the page should show `VERIFYING` for one or two 2-second refreshes. |
+| 4 | Works. The finding, severity, totals and plain replay steps are the same as before. The detector's sentence now reads "Detector's note (not independently checked): Line items add up to 24.00 but the subtotal shows 12.00." in place of `[untrusted detector claim]`. |
+| 5 | Works. Each caption now sits above its screenshot: "Detector screenshot", then "Verifier screenshot" twice. Each image links to its full-size file. The full-size first verifier screenshot shows quantity 2 and `Total: $12.00` legibly. |
+| 6 | Works. Search completed 1.2 s after it was queued, with "Verified findings (0)" and "No finding was independently reproduced". A cancel posted after it finished returned to the job page with the already-finished notice. |
+| 7 | Works. The verified finding comes first. The detector's own result is folded under "Detector's raw output: bug_candidate" (or "passed" for Search), which opens to "Kept for reference. Only the verified findings above were independently checked." The detector timeline is folded too. |
+
+The job list now shows Journey, Started (UTC) and Verified findings: Search, 20:57:38 UTC, 0; Cart, 20:56:38 UTC, 1. So the participant no longer needs to open each job to tell Cart from Search.
+
+Still true: inside "Detector's raw output", the detector's steps use internal names such as `set_mug_quantity_two`, and its expected value reads "No generic QA check fails". That section is now folded and labeled as kept for reference.
+
 ## Recording results
 
 For each task, record one of: done unaided, done with a hint (say what the hint was), or not done (say where they got stuck). Record the time from reading the task to done. Quote short answers to the questions, or paraphrase them.
@@ -117,7 +141,7 @@ Add a dev-log episode for each session. Label it as a real outside-user session,
 
 ## Blank session record
 
-Copy this block into the dev-log episode for each session and fill it in during the session. Leave a field empty rather than guess. The commit is main as rehearsed on 2026-11-27. If the session runs on a different commit, rerun setup step 1 on that commit first and write the new SHA here.
+Copy this block into the dev-log episode for each session and fill it in during the session. Leave a field empty rather than guess. The commit is main as rehearsed after #70 on 2026-11-27. If the session runs on a different commit, rerun setup step 1 on that commit first and write the new SHA here.
 
 ```text
 Record type:        real outside-user session (not a rehearsal)
@@ -126,7 +150,7 @@ Eligible:           not in the class, did not help build the project (yes / no)
 Consent given:      yes / no (if no, stop here)
 Date:
 Operator:
-Commit run:         81b280d1b8e81441acca1ed61f8efd30652dbab1
+Commit run:         87ab103cf5601e5199d65de568d2e533cfd6f3e6
 Quickstart check:   uv run pytest -q tests/integration/test_documented_quickstart.py -> (result)
 Task 5 rule:        any of the three screenshots counts / only one captioned "Verifier screenshot" counts
 
@@ -135,9 +159,9 @@ Task | Outcome (unaided / hint / not done) | Time | Hint given, or where they go
 2    |                                     |      |
 3    |                                     |      | Did they notice VERIFYING before COMPLETED? Did they try Cancel?
 4    |                                     |      |
-5    |                                     |      | Which screenshot did they point to? Did the caption below it mislead them?
+5    |                                     |      | Which screenshot did they point to? Did they open it full size?
 6    |                                     |      |
-7    |                                     |      | Did "[untrusted detector claim]" confuse them?
+7    |                                     |      | Did they open "Detector's raw output"? Did the detector's note confuse them?
 
 Q1 What was confusing?
 Q2 Would you trust the problem it reported? Why or why not?
