@@ -170,7 +170,7 @@ async def test_documented_quickstart_reaches_a_verified_cart_finding(tmp_path):
                 await page.get_by_label("Password").fill(password)
                 await page.get_by_role("button", name="Log in").click()
                 await page.get_by_role("link", name="New job").click()
-                await page.get_by_label("Journey").select_option(label="Cart")
+                await page.get_by_role("radio", name="Cart").check()
                 await page.get_by_label("I own this target or am authorized to test it.").check()
                 await page.get_by_role("button", name="Start testing").click()
                 # The job page refreshes itself until the verified report exists or the job
