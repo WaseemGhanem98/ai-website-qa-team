@@ -1122,3 +1122,13 @@ Not done: another outside-user rehearsal and re-pin on the merged commit. Human 
 **Change.** `_verdict` now says "The Search check is queued and starts in a moment." for `PENDING`, and keeps the "exploring" sentence for `RUNNING`.
 
 **Green.** Ruff lint, Ruff format and mypy passed. The frontend tests, the documented quickstart and the verifier tests reported 85 passed and 1 strict xfail. Human review: none. Elad told the agent to merge once all needed tests pass.
+
+## Issue #9 outside-user protocol rehearsal after the redesign
+
+Rehearsal record, not outside-user evidence. Elad wanted the UI changes in before the outside-user session, so the session record has to name the commit those changes landed in. Code under test: main at `167bb95bf52964fde770e3036de73f0a0642badf` (#72 and #73), Python 3.12.12. The ignored databases had no jobs; the one `var/qa.sqlite3` present was empty, created when a test imported `src.api.app`. `uv run pytest -q tests/integration/test_documented_quickstart.py` passed (5 tests). The agent started the shop, API and web tier with the documented commands on 127.0.0.1 and created `p1` in tenant `outside` with the documented command. It then drove tasks 1 to 7 in Chromium with a Playwright script that clicks as a participant would and records what the page shows every 0.2 s. No model, provider or external site was used, and no person took part.
+
+All seven tasks worked. The script saw every stage of a Cart job: queued at 0.1 s, `VERIFYING` at 2.2 s and `COMPLETED` with the finding at 6.3 s. From the trace and the report table: the detector completed 1.3 s after the job was queued, and the report was stored 4.4 s after it was queued. Search completed in 0.6 s. The full-size crop of the lead verifier screenshot showed quantity 2 and `Total: $12.00` legibly. An earlier run on `3e8e723` found the queued-wording bug fixed in #73; that run is not the pinned record.
+
+The protocol gains a rehearsal section. The blank session record is re-pinned to `167bb95`, with task 3 and 4 prompts that ask whether the participant read the summary sentence and the progress strip. Still open: the detector's internal step names inside the folded raw output.
+
+Documentation-only change: there is no behavior change, so there is no red test. Not done: recruitment, consent, the participant session and participant feedback. Those belong to the human operator. Human review: none. Elad told the agent to merge once all needed tests pass.
