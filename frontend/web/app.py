@@ -625,7 +625,9 @@ def _verdict(job: dict[str, Any], report: dict[str, Any] | None, state: str) -> 
     """The page's answer in one plain sentence, then the numbers behind it."""
     journey = escape(str(job.get("request", {}).get("journey", "")).title())
     tiles = ""
-    if state in _ACTIVE:
+    if state == "PENDING":
+        text = f"The {journey} check is queued and starts in a moment. This page updates by itself."
+    elif state in _ACTIVE:
         text = f"The detector is exploring the {journey} journey. This page updates by itself."
     elif state == "VERIFYING":
         text = (

@@ -1090,3 +1090,12 @@ def test_pages_have_one_heading_and_label_every_control(tmp_path, path):
     controls = re.findall(r"<(input|select)(?![^>]*type=\"hidden\")[^>]*>", page)
     labelled = re.findall(r"<label[^>]*>(?:(?!</label>).)*?<(?:input|select)", page, re.S)
     assert len(controls) == len(labelled)
+
+
+def test_a_queued_job_is_not_described_as_running():
+    # Rehearsal on 3e8e723: the strip said "Queued" while the summary said the detector
+    # was already exploring.
+    queued = _verdict_text(_timed_job("a" * 32, "PENDING", "search"), None, "PENDING")
+    running = _verdict_text(_timed_job("a" * 32, "RUNNING", "search"), None, "RUNNING")
+    assert "queued" in queued and "exploring" not in queued and "Search" in queued
+    assert "exploring the Search journey" in running
