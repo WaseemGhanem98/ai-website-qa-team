@@ -145,7 +145,7 @@ tr:last-child td { border-bottom: 0; }
 .sev { border-radius: var(--r-sm); }
 .st-completed { background: var(--ok-soft); color: var(--ok); }
 .st-pending, .st-running, .st-verifying { background: var(--accent-soft); color: var(--accent); }
-.st-failed, .st-timed_out, .st-unavailable { background: var(--bad-soft); color: var(--bad); }
+.st-failed, .st-timed_out, .st-unavailable, .st-unverified { background: var(--bad-soft); color: var(--bad); }
 .sev-critical, .sev-high { background: var(--bad-soft); color: var(--bad); }
 .sev-medium { background: var(--warn-soft); color: var(--ink); }
 
