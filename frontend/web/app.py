@@ -28,6 +28,9 @@ _DEFAULT_LIMITS = LoginLimits()
 _JOB = re.compile(r"[0-9a-f]{32}")
 _SCREENSHOT = re.compile(r"[A-Za-z0-9_-]{1,64}\.png")
 _ACTIVE = {"PENDING", "RUNNING"}
+# Rehearsals saw the report 3 to 12 s after the detector; two minutes means the verifier
+# is stuck, so the page stops promising a result that is not coming.
+_VERIFICATION_LIMIT_SECONDS = 120.0
 _HEADERS = {
     "content-security-policy": "default-src 'self'; img-src 'self'; style-src 'unsafe-inline'; "
     "form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
@@ -56,6 +59,7 @@ def create_web(
     verification_artifacts: Path | None = None,
     clock: Callable[[], float] = time.time,
     login_limits: LoginLimits = _DEFAULT_LIMITS,
+    verification_timeout_seconds: float = _VERIFICATION_LIMIT_SECONDS,
 ) -> FastAPI:
     api = ControlPlaneClient(api_url)
     root = artifacts.resolve()
@@ -71,6 +75,9 @@ def create_web(
         for name, value in _HEADERS.items():
             response.headers.setdefault(name, value)
         return response
+
+    def shown_state(job: dict[str, Any], report: dict[str, Any] | None) -> str:
+        return _display_state(job, report, now=clock(), limit=verification_timeout_seconds)
 
     def current(request: Request) -> Session | None:
         return users.session(request.cookies.get(_COOKIE))
@@ -189,7 +196,7 @@ def create_web(
             journey = started = found = "—"
             try:
                 job, report = await job_with_report(job_id)
-                state = _display_state(job, report)
+                state = shown_state(job, report)
                 journey = str(job["request"]["journey"]).title()
                 started = _started(job)
                 if report is not None and report.get("configured") is not False:
@@ -271,13 +278,13 @@ def create_web(
             job, report = await job_with_report(job_id)
         except ApiError as error:
             return unavailable(session, error)
-        state = _display_state(job, report)
+        state = shown_state(job, report)
         waiting = state in _ACTIVE or state == "VERIFYING"
         notice = _NOTICES.get(request.query_params.get("notice", ""))
         body = (
             (f'<p class="note" role="status">{notice}</p>' if notice else "")
             + _job_summary(job, session, state)
-            + _verdict(job, report, state)
+            + _verdict(job, report, state, limit=verification_timeout_seconds)
             + _report_body(job, report)
             + _detector_body(job, report)
         )
@@ -303,7 +310,7 @@ def create_web(
             if error.status == 404:
                 return JSONResponse({"error": "not_found"}, status_code=404)
             return JSONResponse({"error": "unavailable"}, status_code=502)
-        return JSONResponse({"state": _display_state(job, report), "attempt": job["attempt"]})
+        return JSONResponse({"state": shown_state(job, report), "attempt": job["attempt"]})
 
     @app.post("/jobs/{job_id}/cancel")
     async def cancel(request: Request, job_id: str) -> Response:
@@ -486,8 +493,25 @@ def _csrf(session: Session) -> str:
     return f'<input type="hidden" name="csrf" value="{escape(session.csrf)}">'
 
 
-def _display_state(job: dict[str, Any], report: dict[str, Any] | None) -> str:
-    return "VERIFYING" if job["state"] == "COMPLETED" and report is None else str(job["state"])
+def _display_state(
+    job: dict[str, Any], report: dict[str, Any] | None, *, now: float, limit: float
+) -> str:
+    """The web tier's own states: VERIFYING while the report is pending, UNVERIFIED once it
+    is overdue. A late report still wins, because it is fetched on every load."""
+    if job["state"] != "COMPLETED" or report is not None:
+        return str(job["state"])
+    finished = _completed_at(job)
+    return "UNVERIFIED" if finished is not None and now - finished > limit else "VERIFYING"
+
+
+def _completed_at(job: dict[str, Any]) -> float | None:
+    for event in job.get("trace") or []:
+        if event.get("event") == "completed":
+            try:
+                return datetime.fromisoformat(str(event["utc"])).timestamp()
+            except (KeyError, ValueError):
+                return None
+    return None
 
 
 def _job_summary(job: dict[str, Any], session: Session, state: str) -> str:
@@ -603,6 +627,13 @@ def _progress(state: str) -> str:
     return f'<ol class="progress" aria-label="Progress">{steps}</ol>'
 
 
+def _duration(seconds: float) -> str:
+    if seconds >= 60 and seconds % 60 == 0:
+        minutes = int(seconds // 60)
+        return f"{minutes} {_noun(minutes, 'minute')}"
+    return f"{seconds:g} {_noun(1 if seconds == 1 else 2, 'second')}"
+
+
 def _noun(count: int, word: str) -> str:
     return word if count == 1 else word + "s"
 
@@ -621,7 +652,13 @@ def _detector_seconds(job: dict[str, Any]) -> float | None:
     return (end - start).total_seconds()
 
 
-def _verdict(job: dict[str, Any], report: dict[str, Any] | None, state: str) -> str:
+def _verdict(
+    job: dict[str, Any],
+    report: dict[str, Any] | None,
+    state: str,
+    *,
+    limit: float = _VERIFICATION_LIMIT_SECONDS,
+) -> str:
     """The page's answer in one plain sentence, then the numbers behind it."""
     journey = escape(str(job.get("request", {}).get("journey", "")).title())
     tiles = ""
@@ -633,6 +670,12 @@ def _verdict(job: dict[str, Any], report: dict[str, Any] | None, state: str) -> 
         text = (
             "The detector has finished. Independent verification is running: a fresh, "
             "independent browser is replaying what it found."
+        )
+    elif state == "UNVERIFIED":
+        text = (
+            f"The detector finished, but independent verification did not finish within "
+            f"{_duration(limit)}. Nothing on this page is confirmed. Reload this page to check "
+            "again, or ask the operator to check the verifier."
         )
     elif state != "COMPLETED" or report is None:
         text = f"This job ended without a result ({escape(state)})."

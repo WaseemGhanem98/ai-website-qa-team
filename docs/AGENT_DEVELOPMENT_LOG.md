@@ -1132,3 +1132,25 @@ All seven tasks worked. The script saw every stage of a Cart job: queued at 0.1 
 The protocol gains a rehearsal section. The blank session record is re-pinned to `167bb95`, with task 3 and 4 prompts that ask whether the participant read the summary sentence and the progress strip. Still open: the detector's internal step names inside the folded raw output.
 
 Documentation-only change: there is no behavior change, so there is no red test. Not done: recruitment, consent, the participant session and participant feedback. Those belong to the human operator. Human review: none. Elad told the agent to merge once all needed tests pass.
+
+## Stuck verification no longer waits forever
+
+**Specification.** The web tier shows `VERIFYING` while a completed job's report is pending, and the API answers 409 until the report exists. If the verifier loop dies, the report never arrives. The job page then said "Independent verification is running" and refreshed every two seconds forever. A participant in the outside-user session would wait without end. Elad asked the agent to fix this before the human session.
+
+**Red.** Two tests were written first:
+
+- `test_verification_that_never_finishes_is_reported_not_awaited_forever`
+- `test_a_job_with_no_completion_time_keeps_waiting`
+
+`uv run pytest -q tests/frontend/test_web.py -k "never_finishes or no_completion_time"` failed both. `create_web` had no `verification_timeout_seconds`, and `_display_state` took no clock.
+
+**Change.**
+
+- Two minutes after the detector's `completed` trace event, with no report yet, the list, the job page and `status.json` report `UNVERIFIED` instead of `VERIFYING`. Rehearsals saw the report 3 to 12 s after the detector.
+- The summary says verification did not finish within 2 minutes and that nothing on the page is confirmed, and suggests reloading or asking the operator.
+- The page stops refreshing and shows no progress strip. The badge uses the failure colours.
+- A report that arrives later replaces `UNVERIFIED` on the next load, because the report is fetched on every request.
+- A job with no `completed` event keeps `VERIFYING`, since there is nothing to measure from.
+- The limit is the `create_web` argument `verification_timeout_seconds`. The web tier measures it with its injected clock. The API and the control plane are unchanged.
+
+**Green.** The frontend tests passed (64). Ruff lint, Ruff format and mypy passed. On macOS the full suite reported 413 passed, 40 skipped, 1 strict XFAIL and 23 failed. All 23 are the known `AF_UNIX path too long` errors in `tests/control_plane/test_mock_broker.py`. Human review: none. Elad told the agent to merge once all needed tests pass.

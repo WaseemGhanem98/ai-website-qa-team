@@ -1099,3 +1099,79 @@ def test_a_queued_job_is_not_described_as_running():
     running = _verdict_text(_timed_job("a" * 32, "RUNNING", "search"), None, "RUNNING")
     assert "queued" in queued and "exploring" not in queued and "Search" in queued
     assert "exploring the Search journey" in running
+
+
+# Stuck verification (2026-11-27): written before the fix.
+
+
+def test_verification_that_never_finishes_is_reported_not_awaited_forever(tmp_path):
+    # If the verifier loop dies, the report never arrives and the API keeps answering
+    # 409. The page used to say "Independent verification is running" and refresh every
+    # two seconds forever. After the time limit it must say verification did not finish,
+    # stop refreshing, and confirm nothing.
+    from datetime import datetime
+
+    from fastapi import FastAPI, HTTPException
+
+    api = FastAPI()
+    job_id = "a" * 32
+    report_ready = False
+    job = _timed_job(job_id, "COMPLETED")
+    finished = datetime.fromisoformat(job["trace"][-1]["utc"]).timestamp()
+
+    @api.get("/jobs/{identifier}")
+    def get_job(identifier: str):
+        return job
+
+    @api.get("/jobs/{identifier}/report")
+    def report(identifier: str):
+        if not report_ready:
+            raise HTTPException(409)
+        return _reported(_verified())
+
+    clock = FakeClock()
+    clock.now = finished + 119
+    users = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+    users.record_job(job_id, users.add(*ALICE))
+    with benchmark_server(app=api) as api_url:
+        web = create_web(
+            users=users,
+            api_url=api_url,
+            target_url=api_url,
+            artifacts=tmp_path,
+            journeys=("cart",),
+            clock=clock,
+            verification_timeout_seconds=120,
+        )
+        with TestClient(web) as client:
+            login(client, ALICE)
+            assert client.get(f"/jobs/{job_id}/status.json").json()["state"] == "VERIFYING"
+            assert 'http-equiv="refresh"' in client.get(f"/jobs/{job_id}").text
+
+            clock.now = finished + 121
+            assert client.get(f"/jobs/{job_id}/status.json").json()["state"] == "UNVERIFIED"
+            stuck = client.get(f"/jobs/{job_id}").text
+            assert 'State: <span class="badge st-unverified">UNVERIFIED</span>' in stuck
+            assert 'http-equiv="refresh"' not in stuck
+            assert "Independent verification is running" not in stuck
+            assert "did not finish within 2 minutes" in stuck
+            assert "Nothing on this page is confirmed" in stuck
+            assert '<ol class="progress"' not in stuck
+            assert 'st-unverified">UNVERIFIED' in client.get("/jobs").text
+
+            # A late report still wins: the page shows it on the next load.
+            report_ready = True
+            assert client.get(f"/jobs/{job_id}/status.json").json()["state"] == "COMPLETED"
+            assert "1 confirmed problem" in client.get(f"/jobs/{job_id}").text
+
+
+def test_a_job_with_no_completion_time_keeps_waiting(tmp_path):
+    # Without a "completed" event there is nothing to measure from, so the web tier
+    # does not guess that verification is stuck.
+    from frontend.web.app import _display_state
+
+    job = {**_timed_job("a" * 32, "COMPLETED"), "trace": []}
+    assert _display_state(job, None, now=10**12, limit=120) == "VERIFYING"
+    timed = _timed_job("a" * 32, "COMPLETED")
+    assert _display_state(timed, _reported(), now=10**12, limit=120) == "COMPLETED"
+    assert _display_state(_timed_job("a" * 32, "FAILED"), None, now=10**12, limit=120) == "FAILED"
