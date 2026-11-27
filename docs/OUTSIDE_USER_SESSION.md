@@ -127,6 +127,32 @@ The job list now shows Journey, Started (UTC) and Verified findings: Search, 20:
 
 Still true: inside "Detector's raw output", the detector's steps use internal names such as `set_mug_quantity_two`, and its expected value reads "No generic QA check fails". That section is now folded and labeled as kept for reference.
 
+## Rehearsal after the redesign (2026-11-27, operator only)
+
+The operator's agent reran the setup and tasks 1 to 7 on main at `167bb95bf52964fde770e3036de73f0a0642badf`, after the page redesign (#72) and its queued-wording fix (#73). It used Python 3.12.12 and the loopback services, with empty ignored databases and artifact directories. This time it drove Chromium with a Playwright script that clicks as a participant would and records what each page shows every 0.2 s, rather than the built-in browser. This is not outside-user evidence. Nobody else took part.
+
+Setup:
+
+- Step 1 passed: the quickstart test reported 5 passed.
+- Step 2: the three services started with the documented commands.
+- Step 3: the documented `frontend.web.users` command added `p1` to `outside`, with the password piped in.
+
+| # | Rehearsal result after the redesign |
+|---|---|
+| 1 | Works. Signing in lands on "Jobs", which says "No checks yet." and offers "Start your first check". |
+| 2 | Works. The journeys are three choices, each with one line on what it does, and none is chosen in advance. Without the authorization box ticked, the browser stays on the form. |
+| 3 | Works, and each stage was seen. A summary sentence and a four-stage strip (Queued, Detector exploring, Independent check, Done) sit above everything else. On the page: queued at 0.1 s, "The Cart check is queued and starts in a moment."; `VERIFYING` with "Independent verification is running" at 2.2 s; `COMPLETED` with the finding at 6.3 s. From the job trace and report table: the detector completed 1.3 s after the job was queued, and the verified report was stored 4.4 s after it was queued. |
+| 4 | Works. The summary reads "1 confirmed problem: Subtotal does not match line items." Tiles show 1 verified finding, worst severity HIGH, 1 detector claim and a 1.3 s detector run time. The finding card shows a HIGH badge, then Expected `Total: $24.00` and Observed `Total: $12.00` side by side, then the four steps the verifier replayed. |
+| 5 | Works. The first screenshot is captioned "Verifier screenshot". It is shown at full size from its top left, where quantity 2 and `Total: $12.00` are legible, with a note saying it is cropped. It opens the whole image. A second verifier screenshot and the detector's follow as small thumbnails. |
+| 6 | Works. Search completed 0.6 s after it was queued, and its report followed within 0.02 s. The summary reads "No confirmed problems. The detector reported nothing to check.", with "Verified findings (0)" below. |
+| 7 | Works. Each finding card is labeled "Verified finding 1", and the detector's sentence sits at the end of the card as "Detector's note (not independently checked)". The detector's own output stays folded under "Detector's raw output". |
+
+The job list shows Search and Cart with their start times, green `COMPLETED` badges and verified-finding counts of 0 and 1.
+
+Found and fixed before this run: on `3e8e723` (#72 alone), a queued job's summary said "The detector is exploring" while the strip said "Queued". #73 fixed it, and this rehearsal saw the queued sentence on both jobs.
+
+Still true: inside the folded "Detector's raw output", the detector's steps use internal names such as `set_mug_quantity_two`.
+
 ## Recording results
 
 For each task, record one of: done unaided, done with a hint (say what the hint was), or not done (say where they got stuck). Record the time from reading the task to done. Quote short answers to the questions, or paraphrase them.
@@ -141,7 +167,7 @@ Add a dev-log episode for each session. Label it as a real outside-user session,
 
 ## Blank session record
 
-Copy this block into the dev-log episode for each session and fill it in during the session. Leave a field empty rather than guess. The commit is main as rehearsed after #70 on 2026-11-27. If the session runs on a different commit, rerun setup step 1 on that commit first and write the new SHA here.
+Copy this block into the dev-log episode for each session and fill it in during the session. Leave a field empty rather than guess. The commit is main as rehearsed after the redesign (#72, #73) on 2026-11-27. If the session runs on a different commit, rerun setup step 1 on that commit first and write the new SHA here.
 
 ```text
 Record type:        real outside-user session (not a rehearsal)
@@ -150,15 +176,15 @@ Eligible:           not in the class, did not help build the project (yes / no)
 Consent given:      yes / no (if no, stop here)
 Date:
 Operator:
-Commit run:         87ab103cf5601e5199d65de568d2e533cfd6f3e6
+Commit run:         167bb95bf52964fde770e3036de73f0a0642badf
 Quickstart check:   uv run pytest -q tests/integration/test_documented_quickstart.py -> (result)
 Task 5 rule:        any of the three screenshots counts / only one captioned "Verifier screenshot" counts
 
 Task | Outcome (unaided / hint / not done) | Time | Hint given, or where they got stuck
 1    |                                     |      |
 2    |                                     |      |
-3    |                                     |      | Did they notice VERIFYING before COMPLETED? Did they try Cancel?
-4    |                                     |      |
+3    |                                     |      | Did they read the summary sentence or the progress strip? Did they try Cancel?
+4    |                                     |      | Did they answer from the summary sentence or from the finding card?
 5    |                                     |      | Which screenshot did they point to? Did they open it full size?
 6    |                                     |      |
 7    |                                     |      | Did they open "Detector's raw output"? Did the detector's note confuse them?
