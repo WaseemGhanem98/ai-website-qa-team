@@ -153,6 +153,17 @@ Found and fixed before this run: on `3e8e723` (#72 alone), a queued job's summar
 
 Still true: inside the folded "Detector's raw output", the detector's steps use internal names such as `set_mug_quantity_two`.
 
+## Rehearsal after the stuck-verification fix (2026-11-27, operator only)
+
+The operator's agent reran the setup and tasks 1 to 7 on main at `39d6f6e`, after #75. That change makes a job whose verification never finishes show `UNVERIFIED` after two minutes, instead of `VERIFYING` forever. The run used Python 3.12.12 and the loopback services, with empty ignored databases, and the same Playwright script as the previous rehearsal. This is not outside-user evidence. Nobody else took part.
+
+- Step 1 passed: the quickstart test reported 5 passed.
+- Steps 2 and 3: the three services started with the documented commands, and `p1` was added to `outside`.
+- Tasks 1 to 7 matched the rehearsal after the redesign, word for word, apart from the timings.
+  - Cart: queued at 0.1 s on the page, `VERIFYING` at 2.2 s, `COMPLETED` with the finding at 6.4 s. From the trace and the report table, the detector completed 1.3 s after the job was queued, and the report was stored at 4.3 s.
+  - Search completed 0.6 s after it was queued, and its report followed 0.15 s later.
+- The verifier answered within seconds, as before, so the rehearsal never reached the two-minute limit and did not see `UNVERIFIED`. Automated tests cover that state.
+
 ## Recording results
 
 For each task, record one of: done unaided, done with a hint (say what the hint was), or not done (say where they got stuck). Record the time from reading the task to done. Quote short answers to the questions, or paraphrase them.
@@ -167,7 +178,7 @@ Add a dev-log episode for each session. Label it as a real outside-user session,
 
 ## Blank session record
 
-Copy this block into the dev-log episode for each session and fill it in during the session. Leave a field empty rather than guess. The commit is main as rehearsed after the redesign (#72, #73) on 2026-11-27. If the session runs on a different commit, rerun setup step 1 on that commit first and write the new SHA here.
+Copy this block into the dev-log episode for each session and fill it in during the session. Leave a field empty rather than guess. The commit is main as rehearsed after the stuck-verification fix (#75) on 2026-11-27. If the session runs on a different commit, rerun setup step 1 on that commit first and write the new SHA here.
 
 ```text
 Record type:        real outside-user session (not a rehearsal)
@@ -176,7 +187,7 @@ Eligible:           not in the class, did not help build the project (yes / no)
 Consent given:      yes / no (if no, stop here)
 Date:
 Operator:
-Commit run:         167bb95bf52964fde770e3036de73f0a0642badf
+Commit run:         39d6f6ec7a7d131cee198634a5f9c5a78fa6224a
 Quickstart check:   uv run pytest -q tests/integration/test_documented_quickstart.py -> (result)
 Task 5 rule:        any of the three screenshots counts / only one captioned "Verifier screenshot" counts
 
