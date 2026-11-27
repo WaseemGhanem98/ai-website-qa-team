@@ -70,7 +70,7 @@ Setup:
 | # | Rehearsal result |
 |---|---|
 | 1 | Works. Signing in lands on "Jobs" with "No jobs yet. Start one." |
-| 2 | Works. Without the authorization box ticked, the browser refuses to submit (the box is `required`). The box's accessible name is "yes", not the statement's text. |
+| 2 | Works. Without the authorization box ticked, the browser refuses to submit (the box is `required`). The rehearsal tool reported the box's accessible name as "yes". Correction, 2026-11-27: Chromium names it with the statement's text, because the box sits inside its label; the tool was reading the box's value. |
 | 3 | Works, with a wording risk. The detector finished 1.9 s after the job was queued. The page then showed `COMPLETED` together with "Independent verification is running.", and refreshed itself every 2 s. The verified finding was on the page by the next check, about 12 s after the job started. The timeline lists only queued, dispatched and completed, so it doesn't show when verification finished. A participant who reads `COMPLETED` may answer "finished" while verification is still running. Note which word they rely on. |
 | 4 | Works. The finding reads HIGH "Subtotal does not match line items", with Expected `Total: $24.00` and Observed `Total: $12.00`. Four replay steps follow in plain words. |
 | 5 | Works, but "the verifier's screenshot" is ambiguous. Three screenshots sit under the finding: the detector's, the verifier's replay and the verifier's oracle failure. All three show quantity 2 and `Total: $12.00`. Only their alt text says which is which; no caption on the page does. A participant can find a screenshot that proves the defect, but can't tell from the page that it is the verifier's. Before the session, decide whether pointing to any of the three counts as done. Record the decision with the results. |
@@ -94,7 +94,7 @@ Setup:
 | # | Rehearsal result on main |
 |---|---|
 | 1 | Works. |
-| 2 | Works. The authorization box's accessible name is still "yes". |
+| 2 | Works. A Playwright check confirmed Chromium names the authorization box with the statement's text, so the "yes" reported on 2026-11-26 was the rehearsal tool reading the value, not a defect. |
 | 3 | Works, and is clearer than on 2026-11-26. The page shows `PENDING` or `RUNNING` with a Cancel button for about a second. Then it shows `VERIFYING` with "Independent verification is running." until the verified report exists, and only then `COMPLETED`. The detector finished 1.4 s after the job was queued, and the verified finding was on the page within about 13 s. The timeline is now labeled "Detector timeline", so its "completed" entry no longer reads as the job's end. The job list shows `VERIFYING` too. |
 | 4 | Works. The finding, severity, totals and plain replay steps are the same as before. |
 | 5 | Works. Each screenshot now has a visible caption: "Detector screenshot" or "Verifier screenshot". One risk remains: each caption sits below its image, so "Detector screenshot" is printed directly above the first verifier image. A participant may read the caption as a heading for the image below it. The screenshots are full-page captures at full width, so the $12.00 total is small. |

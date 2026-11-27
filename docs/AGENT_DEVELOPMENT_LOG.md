@@ -1012,6 +1012,6 @@ All seven tasks worked. #67 resolved the two 2026-11-26 risks: the page now show
 - Each caption sits below its image, so "Detector screenshot" is printed directly above the first verifier image.
 - A Cancel button shows for about a second after a job starts, until the 2-second refresh removes it. Cancelling stays covered only by automated tests.
 
-Still open from before: the authorization box's accessible name is "yes", the detector's steps use internal names, `[untrusted detector claim]` sits inside the verified finding, and the job list has no journey column. Nothing was fixed. The blank session record is re-pinned to `81b280d`, and its task 5 rule and notes for tasks 3 and 5 match the current page.
+Correction to the 2026-11-26 episode: the authorization box is not misnamed. A Playwright check (`get_by_role("checkbox", name=<statement>)` finds it, and `name="yes"` does not) shows Chromium names it with the statement; the rehearsal tool reported its value instead. Still open from before: the detector's steps use internal names, `[untrusted detector claim]` sits inside the verified finding, and the job list has no journey column. Nothing was fixed. The blank session record is re-pinned to `81b280d`, and its task 5 rule and notes for tasks 3 and 5 match the current page.
 
 Documentation-only change: there is no behavior change, so there is no red test. Not done: recruitment, consent, the participant session and participant feedback. Those belong to the human operator. Human review: none yet.
