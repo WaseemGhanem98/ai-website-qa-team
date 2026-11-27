@@ -1003,6 +1003,19 @@ Exact application source `8f3e7e9` passed 445 local tests, with one strict attri
 
 Waseem removed the mandatory review count and explicitly authorized #67. The strict `checks` requirement remained enabled and both PR and push checks passed on `4d0937c`. GitHub created the regular merge commit `b13d8316ba5ca2d88a0de929cd5d29cbd5d86c62` with the original main and reviewed candidate as parents. Its tree matched the tested head. The local workspace was switched to main and fast-forwarded without rewriting branches. Follow-up documentation makes main the supported offline baseline and preserves the review boundaries for #55 and #57. **NOT READY FOR API KEY** remains in effect.
 
+## Issue #9 outside-user protocol rehearsal on main
+
+Rehearsal record, not outside-user evidence. After #67 consolidated main, Elad asked the agent to re-pin the outside-user record. Code under test: main at `81b280d1b8e81441acca1ed61f8efd30652dbab1`, Python 3.12.12, empty ignored databases and artifact directories. `uv run pytest -q tests/integration/test_documented_quickstart.py` passed (5 tests). The agent started the shop, API and web tier with the documented commands on 127.0.0.1, created the account with the documented `frontend.web.users` command, and drove tasks 1 to 7 in the built-in browser. No model, provider or external site was used, and no person took part.
+
+All seven tasks worked. #67 resolved the two 2026-11-26 risks: the page now shows `VERIFYING` until the report exists, and every screenshot has a caption saying whose it is. New observations, recorded in the protocol:
+
+- Each caption sits below its image, so "Detector screenshot" is printed directly above the first verifier image.
+- A Cancel button shows for about a second after a job starts, until the 2-second refresh removes it. Cancelling stays covered only by automated tests.
+
+Correction to the 2026-11-26 episode: the authorization box is not misnamed. A Playwright check (`get_by_role("checkbox", name=<statement>)` finds it, and `name="yes"` does not) shows Chromium names it with the statement; the rehearsal tool reported its value instead. Still open from before: the detector's steps use internal names, `[untrusted detector claim]` sits inside the verified finding, and the job list has no journey column. Nothing was fixed. The blank session record is re-pinned to `81b280d`, and its task 5 rule and notes for tasks 3 and 5 match the current page.
+
+Documentation-only change: there is no behavior change, so there is no red test. Not done: recruitment, consent, the participant session and participant feedback. Those belong to the human operator. Human review: none yet.
+
 ## Web flow and UI fixes from the outside-user rehearsal on main
 
 **Specification.** Waseem asked Elad to perfect the web flow and UI. Elad approved fixing every problem the 2026-11-27 rehearsal on main (`81b280d`) and the review of #67 found in the web tier, test-first and in one PR. The web tier is Elad's area. The report contract, the API and the detector are unchanged.
@@ -1038,4 +1051,4 @@ Waseem removed the mandatory review count and explicitly authorized #67. The str
 - the raw output and timeline folded;
 - the job list with Cart, a UTC start time and 1 verified finding.
 
-A cancel posted after completion landed on the job page with the already-finished notice. Gstack was unavailable; manual test-first and diff review were used. Not done: another outside-user rehearsal and re-pin, which wait until this is on main. Human review: none yet.
+A cancel posted after completion landed on the job page with the already-finished notice. Gstack was unavailable; manual test-first and diff review were used. Not done: another outside-user rehearsal and re-pin, which wait until this is on main. Human review: none. Elad told the agent to merge #69 and #70 without waiting for Waseem once all needed tests passed. #69 (documentation only, both CI checks green on `f0d7e05`) was merged as `2295334`; this branch then took main in with a merge commit, resolving only this log's conflict.
