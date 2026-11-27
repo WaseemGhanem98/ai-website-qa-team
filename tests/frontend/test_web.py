@@ -651,3 +651,178 @@ def test_web_control_plane_outage_is_a_controlled_response(tmp_path):
             assert "UNAVAILABLE" in client.get("/jobs").text
             assert client.get(f"/jobs/{'a' * 32}").status_code == 502
             assert client.get(f"/jobs/{'a' * 32}/status.json").status_code == 502
+
+
+# Outside-user rehearsal on main (2026-11-27): each fix below has a test written first.
+
+
+def _verified(claim: str = "[untrusted detector claim] Line items add up to 24.00") -> dict:
+    shot = {"kind": "screenshot", "sensitive": False, "sha256": "0" * 64}
+    return {
+        "severity": "high",
+        "title": "Subtotal does not match line items",
+        "oracle_id": "cart.total_reflects_quantity",
+        "expected": "Total: $24.00",
+        "observed": "Total: $12.00",
+        "steps": ["Navigate to /search?q=Ceramic"],
+        "claim": claim,
+        "detector_evidence": [{**shot, "path": "j/1/010-set_mug_quantity_two.png"}],
+        "verifier_evidence": [{**shot, "path": "v/1/005-replay.png"}],
+    }
+
+
+def test_each_screenshot_caption_comes_before_its_image_and_links_to_full_size():
+    # A caption printed under its image sat directly above the next one, so "Detector
+    # screenshot" read as the heading of the first verifier screenshot.
+    from frontend.web.app import _report_body
+
+    job = {"id": "a" * 32, "state": "COMPLETED"}
+    page = _report_body(job, {"verified": [_verified()], "unresolved": []})
+    figures = re.findall(r"<figure>(.*?)</figure>", page)
+    assert len(figures) == 2
+    for figure, who in zip(figures, ("Detector", "Verifier"), strict=True):
+        assert figure.index(f"<figcaption>{who} screenshot</figcaption>") < figure.index("<img")
+        src = re.search(r'<img [^>]*src="([^"]+)"', figure).group(1)
+        assert f'<a href="{src}"' in figure, "screenshot does not open at full size"
+
+
+def test_the_detector_claim_is_labeled_in_plain_words():
+    from frontend.web.app import _report_body
+
+    job = {"id": "a" * 32, "state": "COMPLETED"}
+    hostile = "[untrusted detector claim] <b>Total</b> is wrong"
+    page = _report_body(
+        job,
+        {
+            "verified": [_verified(hostile)],
+            "unresolved": [_unresolved("Phantom discount", "not_reproduced", "<b>x</b>")],
+        },
+    )
+    assert "[untrusted detector claim]" not in page
+    assert page.count("Detector's note (not independently checked):") == 2
+    assert "&lt;b&gt;Total&lt;/b&gt; is wrong" in page and "<b>" not in page
+
+
+def test_detector_output_folds_away_once_the_verifier_has_reported():
+    from frontend.web.app import _detector_body
+
+    reported = _detector_body(_detected("bug_candidate"), {"verified": [], "unresolved": []})
+    assert "<details><summary>Detector's raw output: bug_candidate</summary>" in reported
+    assert reported.index("<details>") < reported.index("open_cart")
+    # Before there is a report, the detector's result is all there is, so it stays open.
+    waiting = _detector_body(_detected("bug_candidate"), None)
+    assert "open_cart" in waiting and "<details><summary>Detector result" not in waiting
+
+
+def _fake_jobs_api(jobs: dict[str, dict], reports: dict[str, dict]):
+    from fastapi import FastAPI, HTTPException
+
+    api = FastAPI()
+
+    @api.get("/jobs/{identifier}")
+    def job(identifier: str):
+        return jobs[identifier]
+
+    @api.get("/jobs/{identifier}/report")
+    def report(identifier: str):
+        if identifier not in reports:
+            raise HTTPException(409)
+        return reports[identifier]
+
+    @api.post("/jobs/{identifier}/cancel")
+    def cancel(identifier: str):
+        raise HTTPException(409, "Job already finished")
+
+    return api
+
+
+def _job(job_id: str, state: str, journey: str) -> dict:
+    return {
+        "id": job_id,
+        "state": state,
+        "attempt": 1,
+        "trace": [{"utc": "2026-11-27T15:48:03.983786+00:00", "event": "queued"}],
+        "request": {"target_url": "http://127.0.0.1:8001", "journey": journey},
+    }
+
+
+def test_job_list_shows_the_journey_start_time_and_verified_findings(tmp_path):
+    done, running = "a" * 32, "b" * 32
+    jobs = {done: _job(done, "COMPLETED", "cart"), running: _job(running, "RUNNING", "search")}
+    reports = {done: {"verified": [_verified()], "unresolved": []}}
+    users = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+    alice = users.add(*ALICE)
+    for job_id in jobs:
+        users.record_job(job_id, alice)
+    with benchmark_server(app=_fake_jobs_api(jobs, reports)) as api_url:
+        web = create_web(users=users, api_url=api_url, target_url=api_url, artifacts=tmp_path)
+        with TestClient(web) as client:
+            login(client, ALICE)
+            page = client.get("/jobs").text
+    header, *rows = re.findall(r"<tr>(.*?)</tr>", page)
+    assert all(name in header for name in ("Journey", "Started", "Verified findings"))
+    cart = next(row for row in rows if done[:12] in row)
+    search = next(row for row in rows if running[:12] in row)
+    assert "Cart" in cart and "15:48:03 UTC" in cart and "<td>1</td>" in cart
+    assert "Search" in search and "<td>—</td>" in search
+
+
+def test_cancelling_a_finished_job_says_it_had_already_finished(tmp_path):
+    # The Cancel button shows for about a second; a click that lands after the job ends
+    # used to reload the page with no word about what happened.
+    job_id = "a" * 32
+    users = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+    users.record_job(job_id, users.add(*ALICE))
+    jobs = {job_id: _job(job_id, "COMPLETED", "search")}
+    reports = {job_id: {"verified": [], "unresolved": []}}
+    with benchmark_server(app=_fake_jobs_api(jobs, reports)) as api_url:
+        web = create_web(users=users, api_url=api_url, target_url=api_url, artifacts=tmp_path)
+        with TestClient(web) as client:
+            login(client, ALICE)
+            token = csrf(client, f"/jobs/{job_id}")
+            page = client.post(f"/jobs/{job_id}/cancel", data={"csrf": token})
+            plain = client.get(f"/jobs/{job_id}?notice=bogus").text
+    assert page.status_code == 200
+    assert "This job had already finished, so there was nothing to cancel." in page.text
+    assert "already finished" not in plain
+
+
+def test_screenshot_routes_survive_a_control_plane_outage(tmp_path):
+    import socket
+
+    users = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+    users.record_job("a" * 32, users.add(*ALICE))
+    with socket.socket() as offline:
+        offline.bind(("127.0.0.1", 0))
+        url = f"http://127.0.0.1:{offline.getsockname()[1]}"
+        web = create_web(users=users, api_url=url, target_url=url, artifacts=tmp_path)
+        with TestClient(web, raise_server_exceptions=False) as client:
+            login(client, ALICE)
+            assert client.get(f"/jobs/{'a' * 32}/artifacts/shot.png").status_code == 502
+            assert client.get(f"/jobs/{'a' * 32}/findings/0/evidence/0").status_code == 502
+
+
+def test_a_dropped_api_connection_is_a_controlled_error():
+    import asyncio
+    import socket
+    import threading
+
+    from frontend.web.client import ApiError, ControlPlaneClient
+
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen()
+
+    def hang_up() -> None:
+        connection, _ = server.accept()
+        connection.recv(65536)
+        connection.close()  # closes without sending a status line
+
+    threading.Thread(target=hang_up, daemon=True).start()
+    client = ControlPlaneClient(f"http://127.0.0.1:{server.getsockname()[1]}", timeout=5)
+    try:
+        with pytest.raises(ApiError) as raised:
+            asyncio.run(client.get("a" * 32))
+    finally:
+        server.close()
+    assert raised.value.status == 502

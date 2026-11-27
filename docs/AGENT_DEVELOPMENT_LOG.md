@@ -1002,3 +1002,40 @@ Exact application source `8f3e7e9` passed 445 local tests, with one strict attri
 ## Protected main consolidation
 
 Waseem removed the mandatory review count and explicitly authorized #67. The strict `checks` requirement remained enabled and both PR and push checks passed on `4d0937c`. GitHub created the regular merge commit `b13d8316ba5ca2d88a0de929cd5d29cbd5d86c62` with the original main and reviewed candidate as parents. Its tree matched the tested head. The local workspace was switched to main and fast-forwarded without rewriting branches. Follow-up documentation makes main the supported offline baseline and preserves the review boundaries for #55 and #57. **NOT READY FOR API KEY** remains in effect.
+
+## Web flow and UI fixes from the outside-user rehearsal on main
+
+**Specification.** Waseem asked Elad to perfect the web flow and UI. Elad approved fixing every problem the 2026-11-27 rehearsal on main (`81b280d`) and the review of #67 found in the web tier, test-first and in one PR. The web tier is Elad's area. The report contract, the API and the detector are unchanged.
+
+**Red.** `uv run pytest -q tests/frontend/test_web.py -k "caption_comes_before or plain_words or folds_away or start_time or already_finished or survive_a_control or dropped_api"` reported 7 failed, each for the expected reason:
+
+- `test_each_screenshot_caption_comes_before_its_image_and_links_to_full_size`: the caption followed its image, with no link.
+- `test_the_detector_claim_is_labeled_in_plain_words`: `[untrusted detector claim]` was shown verbatim.
+- `test_detector_output_folds_away_once_the_verifier_has_reported`: no `<details>`.
+- `test_job_list_shows_the_journey_start_time_and_verified_findings`: only Job and State columns.
+- `test_cancelling_a_finished_job_says_it_had_already_finished`: the page reloaded with no message.
+- `test_screenshot_routes_survive_a_control_plane_outage`: 500 instead of 502.
+- `test_a_dropped_api_connection_is_a_controlled_error`: `http.client.RemoteDisconnected` escaped the client.
+
+**Change.**
+
+- Each screenshot's caption now comes before its image, and the image links to the full-size file.
+- The report's `[untrusted detector claim]` prefix renders as "Detector's note (not independently checked):", both in verified findings and in rejected or undecided claims. The text stays escaped.
+- Once the verifier reports, the detector's raw output folds into a `<details>` section. The detector timeline is always folded.
+- The job list adds Journey, Started (UTC) and Verified findings columns.
+- A cancel that arrives after the job finished (API 409) redirects with a fixed notice. Only known notice keys render.
+- The artifact and finding-evidence routes return 404 or 502 on API errors, like the job page.
+- The client maps any `http.client.HTTPException` or `OSError`, which covers refused, timed-out and dropped connections, to a 502.
+
+**Not changed.** The authorization checkbox: a Playwright role query showed Chromium already names it with the statement. The "yes" in both rehearsals came from the rehearsal tool reading the box's value, which is corrected in #69.
+
+**Green.** All 40 web tests passed, including the 33 that existed before. Ruff lint, Ruff format and mypy passed. On macOS the full suite reported 389 passed, 40 skipped, 1 strict XFAIL and 23 failed. All 23 failures are in `tests/control_plane/test_mock_broker.py`, and each one is the known macOS `AF_UNIX path too long` socket error. None touches the web tier.
+
+**Browser check.** On the documented loopback services, a seeded Cart job in Chromium showed:
+
+- the verified finding first, with the plain-words detector note;
+- each caption above its screenshot, with the image linking to its full-size file;
+- the raw output and timeline folded;
+- the job list with Cart, a UTC start time and 1 verified finding.
+
+A cancel posted after completion landed on the job page with the already-finished notice. Gstack was unavailable; manual test-first and diff review were used. Not done: another outside-user rehearsal and re-pin, which wait until this is on main. Human review: none yet.

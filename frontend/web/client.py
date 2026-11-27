@@ -1,6 +1,7 @@
 """Loopback client for the control-plane API. Standard library only."""
 
 import asyncio
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -31,7 +32,8 @@ class ControlPlaneClient:
                 return json.loads(response.read())
         except urllib.error.HTTPError as error:
             raise ApiError(error.code) from None
-        except (urllib.error.URLError, TimeoutError):
+        except (http.client.HTTPException, OSError):
+            # Refused, timed out or dropped connections all mean the API is unavailable.
             raise ApiError(502) from None
 
     async def create(self, target_url: str, journey: str) -> dict[str, Any]:
