@@ -1002,3 +1002,16 @@ Exact application source `8f3e7e9` passed 445 local tests, with one strict attri
 ## Protected main consolidation
 
 Waseem removed the mandatory review count and explicitly authorized #67. The strict `checks` requirement remained enabled and both PR and push checks passed on `4d0937c`. GitHub created the regular merge commit `b13d8316ba5ca2d88a0de929cd5d29cbd5d86c62` with the original main and reviewed candidate as parents. Its tree matched the tested head. The local workspace was switched to main and fast-forwarded without rewriting branches. Follow-up documentation makes main the supported offline baseline and preserves the review boundaries for #55 and #57. **NOT READY FOR API KEY** remains in effect.
+
+## Issue #9 outside-user protocol rehearsal on main
+
+Rehearsal record, not outside-user evidence. After #67 consolidated main, Elad asked the agent to re-pin the outside-user record. Code under test: main at `81b280d1b8e81441acca1ed61f8efd30652dbab1`, Python 3.12.12, empty ignored databases and artifact directories. `uv run pytest -q tests/integration/test_documented_quickstart.py` passed (5 tests). The agent started the shop, API and web tier with the documented commands on 127.0.0.1, created the account with the documented `frontend.web.users` command, and drove tasks 1 to 7 in the built-in browser. No model, provider or external site was used, and no person took part.
+
+All seven tasks worked. #67 resolved the two 2026-11-26 risks: the page now shows `VERIFYING` until the report exists, and every screenshot has a caption saying whose it is. New observations, recorded in the protocol:
+
+- Each caption sits below its image, so "Detector screenshot" is printed directly above the first verifier image.
+- A Cancel button shows for about a second after a job starts, until the 2-second refresh removes it. Cancelling stays covered only by automated tests.
+
+Still open from before: the authorization box's accessible name is "yes", the detector's steps use internal names, `[untrusted detector claim]` sits inside the verified finding, and the job list has no journey column. Nothing was fixed. The blank session record is re-pinned to `81b280d`, and its task 5 rule and notes for tasks 3 and 5 match the current page.
+
+Documentation-only change: there is no behavior change, so there is no red test. Not done: recruitment, consent, the participant session and participant feedback. Those belong to the human operator. Human review: none yet.
