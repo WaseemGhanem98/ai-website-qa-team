@@ -1112,3 +1112,13 @@ The CSS moved to `frontend/web/style.css`, inlined at startup. The quickstart in
 The web tier reads the stylesheet at startup, so it had to be restarted to show each fix. Gstack's `/design-review` was not run; the review was the agent's own, from the screenshots.
 
 Not done: another outside-user rehearsal and re-pin on the merged commit. Human review: none. Elad told the agent to merge once all needed tests pass.
+
+## Queued jobs no longer described as running
+
+**Specification.** The agent ran the outside-user tasks in Chromium on main at `3e8e723`, after #72. A Search job's page showed "Queued" in the progress strip while the summary said "The detector is exploring the Search journey." Elad had left design choices to the agent, so it fixed the wording before re-pinning the session record.
+
+**Red.** `test_a_queued_job_is_not_described_as_running` was written first. `uv run pytest -q tests/frontend/test_web.py -k queued_job` failed: the queued summary had no "queued" and said "exploring".
+
+**Change.** `_verdict` now says "The Search check is queued and starts in a moment." for `PENDING`, and keeps the "exploring" sentence for `RUNNING`.
+
+**Green.** Ruff lint, Ruff format and mypy passed. The frontend tests, the documented quickstart and the verifier tests reported 85 passed and 1 strict xfail. Human review: none. Elad told the agent to merge once all needed tests pass.
