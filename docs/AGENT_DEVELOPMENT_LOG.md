@@ -1062,3 +1062,53 @@ All seven tasks worked. Timings from the job traces and the report table: Cart w
 The protocol gains a rehearsal section, its cancel note mentions the late-cancel notice, and its task 3 timing hint now gives the observed 3 to 12 seconds. The blank session record is re-pinned to `87ab103`, and its task 5 and 7 prompts ask about the new captions and the detector note instead of the old caption placement and `[untrusted detector claim]`.
 
 Documentation-only change: there is no behavior change, so there is no red test. Not done: recruitment, consent, the participant session and participant feedback. Those belong to the human operator. Human review: none yet.
+
+## Web UI redesign: summary first, evidence second
+
+**Specification.** Waseem asked Elad to perfect the web flow and UI. Elad had the agent plan UI improvements from two design references on awwwards.com:
+
+- The Bluejack Group Dashboard: a plain-English summary sentence over big number tiles.
+- AIProofMe: small monospace labels, pill badges, and a source line under each number.
+
+Elad chose to land the changes before the outside-user session and left the design choices to the agent. The agent chose to include dark mode and to keep the detector's screenshot visible but smaller. The web tier is Elad's area. The API, the report contract, the detector and the Content-Security-Policy are unchanged, and no scripts or fonts were added.
+
+**Red.** Tests were written first: 16 new tests in `tests/frontend/test_web.py`, and 4 existing assertions updated to the new markup.
+
+- New tests cover:
+  - the summary sentence for each outcome, including that it never claims a site is clear;
+  - the tiles;
+  - the progress strip, with nothing shown for jobs that ended without a result;
+  - the verifier screenshot leading while keeping its report index;
+  - the severity badge, including escaping a hostile severity value used in a class name;
+  - expected and observed side by side;
+  - the journey choices, and a single journey chosen in advance;
+  - state badges and the empty-list invitation;
+  - the job page's top-down order;
+  - one heading, a skip link and a label on every control on three pages.
+- Updated assertions: the journey radios in place of the select (two tests), the state badge, and screenshot order.
+
+`uv run pytest -q tests/frontend/test_web.py` reported 23 failed and 34 passed. Every failure was the expected one: `_verdict` and `_progress` did not exist, or the old markup did not match. The new Chromium test file `tests/frontend/test_web_layout.py` (phone width on three pages, the lead-screenshot crop, dark mode) was run against the old `frontend/web/app.py` as well. It failed there: `/jobs` was 471px wide on a 375px phone, and there was no lead screenshot.
+
+**Change.** In `frontend/web/app.py`:
+
+- The page shell has a skip link, a brand, a user chip, and an optional heading and small label.
+- The job list has state badges, a whole-row link and an empty-state button.
+- New jobs use radio choices with a description per journey.
+- The job page is titled by journey, with a state badge and a progress strip.
+- New helpers: `_verdict` (the summary sentence and tiles), `_progress`, `_badge`, `_severity_badge` and `_figures` (verifier first, the first one cropped at full size).
+- The redundant "Verification" heading while waiting is gone, since the summary says it.
+
+The CSS moved to `frontend/web/style.css`, inlined at startup. The quickstart integration test now picks the journey by its radio button.
+
+**Not changed.** The captions "Detector screenshot" and "Verifier screenshot", "Verified findings (n)", "Detector's raw output", the "Offline benchmark" line, the "Not independently verified" banner before a report, and the labels the quickstart uses all keep their text.
+
+**Green.** The web and verifier tests reported 75 passed and 1 strict xfail. The two browser test files (the layout tests and the documented quickstart) reported 9 passed. Ruff lint, Ruff format and mypy passed. On macOS the full suite reported 410 passed, 40 skipped, 1 strict XFAIL and 23 failed. All 23 are the known `AF_UNIX path too long` errors in `tests/control_plane/test_mock_broker.py`.
+
+**Browser check.** The agent screenshotted every page, in light and dark mode at 1280px and 375px, on the documented loopback services with real Cart and Search jobs. The check found two layout bugs, both fixed:
+
+- the cropped screenshot lost its right and bottom border;
+- the new-job card had a gap at its top, caused by the hidden CSRF input.
+
+The web tier reads the stylesheet at startup, so it had to be restarted to show each fix. Gstack's `/design-review` was not run; the review was the agent's own, from the screenshots.
+
+Not done: another outside-user rehearsal and re-pin on the merged commit. Human review: none. Elad told the agent to merge once all needed tests pass.

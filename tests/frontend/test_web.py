@@ -206,7 +206,10 @@ def test_shop_journey_shows_the_verified_report(tmp_path):
             )
             with TestClient(web) as client:
                 login(client, ALICE)
-                assert '<option value="cart">' in client.get("/jobs/new").text
+                assert (
+                    '<input type="radio" name="journey" value="cart"'
+                    in client.get("/jobs/new").text
+                )
                 response = client.post(
                     "/jobs",
                     data={"csrf": csrf(client), "authorized": "yes", "journey": "cart"},
@@ -285,7 +288,7 @@ def test_runner_offers_the_journeys_of_the_benchmark(tmp_path, argv, environ, of
     with TestClient(web) as client:
         login(client, ALICE)
         page = client.get("/jobs/new").text
-    assert set(re.findall(r'<option value="([a-z]+)"', page)) == offered
+    assert set(re.findall(r'<input type="radio" name="journey" value="([a-z]+)"', page)) == offered
 
 
 def test_runner_rejects_unknown_journeys(tmp_path):
@@ -625,7 +628,7 @@ def test_web_completion_waits_for_the_independent_report(tmp_path):
             login(client, ALICE)
             assert client.get(f"/jobs/{job_id}/status.json").json()["state"] == "VERIFYING"
             waiting = client.get(f"/jobs/{job_id}").text
-            assert 'State: <span class="tag">VERIFYING</span>' in waiting
+            assert 'State: <span class="badge st-verifying">VERIFYING</span>' in waiting
             assert "Independent verification is running" in waiting
             assert "Offline benchmark · scripted detector (no model calls)." in waiting
             assert "COMPLETED" not in client.get("/jobs").text
@@ -678,9 +681,9 @@ def test_each_screenshot_caption_comes_before_its_image_and_links_to_full_size()
 
     job = {"id": "a" * 32, "state": "COMPLETED"}
     page = _report_body(job, {"verified": [_verified()], "unresolved": []})
-    figures = re.findall(r"<figure>(.*?)</figure>", page)
+    figures = re.findall(r"<figure[^>]*>(.*?)</figure>", page)
     assert len(figures) == 2
-    for figure, who in zip(figures, ("Detector", "Verifier"), strict=True):
+    for figure, who in zip(figures, ("Verifier", "Detector"), strict=True):
         assert figure.index(f"<figcaption>{who} screenshot</figcaption>") < figure.index("<img")
         src = re.search(r'<img [^>]*src="([^"]+)"', figure).group(1)
         assert f'<a href="{src}"' in figure, "screenshot does not open at full size"
@@ -826,3 +829,264 @@ def test_a_dropped_api_connection_is_a_controlled_error():
     finally:
         server.close()
     assert raised.value.status == 502
+
+
+# UI redesign (2026-11-27): each change below has a test written first.
+
+
+def _reported(*verified: dict, unresolved: tuple[dict, ...] = ()) -> dict:
+    return {"verified": list(verified), "unresolved": list(unresolved)}
+
+
+def _timed_job(job_id: str, state: str, journey: str = "cart") -> dict:
+    job = _job(job_id, state, journey)
+    job["trace"] = [
+        {"utc": "2026-11-27T15:48:03.983786+00:00", "event": "queued"},
+        {"utc": "2026-11-27T15:48:04.001000+00:00", "event": "dispatched"},
+        {"utc": "2026-11-27T15:48:05.983786+00:00", "event": "completed"},
+    ]
+    return job
+
+
+def _verdict_text(job: dict, report: dict | None, state: str) -> str:
+    from frontend.web.app import _verdict
+
+    found = re.search(r'<p class="verdict">(.*?)</p>', _verdict(job, report, state))
+    assert found, "no verdict"
+    return found.group(1)
+
+
+def test_the_verdict_answers_in_plain_words_whatever_the_outcome():
+    # Outside-user task 4 asks "did it find a problem?". The page should answer in one
+    # sentence before any detail, and never claim a site is clear.
+    job = _timed_job("a" * 32, "COMPLETED")
+    low = {**_verified(), "severity": "low", "title": "Tiny glitch"}
+    assert (
+        _verdict_text(job, _reported(_verified()), "COMPLETED")
+        == "1 confirmed problem: Subtotal does not match line items."
+    )
+    assert (
+        _verdict_text(job, _reported(low, _verified()), "COMPLETED")
+        == "2 confirmed problems. The most severe: Subtotal does not match line items."
+    )
+    assert (
+        _verdict_text(job, _reported(), "COMPLETED")
+        == "No confirmed problems. The detector reported nothing to check."
+    )
+    rejected = _verdict_text(
+        job,
+        _reported(
+            unresolved=(
+                _unresolved("Edited", "rejected_evidence"),
+                _unresolved("Crashed", "infra_error"),
+            )
+        ),
+        "COMPLETED",
+    )
+    assert rejected == (
+        "No confirmed problems. The verifier rejected 1 of the detector's claims, "
+        "and 1 could not be checked."
+    )
+    assert "clear" not in rejected and "no bug" not in rejected
+    assert "independent" in _verdict_text(job, None, "VERIFYING")
+    assert "Cart" in _verdict_text(_timed_job("a" * 32, "RUNNING"), None, "RUNNING")
+    assert "not configured" in _verdict_text(job, {"configured": False}, "COMPLETED")
+    assert "FAILED" in _verdict_text(_timed_job("a" * 32, "FAILED"), None, "FAILED")
+    hostile = {**_verified(), "title": "<b>bold</b>"}
+    assert "&lt;b&gt;" in _verdict_text(job, _reported(hostile), "COMPLETED")
+
+
+def test_summary_tiles_count_findings_claims_severity_and_detector_time():
+    from frontend.web.app import _verdict
+
+    job = _timed_job("a" * 32, "COMPLETED")
+    report = _reported(_verified(), unresolved=(_unresolved("Phantom discount", "not_reproduced"),))
+    html = _verdict(job, report, "COMPLETED")
+    tiles = dict(
+        (caption, value)
+        for value, caption in re.findall(r'<div class="tile"><b>(.*?)</b><span>(.*?)</span>', html)
+    )
+    assert tiles == {
+        "verified finding": "1",
+        "worst severity": "HIGH",
+        "detector claims": "2",
+        "detector run time": "2.0 s",
+    }
+    # No tiles while nothing is confirmed either way, and no made-up run time.
+    assert '<div class="tile">' not in _verdict(job, None, "VERIFYING")
+    untimed = {**job, "trace": job["trace"][:1]}
+    assert "detector run time" not in _verdict(untimed, report, "COMPLETED")
+
+
+@pytest.mark.parametrize(
+    ("state", "current", "done"),
+    [
+        ("PENDING", "Queued", 0),
+        ("RUNNING", "Detector exploring", 1),
+        ("VERIFYING", "Independent check", 2),
+        ("COMPLETED", "Done", 3),
+    ],
+)
+def test_progress_strip_marks_the_current_stage(state, current, done):
+    # Outside-user task 3: "tell me what it's doing while you wait".
+    from frontend.web.app import _progress
+
+    html = _progress(state)
+    steps = re.findall(r"<li([^>]*)>(.*?)</li>", html)
+    assert [label for _, label in steps] == [
+        "Queued",
+        "Detector exploring",
+        "Independent check",
+        "Done",
+    ]
+    marked = [label for attrs, label in steps if 'aria-current="step"' in attrs]
+    assert marked == [current]
+    assert sum('class="done"' in attrs for attrs, _ in steps) == done
+
+
+def test_jobs_that_ended_without_a_result_show_no_progress_strip():
+    from frontend.web.app import _progress
+
+    for state in ("FAILED", "TIMED_OUT", "CANCELLED", "UNAVAILABLE"):
+        assert _progress(state) == ""
+
+
+def test_the_verifier_screenshot_leads_and_keeps_its_report_index():
+    # Outside-user task 5: "show me the picture that proves it". The verifier's replay
+    # comes first and largest; the route still addresses evidence by report index.
+    from frontend.web.app import _report_body
+
+    job = {"id": "a" * 32, "state": "COMPLETED"}
+    page = _report_body(job, _reported(_verified()))
+    figures = re.findall(r'<figure class="([a-z]+)">(.*?)</figure>', page)
+    assert [(kind, "Verifier" in body) for kind, body in figures] == [
+        ("lead", True),
+        ("thumb", False),
+    ]
+    assert f"/jobs/{'a' * 32}/findings/0/evidence/1" in figures[0][1]
+    assert f"/jobs/{'a' * 32}/findings/0/evidence/0" in figures[1][1]
+
+
+def test_severity_is_spelled_out_and_never_becomes_markup():
+    from frontend.web.app import _report_body
+
+    job = {"id": "a" * 32, "state": "COMPLETED"}
+    page = _report_body(job, _reported(_verified()))
+    assert '<span class="sev sev-high">HIGH</span>' in page
+    odd = _report_body(job, _reported({**_verified(), "severity": 'x" onclick="y'}))
+    assert '<span class="sev sev-other">X&quot; ONCLICK=&quot;Y</span>' in odd
+    assert 'onclick="y' not in odd
+
+
+def test_expected_and_observed_sit_side_by_side_as_plain_text():
+    from frontend.web.app import _report_body
+
+    page = _report_body({"id": "a" * 32, "state": "COMPLETED"}, _reported(_verified()))
+    assert (
+        '<div class="compare"><p class="expected">Expected: Total: $24.00</p>'
+        '<p class="observed">Observed: Total: $12.00</p></div>'
+    ) in page
+
+
+def _web_with(tmp_path: Path, jobs: dict, reports: dict, journeys=("login", "search", "cart")):
+    users = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+    alice = users.add(*ALICE)
+    for job_id in jobs:
+        users.record_job(job_id, alice)
+    return users, lambda api_url: create_web(
+        users=users,
+        api_url=api_url,
+        target_url=api_url,
+        artifacts=tmp_path,
+        journeys=journeys,
+    )
+
+
+def test_new_job_form_offers_each_journey_as_a_described_choice(tmp_path):
+    _, build = _web_with(tmp_path, {}, {})
+    with benchmark_server(app=_fake_jobs_api({}, {})) as api_url:
+        with TestClient(build(api_url)) as client:
+            login(client, ALICE)
+            page = client.get("/jobs/new").text
+    choices = re.findall(
+        r'<label class="choice"><input type="radio" name="journey" value="([a-z]+)"( checked)? '
+        r"required><span><strong>(.*?)</strong><small>(.*?)</small></span></label>",
+        page,
+    )
+    assert [(value, name) for value, _, name, _ in choices] == [
+        ("login", "Login"),
+        ("search", "Search"),
+        ("cart", "Cart"),
+    ]
+    assert all(description for *_, description in choices)
+    assert not any(checked for _, checked, _, _ in choices)  # the user picks
+    assert "<legend>Journey</legend>" in page
+    assert "I own this target or am authorized to test it." in page
+
+
+def test_a_single_journey_is_chosen_already(tmp_path):
+    _, build = _web_with(tmp_path, {}, {}, journeys=("login",))
+    with benchmark_server(app=_fake_jobs_api({}, {})) as api_url:
+        with TestClient(build(api_url)) as client:
+            login(client, ALICE)
+            page = client.get("/jobs/new").text
+    assert '<input type="radio" name="journey" value="login" checked required>' in page
+
+
+def test_job_list_badges_states_and_invites_a_first_check(tmp_path):
+    done, running = "a" * 32, "b" * 32
+    jobs = {done: _job(done, "COMPLETED", "cart"), running: _job(running, "RUNNING", "search")}
+    users, build = _web_with(tmp_path, jobs, {})
+    reports = {done: _reported(_verified())}
+    with benchmark_server(app=_fake_jobs_api(jobs, reports)) as api_url:
+        with TestClient(build(api_url)) as client:
+            login(client, ALICE)
+            listed = client.get("/jobs").text
+    assert '<span class="badge st-completed">COMPLETED</span>' in listed
+    assert '<span class="badge st-running">RUNNING</span>' in listed
+    with benchmark_server(app=_fake_jobs_api({}, {})) as api_url:
+        users.add("carol", "carol-test-password", "team-c")
+        with TestClient(build(api_url)) as client:
+            login(client, ("carol", "carol-test-password", "team-c"))
+            empty = client.get("/jobs").text
+    assert '<a class="button" href="/jobs/new">Start your first check</a>' in empty
+
+
+def test_job_page_reads_top_down_from_answer_to_evidence(tmp_path):
+    job_id = "a" * 32
+    jobs = {job_id: _timed_job(job_id, "COMPLETED")}
+    _, build = _web_with(tmp_path, jobs, {})
+    reports = {job_id: _reported(_verified())}
+    with benchmark_server(app=_fake_jobs_api(jobs, reports)) as api_url:
+        with TestClient(build(api_url)) as client:
+            login(client, ALICE)
+            page = client.get(f"/jobs/{job_id}").text
+    order = [
+        "<h1>Cart check</h1>",
+        'class="progress"',
+        'class="verdict"',
+        'class="tiles"',
+        "Verified findings (1)",
+        "Detector timeline",
+    ]
+    positions = [page.index(marker) for marker in order]
+    assert positions == sorted(positions)
+    assert f"Job {job_id[:12]}" in page
+    assert "Offline benchmark · scripted detector (no model calls)." in page
+
+
+@pytest.mark.parametrize("path", ["/login", "/jobs", "/jobs/new"])
+def test_pages_have_one_heading_and_label_every_control(tmp_path, path):
+    _, build = _web_with(tmp_path, {}, {})
+    with benchmark_server(app=_fake_jobs_api({}, {})) as api_url:
+        with TestClient(build(api_url)) as client:
+            if path != "/login":
+                login(client, ALICE)
+            page = client.get(path).text
+    assert page.count("<h1") == 1
+    assert '<a class="skip" href="#main">Skip to content</a>' in page
+    assert '<main id="main"' in page
+    # Every visible input or select sits inside a label.
+    controls = re.findall(r"<(input|select)(?![^>]*type=\"hidden\")[^>]*>", page)
+    labelled = re.findall(r"<label[^>]*>(?:(?!</label>).)*?<(?:input|select)", page, re.S)
+    assert len(controls) == len(labelled)
