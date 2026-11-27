@@ -1154,3 +1154,11 @@ Documentation-only change: there is no behavior change, so there is no red test.
 - The limit is the `create_web` argument `verification_timeout_seconds`. The web tier measures it with its injected clock. The API and the control plane are unchanged.
 
 **Green.** The frontend tests passed (64). Ruff lint, Ruff format and mypy passed. On macOS the full suite reported 413 passed, 40 skipped, 1 strict XFAIL and 23 failed. All 23 are the known `AF_UNIX path too long` errors in `tests/control_plane/test_mock_broker.py`. Human review: none. Elad told the agent to merge once all needed tests pass.
+
+## Issue #9 outside-user protocol rehearsal after the stuck-verification fix
+
+Rehearsal record, not outside-user evidence. Elad asked for the stuck-verification fix (#75) before the human session, so the session record has to name a commit that includes it. Code under test: main at `39d6f6ec7a7d131cee198634a5f9c5a78fa6224a`, Python 3.12.12. The ignored `var/` held one empty `qa.sqlite3` (0 jobs), which the agent moved aside to the scratchpad. `uv run pytest -q tests/integration/test_documented_quickstart.py` passed (5 tests). The agent started the shop, API and web tier with the documented commands on 127.0.0.1, created `p1` in tenant `outside` with the documented command, and ran tasks 1 to 7 with the same Playwright script as the previous rehearsal. No model, provider or external site was used, and no person took part.
+
+All seven tasks worked, with the same page text as the rehearsal on `167bb95`. Cart: `PENDING` at 0.1 s, `VERIFYING` at 2.2 s and `COMPLETED` with the finding at 6.4 s. The trace and report table give the detector's completion at 1.3 s and the stored report at 4.3 s after queueing. Search completed in 0.6 s, and its report followed 0.15 s later. The verifier was healthy, so the two-minute `UNVERIFIED` state was not reached; tests cover it.
+
+The protocol gains a rehearsal section, and the blank session record is re-pinned to `39d6f6e`. Documentation-only change: there is no behavior change, so there is no red test. Not done: recruitment, consent, the participant session and participant feedback, which belong to the human operator. Human review: none. Elad told the agent to merge once all needed tests pass.
