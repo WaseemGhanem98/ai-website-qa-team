@@ -10,6 +10,7 @@ import hmac
 import re
 import time
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from html import escape
 from pathlib import Path
 from typing import Any
@@ -43,6 +44,9 @@ h1{font-size:1.4rem}table{border-collapse:collapse;width:100%}td,th{border-botto
 .warn{background:#fff4d6;border:1px solid #f0d58a;padding:.6rem;border-radius:.4rem}
 .err{color:#9b1c1c}button{font:inherit;padding:.35rem .9rem}img{max-width:100%;border:1px solid #ddd}
 label{display:block;margin:.5rem 0}form.inline{display:inline}
+.note{background:#e7f1fb;border:1px solid #b6d4f2;padding:.6rem;border-radius:.4rem}
+figure{margin:1rem 0}figcaption{font-size:.9rem;color:#555;margin-bottom:.25rem}
+details{margin:1rem 0}summary{cursor:pointer;font-weight:600}
 nav{display:flex;gap:.8rem;align-items:center}select,input{font:inherit}
 """
 
@@ -116,6 +120,11 @@ def create_web(
     def not_found(session: Session | None) -> HTMLResponse:
         return page("Not found", "<p>No such job.</p>", session, status=404)
 
+    def unavailable(session: Session | None, error: ApiError) -> HTMLResponse:
+        if error.status == 404:
+            return not_found(session)
+        return page("Unavailable", "<p>The control plane is unavailable.</p>", session, status=502)
+
     @app.get("/")
     def home(request: Request) -> Response:
         return RedirectResponse("/jobs" if current(request) else "/login", status_code=303)
@@ -174,17 +183,24 @@ def create_web(
             return to_login()
         rows = []
         for job_id in users.jobs_for(session.user):
+            journey = started = found = "—"
             try:
                 job, report = await job_with_report(job_id)
                 state = _display_state(job, report)
+                journey = str(job["request"]["journey"]).title()
+                started = _started(job)
+                if report is not None and report.get("configured") is not False:
+                    found = str(len(report.get("verified", [])))
             except ApiError:
                 state = "UNAVAILABLE"
             rows.append(
                 f'<tr><td><a href="/jobs/{job_id}">{job_id[:12]}</a></td>'
-                f'<td><span class="tag">{escape(state)}</span></td></tr>'
+                f"<td>{escape(journey)}</td><td>{escape(started)}</td>"
+                f'<td><span class="tag">{escape(state)}</span></td><td>{escape(found)}</td></tr>'
             )
         table = (
-            "<table><tr><th>Job</th><th>State</th></tr>" + "".join(rows) + "</table>"
+            "<table><tr><th>Job</th><th>Journey</th><th>Started</th><th>State</th>"
+            "<th>Verified findings</th></tr>" + "".join(rows) + "</table>"
             if rows
             else '<p>No jobs yet. <a href="/jobs/new">Start one</a>.</p>'
         )
@@ -241,15 +257,13 @@ def create_web(
         try:
             job, report = await job_with_report(job_id)
         except ApiError as error:
-            if error.status == 404:
-                return not_found(session)
-            return page(
-                "Unavailable", "<p>The control plane is unavailable.</p>", session, status=502
-            )
+            return unavailable(session, error)
         state = _display_state(job, report)
         waiting = state in _ACTIVE or state == "VERIFYING"
+        notice = _NOTICES.get(request.query_params.get("notice", ""))
         body = (
-            _job_summary(job, session, state)
+            (f'<p class="note" role="status">{notice}</p>' if notice else "")
+            + _job_summary(job, session, state)
             + _report_body(job, report)
             + _detector_body(job, report)
         )
@@ -281,8 +295,9 @@ def create_web(
             return page("Forbidden", "<p>Your form expired.</p>", session, status=403)
         try:
             await api.cancel(job_id)
-        except ApiError:
-            pass  # already finished; the job page shows the real state
+        except ApiError as error:
+            if error.status == 409:  # it finished before the click arrived
+                return RedirectResponse(f"/jobs/{job_id}?notice=already_finished", status_code=303)
         return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
     @app.get("/jobs/{job_id}/artifacts/{name}")
@@ -290,7 +305,10 @@ def create_web(
         session = current(request)
         if session is None or not owned(session, job_id) or not _SCREENSHOT.fullmatch(name):
             return not_found(session)
-        job = await api.get(job_id)
+        try:
+            job = await api.get(job_id)
+        except ApiError as error:
+            return unavailable(session, error)
         result = job.get("result") or {}
         job_root = root / job_id
         for reference in result.get("artifacts", []):
@@ -304,8 +322,10 @@ def create_web(
         session = current(request)
         if session is None or not owned(session, job_id):
             return not_found(session)
-        job = await api.get(job_id)
-        report = await api.report(job_id) if job["state"] == "COMPLETED" else None
+        try:
+            _, report = await job_with_report(job_id)
+        except ApiError as error:
+            return unavailable(session, error)
         verified = (report or {}).get("verified", [])
         if not 0 <= finding < len(verified):
             return not_found(session)
@@ -363,12 +383,14 @@ def _report_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
         parts.append("<p>No finding was independently reproduced.</p>")
     for number, finding in enumerate(verified):
         steps = "".join(f"<li>{escape(step)}</li>" for step in finding["steps"])
+        # The caption goes first, so it cannot read as the heading of the next screenshot.
         shots = "".join(
-            f'<figure><img alt="{who} screenshot {escape(Path(str(ref["path"])).name)}" '
-            f'src="/jobs/{escape(job["id"])}/findings/{number}/evidence/{index}">'
-            f"<figcaption>{who} screenshot</figcaption></figure>"
+            f"<figure><figcaption>{who} screenshot</figcaption>"
+            f'<a href="{src}"><img alt="{who} screenshot {escape(Path(str(ref["path"])).name)}" '
+            f'src="{src}"></a></figure>'
             for index, (who, ref) in enumerate(_evidence(finding))
             if _shown(ref)
+            for src in [f"/jobs/{escape(job['id'])}/findings/{number}/evidence/{index}"]
         )
         parts.append(
             f'<section><h3><span class="tag">{escape(finding["severity"].upper())}</span> '
@@ -377,7 +399,7 @@ def _report_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
             "in a fresh browser.</p>"
             f"<p>Expected: {escape(finding['expected'])}<br>"
             f"Observed: {escape(finding['observed'])}</p><ol>{steps}</ol>"
-            f'<p class="warn">{escape(finding["claim"])}</p>{shots}</section>'
+            f'<p class="warn">{_detector_note(finding["claim"])}</p>{shots}</section>'
         )
     unresolved = report.get("unresolved", [])
     rejected = [item for item in unresolved if item["reason"] in _REJECTED]
@@ -420,10 +442,30 @@ def _claims(items: list[dict[str, Any]], reasons: dict[str, str]) -> str:
     rows = "".join(
         f"<li><strong>{escape(item['title'])}</strong> ({escape(item['journey'])}): "
         f"{escape(reasons.get(item['reason'], 'Reason: ' + item['reason']))}"
-        f'<br><span class="warn">{escape(item["claim"])}</span></li>'
+        f'<br><span class="warn">{_detector_note(item["claim"])}</span></li>'
         for item in items
     )
     return f"<ul>{rows}</ul>"
+
+
+_UNTRUSTED = "[untrusted detector claim] "
+_NOTICES = {"already_finished": "This job had already finished, so there was nothing to cancel."}
+
+
+def _detector_note(claim: str) -> str:
+    """The report marks the detector's own words as untrusted; say that in plain words."""
+    text = claim.removeprefix(_UNTRUSTED)
+    return f"Detector's note (not independently checked): {escape(text)}"
+
+
+def _started(job: dict[str, Any]) -> str:
+    trace = job.get("trace") or []
+    if not trace:
+        return "—"
+    try:
+        return datetime.fromisoformat(str(trace[0]["utc"])).strftime("%H:%M:%S UTC")
+    except (KeyError, ValueError):
+        return "—"
 
 
 def _csrf(session: Session) -> str:
@@ -463,29 +505,29 @@ def _detector_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
             if a.endswith(".png")
         )
         outcome = escape(result["outcome"])
-        if report is not None and report.get("configured") is not False:
-            # Once the verifier has reported, a warning here reads as the tool being unsure.
-            heading = (
-                f"<h2>Detector's raw output: {outcome}</h2>"
-                "<p>Kept for reference. Only the verified findings above were independently "
-                "checked.</p>"
-            )
-        else:
-            heading = (
-                f"<h2>Detector result: {outcome}</h2>"
-                '<p class="warn">Not independently verified. This is the detector\'s result, '
-                "not a reproduced finding.</p>"
-            )
-        parts.append(heading)
-        parts.append(
+        details = (
             f"<p>Severity: {escape(result['severity'])}</p>"
             f"<p>Expected: {escape(result['expected'])}<br>Observed: {escape(result['observed'])}"
             f"</p><ol>{steps}</ol>{shots}"
         )
+        if report is not None and report.get("configured") is not False:
+            # Once the verifier has reported, the detector's internal steps are reference
+            # material, and a warning here would read as the tool being unsure.
+            parts.append(
+                f"<details><summary>Detector's raw output: {outcome}</summary>"
+                "<p>Kept for reference. Only the verified findings above were independently "
+                f"checked.</p>{details}</details>"
+            )
+        else:
+            parts.append(
+                f"<h2>Detector result: {outcome}</h2>"
+                '<p class="warn">Not independently verified. This is the detector\'s result, '
+                f"not a reproduced finding.</p>{details}"
+            )
     events = "".join(
         f"<li><code>{escape(e['utc'])}</code> {escape(e['event'])}</li>" for e in job["trace"]
     )
-    parts.append(f"<h2>Detector timeline</h2><ul>{events}</ul>")
+    parts.append(f"<details><summary>Detector timeline</summary><ul>{events}</ul></details>")
     return "".join(parts)
 
 
