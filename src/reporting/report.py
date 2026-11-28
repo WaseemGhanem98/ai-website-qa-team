@@ -105,7 +105,7 @@ def _steps(root: Path, candidate: Candidate) -> tuple[str, ...]:
     log = root / candidate.job_id / str(candidate.attempt) / "actions.jsonl"
     cited = set(candidate.action_ids)
     entries = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
-    return tuple(_describe(e) for e in entries if e["action_id"] in cited)
+    return tuple(describe_action(e) for e in entries if e["action_id"] in cited)
 
 
 def _target(locator: dict[str, str | None]) -> str:
@@ -119,7 +119,8 @@ def _target(locator: dict[str, str | None]) -> str:
     return f"test id {locator.get('test_id')}"
 
 
-def _describe(entry: dict[str, object]) -> str:
+def describe_action(entry: dict[str, object]) -> str:
+    """One gateway action as a sentence, as the verified report shows replay steps."""
     kind = entry["kind"]
     locator = entry.get("locator") or {}
     assert isinstance(locator, dict)

@@ -1175,3 +1175,49 @@ def test_a_job_with_no_completion_time_keeps_waiting(tmp_path):
     timed = _timed_job("a" * 32, "COMPLETED")
     assert _display_state(timed, _reported(), now=10**12, limit=120) == "COMPLETED"
     assert _display_state(_timed_job("a" * 32, "FAILED"), None, now=10**12, limit=120) == "FAILED"
+
+
+# Readable detector steps (2026-11-27): written before the change.
+
+
+def test_detector_steps_read_like_the_verifiers_not_like_control_names():
+    # Rehearsals: inside "Detector's raw output", the steps were internal control names
+    # such as set_mug_quantity_two. They should read like the verifier's replay steps.
+    from frontend.web.app import _readable_steps
+
+    assert _readable_steps("cart", ["find_ceramic_mug", "set_mug_quantity_two"]) == [
+        "Navigate to /search?q=Ceramic",
+        'Fill "Quantity for Ceramic Mug" with "2"',
+        'Click button "Update Ceramic Mug"',
+    ]
+    # Model harnesses report "Activate <control>".
+    assert _readable_steps("cart", ["Activate add_ceramic_mug"]) == [
+        'Click button "Add Ceramic Mug"'
+    ]
+    # A secret is named, never shown, exactly as in the verifier's steps.
+    assert _readable_steps("login", ["enter_password"]) == [
+        'Fill "Password" with secret qa_password'
+    ]
+
+
+def test_steps_that_are_not_controls_of_the_journey_are_shown_as_written():
+    from frontend.web.app import _readable_steps
+
+    # The Login fixture worker already writes sentences, and a control from another
+    # journey is not this job's step.
+    assert _readable_steps("login", ["Navigate to /", "add_ceramic_mug"]) == [
+        "Navigate to /",
+        "add_ceramic_mug",
+    ]
+    assert _readable_steps("unknown", ["open_cart"]) == ["open_cart"]
+
+
+def test_detector_raw_output_lists_readable_steps():
+    from frontend.web.app import _detector_body
+
+    job = {**_detected("bug_candidate"), "request": {"journey": "cart"}}
+    html = _detector_body(job, _reported())
+    assert "<li>Navigate to /cart</li>" in html
+    assert "open_cart" not in html
+    hostile = {**job, "result": {**job["result"], "reproduction_steps": ["<b>x</b>"]}}
+    assert "<li>&lt;b&gt;x&lt;/b&gt;</li>" in _detector_body(hostile, _reported())
