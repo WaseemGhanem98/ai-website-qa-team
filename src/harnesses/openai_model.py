@@ -39,7 +39,7 @@ class OpenAIModel:
     async def call(
         self, system: str, history: list[JsonObject], tools: list[JsonObject]
     ) -> ModelCall:
-        consume_reserved_call(self)
+        reservation = consume_reserved_call(self)
         api_key = self._mock_credential
         if not api_key:
             raise HarnessError("provider_not_configured")
@@ -60,9 +60,21 @@ class OpenAIModel:
                     timeout=15, follow_redirects=False, trust_env=False, transport=self._transport
                 ) as client,
                 client.stream(
-                    "POST", _ENDPOINT, json=payload, headers={"Authorization": f"Bearer {api_key}"}
+                    "POST",
+                    _ENDPOINT,
+                    json=payload,
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "X-Client-Request-Id": reservation.key,
+                    },
                 ) as response,
             ):
+                request_ids = response.headers.get_list("x-request-id")
+                if response.is_success or request_ids:
+                    if len(request_ids) != 1:
+                        raise HarnessError("invalid_provider_request_id")
+                    # Retain identity if a response arrives but usable accounting does not.
+                    reservation.bind_provider_request(request_ids[0])
                 response.raise_for_status()
                 body = bytearray()
                 async for chunk in response.aiter_bytes(chunk_size=8192):

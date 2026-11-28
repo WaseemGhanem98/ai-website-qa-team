@@ -317,6 +317,7 @@ async def test_openai_wire_adapter_and_paid_accounting_with_mock_transport(tmp_p
         response = next(script)
         return httpx.Response(
             200,
+            headers={"x-request-id": "req_" + request.headers["x-client-request-id"]},
             json={
                 "model": payload["model"],
                 "usage": {"prompt_tokens": 12, "completion_tokens": 4},
@@ -368,7 +369,10 @@ async def test_openai_failure_keeps_reservation_and_never_executes_actions(
 
     def handle(request):
         requests.append(request)
-        return httpx.Response(status, headers={"Location": "https://example.com"}, text="secret")
+        headers = {"Location": "https://example.com"}
+        if status == 200:
+            headers["x-request-id"] = "req_malformed_fixture"
+        return httpx.Response(status, headers=headers, text="secret")
 
     model = OpenAIModel(transport=httpx.MockTransport(handle), mock_credential="fake-key")
     harness, browser, assignment = setup(
