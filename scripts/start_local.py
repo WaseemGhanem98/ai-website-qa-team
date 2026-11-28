@@ -1,0 +1,274 @@
+"""Foreground supervisor for the offline shop, API and Web services."""
+
+import argparse
+import asyncio
+import fcntl
+import importlib.util
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import ExitStack, suppress
+from dataclasses import dataclass
+from http.client import HTTPConnection, HTTPException
+from pathlib import Path
+
+_LOOPBACK = "127.0.0.1"
+_PORTS = {"api": 8000, "shop": 8001, "admin": 8002, "web": 8003}
+_HEALTH = {
+    "api": ("/health", b"local-benchmark-only"),
+    "shop": ("/", "· QA Shop</title>".encode()),
+    "admin": ("/health", b'"defects"'),
+    "web": ("/login", b'name="username"'),
+}
+_ENV_NAMES = (
+    "PATH",
+    "HOME",
+    "LANG",
+    "LC_ALL",
+    "TMPDIR",
+    "XDG_CACHE_HOME",
+    "PLAYWRIGHT_BROWSERS_PATH",
+)
+
+
+@dataclass
+class Child:
+    process: subprocess.Popen[bytes]
+    name: str
+    log: Path
+
+    def check(self) -> None:
+        if (code := self.process.poll()) is not None:
+            raise RuntimeError(f"{self.name} exited with status {code}. See {self.log}.")
+
+
+def _args(argv: Sequence[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Start the scripted loopback QA application.")
+    for service, port in _PORTS.items():
+        parser.add_argument(f"--{service}-port", type=int, default=port)
+    parser.add_argument("--state-dir", type=Path, default=Path("var"))
+    parser.add_argument("--seed-cart", action="store_true", help="seed the Cart total defect")
+    args = parser.parse_args(argv)
+    ports = [getattr(args, f"{name}_port") for name in _PORTS]
+    if len(set(ports)) != len(ports) or not all(1 <= port <= 65535 for port in ports):
+        parser.error("API, shop, admin and web ports must be distinct and between 1 and 65535")
+    return args
+
+
+def _origin(port: int) -> str:
+    return f"http://{_LOOPBACK}:{port}"
+
+
+def _spawn(
+    name: str,
+    command: list[str],
+    env: Mapping[str, str],
+    log_dir: Path,
+    sockets: Sequence[socket.socket] = (),
+) -> Child:
+    log = log_dir / f"{name}.log"
+    with log.open("ab") as output:
+        process = subprocess.Popen(
+            [sys.executable, *command],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=output,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            pass_fds=tuple(listener.fileno() for listener in sockets),
+        )
+    return Child(process, name, log)
+
+
+def _shutdown(children: Sequence[Child]) -> None:
+    for child in children:
+        if child.process.poll() is None:
+            with suppress(ProcessLookupError):
+                os.killpg(child.process.pid, signal.SIGTERM)
+    deadline = time.monotonic() + 8
+    for child in children:
+        with suppress(subprocess.TimeoutExpired):
+            child.process.wait(timeout=max(0, deadline - time.monotonic()))
+    for child in children:
+        if child.process.poll() is None:
+            with suppress(ProcessLookupError):
+                os.killpg(child.process.pid, signal.SIGKILL)
+            child.process.wait()
+
+
+def _port(stack: ExitStack, name: str, port: int) -> socket.socket:
+    listener = stack.enter_context(socket.socket())
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        listener.bind((_LOOPBACK, port))
+        listener.listen(2048)
+    except OSError as error:
+        label = "API" if name == "api" else name.capitalize()
+        raise RuntimeError(
+            f"{label} port {port} cannot be bound on {_LOOPBACK}: {error.strerror}"
+        ) from error
+    return listener
+
+
+def _healthy(port: int, path: str, expected: bytes) -> bool:
+    # Fixed numeric loopback and direct HTTP. urllib proxy and redirect settings cannot apply.
+    conn = HTTPConnection(_LOOPBACK, port, timeout=0.3)
+    try:
+        conn.request("GET", path)
+        response = conn.getresponse()
+        return response.status == 200 and expected in response.read(128 * 1024)
+    except (OSError, HTTPException):
+        return False
+    finally:
+        conn.close()
+
+
+def _serve_single(name: str, sockets: list[socket.socket], args: list[str]) -> None:
+    import uvicorn
+
+    if name == "api":
+        config = uvicorn.Config("src.api.app:app", host=_LOOPBACK, workers=1, proxy_headers=False)
+    else:
+        from scripts.run_web import build_web, server_config
+
+        config = server_config(build_web(args), sockets[0].getsockname()[1])
+    uvicorn.Server(config).run(sockets=sockets)
+
+
+async def _serve_shop(sockets: list[socket.socket]) -> None:
+    import uvicorn
+
+    from benchmark.shop.app import create_shop, defects_from_env
+
+    shop = create_shop(defects_from_env())
+    await asyncio.gather(
+        *(
+            uvicorn.Server(uvicorn.Config(app, host=_LOOPBACK, proxy_headers=False)).serve(
+                sockets=[listener]
+            )
+            for app, listener in zip((shop.app, shop.admin), sockets, strict=True)
+        )
+    )
+
+
+def _serve(argv: list[str]) -> None:
+    name, *args = argv
+    count = 2 if name == "shop" else 1
+    with ExitStack() as stack:
+        sockets = [stack.enter_context(socket.socket(fileno=int(fd))) for fd in args[:count]]
+        if name == "shop":
+            asyncio.run(_serve_shop(sockets))
+        else:
+            _serve_single(name, sockets, args[count:])
+
+
+def _supervise(args: argparse.Namespace, stopping: Callable[[], bool]) -> None:
+    if sys.version_info[:2] != (3, 12) or any(
+        importlib.util.find_spec(name) is None
+        for name in ("fastapi", "uvicorn", "playwright", "httpx")
+    ):
+        raise RuntimeError("Set up the Python 3.12 dependencies first. See README.md.")
+    state = args.state_dir.resolve()
+    state.mkdir(parents=True, exist_ok=True)
+    children: list[Child] = []
+    ports = {name: getattr(args, f"{name}_port") for name in _PORTS}
+    env = {key: os.environ[key] for key in _ENV_NAMES if key in os.environ}
+    env.update(
+        QA_DB=str(state / "qa.sqlite3"),
+        QA_ARTIFACTS=str(state / "artifacts"),
+        QA_BENCHMARK_KIND="shop",
+        QA_BENCHMARK_URL=_origin(ports["shop"]),
+        BENCHMARK_DEFECTS="cart.total_ignores_quantity" if args.seed_cart else "",
+    )
+    logs = state / "logs"
+    with ExitStack() as stack:
+        lock = stack.enter_context((state / ".startup.lock").open("a"))
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise RuntimeError(f"A launcher already uses this state directory: {state}") from error
+        stack.callback(_shutdown, children)
+        with ExitStack() as reserved:
+            listeners = {name: _port(reserved, name, port) for name, port in ports.items()}
+            logs.mkdir(exist_ok=True)
+            browser = _spawn("chromium", ["-m", "scripts.check_browser"], env, logs)
+            children.append(browser)
+            deadline = time.monotonic() + 30
+            while browser.process.poll() is None and not stopping():
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(
+                        f"Sandboxed Chromium preflight timed out. See {browser.log}."
+                    )
+                time.sleep(0.1)
+            if stopping():
+                return
+            if browser.process.returncode != 0:
+                raise RuntimeError(f"Sandboxed Chromium could not launch. See {browser.log}.")
+
+            for name, names in (
+                ("shop", ("shop", "admin")),
+                ("api", ("api",)),
+                ("web", ("web",)),
+            ):
+                sockets = [listeners[item] for item in names]
+                command = ["-m", "scripts.start_local", "_serve", name]
+                command.extend(str(sock.fileno()) for sock in sockets)
+                if name == "web":
+                    command.extend(
+                        ["--api", _origin(ports["api"]), "--db", str(state / "web.sqlite3")]
+                    )
+                children.append(_spawn(name, command, env, logs, sockets))
+        services = children[1:]
+        pending = dict(_HEALTH)
+        deadline = time.monotonic() + 20
+        while pending and not stopping():
+            for child in services:
+                child.check()
+            for name, (path, expected) in tuple(pending.items()):
+                if _healthy(ports[name], path, expected):
+                    del pending[name]
+            if pending and time.monotonic() >= deadline:
+                raise RuntimeError(f"Health checks failed for {', '.join(pending)}. See {logs}.")
+            time.sleep(0.1)
+        if stopping():
+            return
+        for child in services:
+            child.check()
+        print(f"Web application ready at {_origin(ports['web'])}", flush=True)
+        print(f"Mode: scripted offline • Logs: {logs} • Stop with Ctrl-C.", flush=True)
+        while not stopping():
+            for child in services:
+                child.check()
+            time.sleep(0.15)
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    if argv[:1] == ["_serve"]:
+        _serve(argv[1:])
+        return 0
+    stopped = False
+
+    def stop(_signum: int, _frame: object) -> None:
+        nonlocal stopped
+        stopped = True
+
+    args = _args(argv)
+    signal.signal(signal.SIGINT, stop)
+    signal.signal(signal.SIGTERM, stop)
+    try:
+        _supervise(args, lambda: stopped)
+        if stopped:
+            print("Stopped local QA services.", flush=True)
+    except (RuntimeError, OSError) as error:
+        print(f"Startup failed: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
