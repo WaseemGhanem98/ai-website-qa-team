@@ -20,8 +20,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from starlette.responses import Response
 
+from benchmark.shop.controls import SHOP_CONTROLS
 from frontend.web.client import ApiError, ControlPlaneClient
 from frontend.web.users import LoginLimits, Session, UserStore
+from src.reporting.report import describe_action
 
 _COOKIE = "qa_session"
 _DEFAULT_LIMITS = LoginLimits()
@@ -531,11 +533,33 @@ def _job_summary(job: dict[str, Any], session: Session, state: str) -> str:
     return "".join(parts)
 
 
+def _readable_steps(journey: str, steps: list[str]) -> list[str]:
+    """Detector steps that name a shop control, written out as the actions it performs.
+
+    The scripted detector reports control names and model harnesses report
+    "Activate <control>"; both read as code to a participant. Anything that is not a
+    control of this job's journey is shown as written.
+    """
+    controls = SHOP_CONTROLS.get(journey, {})
+    readable: list[str] = []
+    for step in steps:
+        control = controls.get(step.removeprefix("Activate "))
+        if control is None:
+            readable.append(step)
+        else:
+            readable.extend(describe_action(action.model_dump()) for action in control)
+    return readable
+
+
 def _detector_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
     parts = []
     result = job.get("result")
     if result:
-        steps = "".join(f"<li>{escape(step)}</li>" for step in result["reproduction_steps"])
+        journey = str(job.get("request", {}).get("journey", ""))
+        steps = "".join(
+            f"<li>{escape(step)}</li>"
+            for step in _readable_steps(journey, result["reproduction_steps"])
+        )
         shots = "".join(
             f'<img alt="Screenshot {escape(Path(a).name)}" '
             f'src="/jobs/{job["id"]}/artifacts/{escape(Path(a).name)}">'
