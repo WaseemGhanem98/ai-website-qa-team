@@ -90,6 +90,10 @@ _SINK_HEAD_LIMIT = 16 * 1024
 _SINK_TIMEOUT_S = 5.0
 _SINK_TARGET_LIMIT = 2048
 _SINK_METHOD = re.compile(r"[A-Z]{1,16}")
+# Closing a socket with unread input makes TCP send a reset, which can destroy the refusal
+# before the client reads it. The sink half-closes and discards a bounded tail first.
+_SINK_DISCARD_LIMIT = 4 * 1024 * 1024
+_SINK_LINGER_S = 1.0
 
 ActionKind = Literal["navigate", "click", "fill", "select", "press", "observe", "screenshot"]
 Outcome = Literal["ok", "blocked", "error"]
@@ -735,6 +739,10 @@ class Gateway:
                 self._deny("unrouted_request", method, "unrouted", target)
             writer.write(_SINK_REFUSAL)
             await writer.drain()
+            if writer.can_write_eof():
+                writer.write_eof()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(_discard(reader, _SINK_DISCARD_LIMIT), _SINK_LINGER_S)
         except (ConnectionError, OSError):
             pass
         finally:
@@ -849,6 +857,15 @@ def _unrouted_request(head: bytes) -> tuple[str, str]:
     if target.startswith(("http://", "https://", "ws://", "wss://")):
         return method, target
     return method, "invalid:"
+
+
+async def _discard(reader: asyncio.StreamReader, limit: int) -> None:
+    """Read and drop input until EOF or until limit bytes have been dropped."""
+    while limit > 0:
+        chunk = await reader.read(min(limit, 64 * 1024))
+        if not chunk:
+            return
+        limit -= len(chunk)
 
 
 async def _close_page(page: Page) -> None:
