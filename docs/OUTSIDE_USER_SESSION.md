@@ -189,6 +189,16 @@ The operator's agent reran the setup and tasks 1 to 7 on main at `32f9d23`, afte
 - "Detector's raw output" on the Cart job listed 15 plain steps.
 - An interrupt to the launcher, as Ctrl-C sends, printed "Stopped local QA services." All four ports (8000 to 8003) stopped answering, and no launcher process was left.
 
+## Re-pin after #77 and #78 (2026-11-29, operator only)
+
+Main at `876ccb7` adds #77 (receipt replay check) and #78 (mock provider request identity). Neither changes the web tier or the setup. The agent ran tasks 1 to 7 with `./start.sh --seed-cart` on a local merge of the same two PRs. Its tree differs from `876ccb7` only in `docs/AGENT_DEVELOPMENT_LOG.md`.
+
+- The quickstart test passed.
+- Tasks 1 to 7 matched the earlier rehearsals. Cart reached `VERIFYING` at 2.1 s and `COMPLETED` with the finding at 6.3 s. Search completed at 2.1 s on the page. The raw output listed 15 plain steps.
+- Ctrl-C stopped all services.
+
+This is not outside-user evidence. Nobody else took part.
+
 ## Recording results
 
 For each task, record one of: done unaided, done with a hint (say what the hint was), or not done (say where they got stuck). Record the time from reading the task to done. Quote short answers to the questions, or paraphrase them.
@@ -203,7 +213,7 @@ Add a dev-log episode for each session. Label it as a real outside-user session,
 
 ## Blank session record
 
-Copy this block into the dev-log episode for each session and fill it in during the session. Leave a field empty rather than guess. The commit is main as rehearsed with the one-command launcher (#79) on 2026-11-29. If the session runs on a different commit, rerun setup step 1 on that commit first and write the new SHA here.
+Copy this block into the dev-log episode for each session and fill it in during the session. Leave a field empty rather than guess. The commit is main after #77 and #78, as rehearsed on 2026-11-29. If the session runs on a different commit, rerun setup step 1 on that commit first and write the new SHA here.
 
 ```text
 Record type:        real outside-user session (not a rehearsal)
@@ -212,7 +222,7 @@ Eligible:           not in the class, did not help build the project (yes / no)
 Consent given:      yes / no (if no, stop here)
 Date:
 Operator:
-Commit run:         32f9d23c43de079d1bb4be5ee1411e71a3c79018
+Commit run:         876ccb77358d5e6a57031adebd97a5fce6ba220f
 Quickstart check:   uv run pytest -q tests/integration/test_documented_quickstart.py -> (result)
 Task 5 rule:        any of the three screenshots counts / only one captioned "Verifier screenshot" counts
 
