@@ -5,8 +5,10 @@ import json
 import os
 import secrets
 import socket
+import ssl
 import struct
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,14 +21,18 @@ _IP_PROBES = (
     (socket.AF_INET6, socket.SOCK_STREAM, "::1"),
     (socket.AF_INET6, socket.SOCK_DGRAM, "::1"),
 )
+_FIXTURE_NAME = "broker-fixture.invalid"
+_certificate_case = "trusted"
+_TLS_REJECTION = 21
 _CHILD = """
 import hashlib
 import json
 import os
 import socket
+import ssl
 import sys
 
-destinations, private_path = json.loads(sys.argv[1])
+destinations, private_path, fixture_name, rejection = json.loads(sys.argv[1])
 secret = sys.stdin.buffer.read(32)
 if len(secret) != 32:
     raise RuntimeError("missing_synthetic_credential")
@@ -42,11 +48,80 @@ for family, kind, address, port in destinations:
                 client.sendto(b"local-probe", (address, port))
         except OSError:
             pass
-with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as client:
-    client.connect("/fixture/relay.sock")
-    client.sendall(hashlib.sha256(secret).digest())
+context = ssl.create_default_context(cafile="/fixture/ca.pem")
+try:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(3)
+        client.connect("/fixture/relay.sock")
+        with context.wrap_socket(client, server_hostname=fixture_name) as tls:
+            tls.sendall(hashlib.sha256(secret).digest())
+except ssl.SSLCertVerificationError:
+    raise SystemExit(rejection)
+
 print(json.dumps([os.stat("/proc/self/ns/net").st_ino, os.stat("/proc/self/ns/user").st_ino]))
 """
+
+
+def _make_certificate(directory: Path, stem: str, host: str) -> tuple[Path, Path]:
+    cert = directory / f"{stem}.pem"
+    key = directory / f"{stem}.key"
+    result = subprocess.run(
+        [
+            "/usr/bin/openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:P-256",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            f"/CN={host}",
+            "-addext",
+            f"subjectAltName=DNS:{host}",
+            "-keyout",
+            str(key),
+            "-out",
+            str(cert),
+        ],
+        env={},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=5,
+        check=False,
+    )
+    if result.returncode:
+        raise RuntimeError("fixture_tls_certificate_generation_failed")
+    return cert, key
+
+
+def _tls_fixture(directory: Path, ipc: Path) -> ssl.SSLContext:
+    name = "different-fixture.invalid" if _certificate_case == "wrong_host" else _FIXTURE_NAME
+    cert, key = _make_certificate(directory, "trusted", name)
+    (ipc / "ca.pem").write_bytes(cert.read_bytes())
+    if _certificate_case == "untrusted":
+        cert, key = _make_certificate(directory, "untrusted", name)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    return context
+
+
+def _read_fixture(listener: socket.socket, context: ssl.SSLContext) -> tuple[int, bytes, bool]:
+    with listener.accept()[0] as peer:
+        peer.settimeout(4)
+        size = struct.calcsize("3i")
+        _, uid, _ = struct.unpack(
+            "3i", peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, size)
+        )
+        try:
+            tls = context.wrap_socket(peer, server_side=True)
+        except ssl.SSLError:
+            # A failed handshake never reaches the fixture's application read.
+            return uid, b"", False
+        with tls, tls.makefile("rb") as stream:
+            return uid, stream.read(32), True
 
 
 def _hits(listeners: list[socket.socket]) -> int:
@@ -71,10 +146,11 @@ def probe() -> dict[str, int | bool]:
         private.write_text("synthetic-host-file")
         ipc = Path(temp) / "ipc"
         ipc.mkdir()
-        unix = sockets.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET))
+        unix = sockets.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
         unix.bind(str(ipc / "relay.sock"))
         unix.listen(1)
-        unix.settimeout(2)
+        unix.settimeout(6)
+        context = _tls_fixture(Path(temp), ipc)
 
         listeners = []
         destinations = []
@@ -99,39 +175,39 @@ def probe() -> dict[str, int | bool]:
             raise RuntimeError(f"baseline_ip_hits:{baseline_hits}")
 
         secret = secrets.token_bytes(32)
-        result = subprocess.run(
-            [
-                *detector_sandbox_command(),
-                "--ro-bind",
-                str(ipc),
-                "/fixture",
-                detector_python(),
-                "-I",
-                "-S",
-                "-c",
-                _CHILD,
-                json.dumps((destinations, str(private))),
-            ],
-            input=secret,
-            capture_output=True,
-            env={},
-            timeout=12,
-            check=False,
-        )
+        with ThreadPoolExecutor(max_workers=1) as server:
+            observed = server.submit(_read_fixture, unix, context)
+            result = subprocess.run(
+                [
+                    *detector_sandbox_command(),
+                    "--ro-bind",
+                    str(ipc),
+                    "/fixture",
+                    detector_python(),
+                    "-I",
+                    "-S",
+                    "-c",
+                    _CHILD,
+                    json.dumps((destinations, str(private), _FIXTURE_NAME, _TLS_REJECTION)),
+                ],
+                input=secret,
+                capture_output=True,
+                env={},
+                timeout=12,
+                check=False,
+            )
+            uid, payload, handshake_passed = observed.result()
         confined_hits = _hits(listeners)
         if confined_hits:
             raise RuntimeError(f"confined_ip_hits:{confined_hits}")
+        if result.returncode == _TLS_REJECTION:
+            if handshake_passed:
+                raise RuntimeError("fixture_tls_unexpected_handshake")
+            raise RuntimeError(f"fixture_tls_rejected:{len(payload)}")
         if result.returncode != 0:
             raise RuntimeError(f"broker_namespace_exit:{result.returncode}")
-
-        with unix.accept()[0] as peer:
-            peer.settimeout(2)
-            size = struct.calcsize("3i")
-            _, uid, _ = struct.unpack(
-                "3i", peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, size)
-            )
-            if peer.recv(33) != hashlib.sha256(secret).digest():
-                raise RuntimeError("synthetic_descriptor_receipt_mismatch")
+        if not handshake_passed or payload != hashlib.sha256(secret).digest():
+            raise RuntimeError("synthetic_descriptor_receipt_mismatch")
 
         child_net, child_user = json.loads(result.stdout)
         different_net = child_net != Path("/proc/self/ns/net").stat().st_ino
@@ -142,6 +218,7 @@ def probe() -> dict[str, int | bool]:
             "baseline_ip_hits": baseline_hits,
             "confined_ip_hits": confined_hits,
             "unix_hits": 1,
+            "tls_identity_verified": handshake_passed,
             "different_network_namespace": different_net,
             "different_user_namespace": different_user,
             "host_uid_from_unix_peer": uid,

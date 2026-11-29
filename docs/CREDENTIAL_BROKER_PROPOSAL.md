@@ -29,7 +29,7 @@ Waseem and Elad must confirm the final OS identities, credential injector, broke
 
 ## Broker-side namespace evidence on Ubuntu
 
-From the locked environment on the intended Ubuntu host:
+From the locked environment on the intended Ubuntu host with `/usr/bin/openssl`:
 
 ```bash
 uv run --offline --no-sync python -m scripts.offline_broker_boundary
@@ -37,6 +37,8 @@ uv run --offline --no-sync pytest -q -rs tests/control_plane/test_offline_broker
 ```
 
 The canary starts a separate process with a projected filesystem, fresh user and network namespaces, and one mounted Unix socket. A synthetic marker arrives via stdin. The receiver checks a proof-of-possession marker on the Unix socket, reads the kernel peer UID and reports only counters and numeric identities. The process cannot see the unmounted host fixture. Four working host endpoints (IPv4 and IPv6, TCP and UDP) count one baseline hit each, and zero hits from the confined process. The shared-network mutation produces four hits and the preflight rejects it.
+
+The local TLS fixture generates a fresh certificate, mounts only the public trust anchor, and checks the fixed reserved test hostname. The expected certificate passes. A trusted wrong-name certificate and a certificate outside the fixture trust root are rejected with zero application bytes delivered. TLS terminates at the local Unix fixture in this test.
 
 The user namespace maps back to the launcher's host UID. This demonstrates the broker side of a Unix-only path. The dedicated host identity, credential delivery, relay confinement, and TLS identity of the upstream server still need verification together.
 
