@@ -1399,3 +1399,16 @@ Review-only episode: the agent changed no code, so there is no red run. Human re
 **Files.** New receipt `docs/results/2026-11-29-demo-rehearsal-ae4decf.txt` (temporary paths replaced by `<tmp>`). `DEMO_PLAN.md` and `DEMO_RUN_SHEET.md` point at it.
 
 Documentation-only episode, so there is no red run. Human review: none yet.
+
+## Re-measuring when `VERIFYING` is on screen
+
+**Specification.** The `ae4decf` rehearsal (#90) reported that the job page showed `PENDING` at about 2 s and `COMPLETED` at about 8 s, and never `VERIFYING`. Step 1 of the run sheet asks the presenter to point at `VERIFYING`, so the agent measured it on main at `1707ca8`.
+
+**Commands and results (macOS, `./start.sh --seed-cart` on ports 8020 to 8023 with a scratch state directory and a disposable account).**
+
+- Polling `/jobs/{id}/status.json` every 0.1 s over four Cart checks: `RUNNING` at 0.1 s, `VERIFYING` from 1.4 to 1.8 s, `COMPLETED` at 4.2 to 4.8 s. So the web tier reports `VERIFYING` for about 3 s each time.
+- Watching the job page's state badge in headless Chromium over five Cart checks, with the page's own 2-second reload: `PENDING` at 0.1 s, `VERIFYING` at 2.1 s, `COMPLETED` at 6.1 to 6.2 s, on all five.
+
+**Finding.** `VERIFYING` is reliably on screen for about 4 s in a foreground page. The earlier miss was most likely in how the page was observed, for example screenshots taken at 2 s and 8 s or a hidden browser pane that reloads less often. That explanation was not tested. The run sheet now says to keep the window in front, and gives the measured times. No code changed.
+
+Documentation-only episode, so there is no red run. Human review: none yet.
