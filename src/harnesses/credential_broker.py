@@ -13,7 +13,13 @@ import httpx
 
 from src.control_plane.budget import Account
 from src.control_plane.usage_receipt import UsageScope
-from src.harnesses.broker_transport import MAX_BROKER_FRAME, SignedExchange, _read_frame
+from src.harnesses.broker_transport import (
+    BROKER_EXCHANGE_SECONDS,
+    MAX_BROKER_FRAME,
+    PROVIDER_REQUEST_SECONDS,
+    SignedExchange,
+    _read_frame,
+)
 from src.harnesses.contracts import HarnessError, ModelCall
 from src.harnesses.openai_model import OpenAIModel, chat_payload, decode_model_reply
 from src.harnesses.openai_receipt import attest_completion
@@ -32,6 +38,15 @@ def _read_private(path: Path) -> bytes:
         ):
             raise ValueError("broker_private_credential_permissions")
         return item.read(257)
+
+
+def _read_credential(path: Path) -> str:
+    """The provider credential: one printable ASCII token, with no whitespace."""
+    raw = _read_private(path)
+    if not all(0x21 <= byte <= 0x7E for byte in raw):
+        # Never echo the file: it holds the credential.
+        raise ValueError("broker_credential_not_a_token")
+    return raw.decode("ascii")
 
 
 class FixtureCredentialBroker:
@@ -66,7 +81,7 @@ class FixtureCredentialBroker:
             return
         self._busy = True
         try:
-            async with asyncio.timeout(15):
+            async with asyncio.timeout(BROKER_EXCHANGE_SECONDS):
                 exchange = SignedExchange(self._key, self._supervisor_uid)
                 await exchange.challenge(reader, writer)
                 request = exchange.verify_request(await _read_frame(reader))
@@ -89,7 +104,10 @@ class FixtureCredentialBroker:
                 )
                 async with (
                     httpx.AsyncClient(
-                        timeout=14, follow_redirects=False, trust_env=False, transport=transport
+                        timeout=PROVIDER_REQUEST_SECONDS,
+                        follow_redirects=False,
+                        trust_env=False,
+                        transport=transport,
                     ) as client,
                     client.stream(
                         "POST",
@@ -162,7 +180,7 @@ def _systemd_listener() -> socket.socket:
 async def _run(args: argparse.Namespace) -> None:
     broker = FixtureCredentialBroker(
         key=_read_private(args.key),
-        credential=_read_private(args.credential).decode("ascii"),
+        credential=_read_credential(args.credential),
         supervisor_uid=args.supervisor_uid,
         account=Account(args.tenant, args.job, args.run),
         project=args.project,

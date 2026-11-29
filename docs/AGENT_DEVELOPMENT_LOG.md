@@ -1386,3 +1386,42 @@ Review-only episode: the agent changed no code, so there is no red run. Human re
 The user authorized the exact d3161c0 synthetic administrator rehearsal and rollback. Reviewed the pinned service files and commands. Noninteractive sudo returned password required, so the local terminal wrapper stages the pinned Git snapshot, stops the fixture, tracks only newly created resources and prints a sanitized receipt. Its partial-account-creation rollback passed a mocked fault injection inside a disposable network namespace. No privileged changes were attempted.
 
 Broker IPC first failed to collect because the transport module did not exist. Implemented mutual nonce authentication, peer credentials, directive scope and one request per connection. A 3.12 startup failure exposed a newer asyncio socket cleanup argument. Switched to a validated systemd-activated listener for the broker, with a red/green fixture test. Connected the opt-in Cart worker to the signed transport and the actual fixed local relay, leaving the default worker unchanged. Before the accounting correction, an authenticated usage receipt was lost with a malformed action. The fixture reproduced the retained uncertain state. The broker now attests known usage separately and denies the defective action. Missing usage still retains the full hold. No human review on the wiring yet.
+
+## #89 review fixes: broker peer identity off Linux, credential file, timeout order
+
+**Specification.** On 2026-11-29 Elad took over the review and fixes that were waiting on Waseem. This branch, `fix/89-macos-peer-identity`, is cut from #89's head `8bb906f` and targets #89's branch. Nothing was pushed to Waseem's branch. It fixes the blocking item from the #89 review and two of its unconfirmed notes.
+
+**1. Peer identity off Linux (blocking).** `SignedExchange._check_peer` read `socket.SO_PEERCRED`, which exists only on Linux. On macOS, mypy failed and the exchange raised `AttributeError`.
+- *Test first.* `tests/control_plane/test_broker_peer_portability.py` runs on non-Linux hosts over a real `socketpair`. Both the broker's `challenge` and the supervisor's `request` must raise `ValueError("broker_peer_identity_unavailable")`, send no byte, and never call `before_write`, so the spend capability is never consumed.
+- *Red* (`uv run pytest -q --basetemp=/tmp/qa-t89 tests/control_plane/test_broker_peer_portability.py`): 2 failed, `AttributeError: module 'socket' has no attribute 'SO_PEERCRED'`. `uv run mypy` failed with `broker_transport.py:62: Module has no attribute "SO_PEERCRED"`.
+- *Fix.* A `sys.platform != "linux"` guard raises that `ValueError`. Callers already map `ValueError` to `broker_response_unavailable`.
+- *Green.* 2 passed. The Linux transport tests still skip here. mypy is clean (71 files). The red run doubles as the mutation check, since it is the code without the guard.
+
+**2. Credential file with a newline (note 3, unconfirmed).** The provider credential is now read by `_read_credential`, which accepts only printable ASCII with no whitespace. Otherwise it raises `broker_credential_not_a_token` and never echoes the file. The IPC key stays byte for byte, because it is 32 random bytes and any byte, a newline included, is valid.
+- *Red.* `ImportError` for the new names.
+- *Green.* 6 refusal cases, a clean token, and a raw key ending in `\n`.
+- *Mutation.* With the check skipped, 6 tests fail.
+
+**3. Timeout order (note 1, unconfirmed).** Both sides gave up at 15 s, so a charged reply could reach a supervisor that had stopped waiting. Now the broker gives up at 12 s and the provider request at 11 s. The supervisor stays at 15 s, the per-request ceiling `ModelRunPolicy` allows.
+- *Test.* `test_the_broker_gives_up_before_the_supervisor_does`.
+- *Mutation.* Setting the broker back to 15 s fails it.
+- *Not run here.* The behavioural Linux broker tests didn't run on macOS. CI on Ubuntu runs them.
+
+**Checks** (macOS, Python 3.12.12, `--basetemp=/tmp/qa-t89`).
+- `uv run pytest -q`: 499 passed, 53 skipped, 1 xfailed.
+- `uv run ruff check .` and `uv run ruff format --check .`: clean (207 files).
+- `uv run mypy`: no issues in 71 source files.
+
+A first full run had failures because `uv sync` had built this worktree's environment on Python 3.14:
+- `test_offline_startup` failed, since `scripts.start_local` requires 3.12.
+- A verifier test also failed once. It passed when rerun alone.
+
+After `uv sync -p 3.12` the suite was clean.
+
+**Not changed.**
+- *Note 2.* The broker has no request limit of its own. That matches the design, where only the supervisor's budget limits spend.
+- *Note 4.* The activation ledger's "approved for d3161c0" wording waits for Elad's decision.
+
+**gstack.** `/review` was not run; I reviewed the diff by hand.
+
+**Human review.** None yet.

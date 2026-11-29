@@ -5,7 +5,11 @@ from pathlib import Path
 from typing import Any, cast
 
 from src.control_plane.usage_receipt import UsageReceipt, UsageScope
-from src.harnesses.broker_transport import MAX_BROKER_FRAME, SignedExchange
+from src.harnesses.broker_transport import (
+    MAX_BROKER_FRAME,
+    SUPERVISOR_EXCHANGE_SECONDS,
+    SignedExchange,
+)
 from src.harnesses.budgeted_model import BrokerReceiptPolicy, consume_reserved_call
 from src.harnesses.contracts import HarnessError, JsonObject, ModelCall
 from src.harnesses.openai_model import OpenAIModel
@@ -42,7 +46,7 @@ class BrokeredOpenAIModel:
             project=self.receipts.project,
         )
         try:
-            async with asyncio.timeout(15):
+            async with asyncio.timeout(SUPERVISOR_EXCHANGE_SECONDS):
                 reader, writer = await asyncio.open_unix_connection(
                     self._path, limit=MAX_BROKER_FRAME
                 )
