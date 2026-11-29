@@ -1235,3 +1235,54 @@ All seven tasks worked, with the same page text as the earlier rehearsals:
 An interrupt sent to the launcher's Python process, as Ctrl-C would send, printed "Stopped local QA services.", and all four ports stopped answering.
 
 The protocol's setup now starts from an empty `var/`, creates the account, then runs `./start.sh --seed-cart`, and keeps the three-terminal commands as a fallback. The blank session record is re-pinned to `32f9d23`. Documentation-only change, so there is no red test. Not done: the participant session, which Elad will run. Human review: none. Elad told the agent to merge once all needed tests pass.
+
+## Exact-host live-agent preflight
+
+Refreshed the current main and PRs #55 and #57 after Waseem pulled through #76. No joint approval for live credentials, egress, production transport or web operator delegation was recorded. The newer Web commits retain the scripted label and do not modify the launch or ledger paths. No credentials were read and no provider or real Codex executable was used. Gstack was unavailable, so the work used manual test-first, focused verification and diff review.
+
+Receipt replay red: `pytest -q tests/control_plane/test_first_model_policy.py -k 'receipt_digest or concurrent_reconciliation'` showed that two reservations could be settled with the same digest, including across a ledger reopen. Green: the existing immediate SQLite transaction now serializes digest admission and settlement. The losing reservation and its audit fields remain unchanged. Focused policy and governance tests passed 15 cases. The guard detects an identical digest. It neither authenticates provider evidence nor enables a live reconciler. The shared accounting change awaits joint review.
+
+Exact Ubuntu host: systemd transient user services enforced PID, memory, CPU and runtime controls on disposable canaries. The service launch context could not map a user namespace or start native sandboxed Chromium. A transient scope retained the working AppArmor context. The 128-task proposal hit the kernel limit and failed seven offline acceptance cases. The 256-task offline test scope with 2 GiB and one CPU passed 46 tests with zero skips, peaking at 163 tasks and 356,315,136 bytes. Separate principal, egress policy and authenticated upstream evidence are still blockers. See [the host report](EXACT_HOST_LIVE_PREFLIGHT.md). **NOT READY FOR API KEY.**
+
+## Activation iteration: request correlation and worker identity
+
+Built on #77 rather than duplicating its reconciliation digest guard. The mock-only wire adapter now sends the ledger reservation ID as `X-Client-Request-Id` and binds the normalized upstream identifier digest to the existing provider, model, attempt and run row. The provider-scoped unique index rejects reuse, and malformed, missing or replayed evidence leaves the hold uncertain. Provider identity never enters the worker IPC result. The upstream reference describes correlation headers, which are not billing authentication: https://developers.openai.com/api/reference/overview#debugging-requests.
+
+Red: four request-identity tests failed before the fix. A separate 503 case reproduced loss of an available upstream identity. On independent review, preserved the malformed-body fixture without bypassing the new header check and retained valid upstream identity even when an HTTP failure keeps the hold uncertain. The lease guard also checks the supplied worker against persisted ownership and verifies the job's worker matches its attempt. Two synthetic mismatch tests reproduced the prior worker binding gap. Joint review remains required for shared accounting and authorization. Real provider execution stays disabled.
+
+## Review and integration of Waseem's open PRs (2026-11-29)
+
+**Specification.** Elad said that Waseem is out of reach this week and that Elad is responsible for the December 4 demo. He asked the agent to review all of Waseem's open PRs, merge them into main and test the result. Waseem did not take part in this review. No human review of the code occurred beyond Elad's instruction.
+
+**Triage of the nine open PRs.**
+
+- #15, #16, #29, #30, #31 and #33 date from 2026-11-22 and 2026-11-23, and five of the six target older stacked branches. `docs/REPOSITORY_CONSOLIDATION.md` lists each one as carried into main through #67 and says not to replay historical ports.
+  - Every file they touch exists on main.
+  - All 44 test functions they add are defined on main.
+  - None of their diffs applies to main any more.
+  - The agent did not merge them; doing so would replay superseded code.
+- #55's head commit is already an ancestor of main.
+- #77 and #78 carry new work. #78 is stacked on #77.
+
+**Review of #77 (`9d3375f`).** `BudgetLedger.reconcile` now rejects a receipt digest already attached to another reservation, with `reconciliation_receipt_replayed`. The check runs inside `policy_db.transaction`, which opens with `BEGIN IMMEDIATE`, so concurrent reconcilers are serialized before the check. The tests cover a reopened database and two threads racing for one receipt. The rest is documentation of Waseem's Ubuntu host evidence. Suggestion, not a blocker: a unique index on `receipt_sha256` would add database-level defense.
+
+**Review of #78 (`7ee0822`).**
+
+- `live_attempt` now also requires the attempt's and the job's persisted worker names to match. Both columns already exist in `store.py`.
+- `BudgetedModel` passes a `ReservedCall` to the OpenAI mock adapter. The adapter sends the reservation key as `X-Client-Request-Id` and binds the SHA-256 of a single `x-request-id` to the hold. A partial unique index on `(provider, provider_request_sha256)` rejects replays as `provider_request_replayed`.
+- A missing, malformed or replayed request ID, or a failed response, leaves the hold uncertain.
+- `consume_reserved_call` has one caller, which the PR updates.
+
+No defects found.
+
+**Integration.** Merging #77 into main conflicted only in this log, where both sides had appended entries; both were kept. #78 then merged cleanly. The agent could not push to Waseem's branches, so it integrated both on `integration/waseem-77-78`.
+
+**Tests on the combined tree.**
+
+- Ruff lint, Ruff format and mypy passed.
+- On macOS the full suite reported 432 passed, 40 skipped, 1 strict XFAIL and 28 failed. All 28 are `AF_UNIX path too long` errors in `tests/control_plane/test_mock_broker.py`: the 23 known ones plus #78's five new broker tests.
+- `uv run pytest -q tests/control_plane/test_mock_broker.py tests/control_plane/test_attempt_binding.py tests/control_plane/test_first_model_policy.py --basetemp=<short /tmp path>` passed all 40 tests. The macOS failures come from pytest's long temporary path, not from the code.
+- `scripts.demo_check` passed: 19 passed and the approved Linux parent-death skip. The seeded scenario was verified, and the clean one stayed `not_reproduced`.
+- The outside-user tasks 1 to 7 with `./start.sh --seed-cart` matched the earlier rehearsals. Cart was verified at 6.3 s.
+
+Not run here: Linux namespace tests and `demo_check --isolated`, which need Waseem's Ubuntu host.

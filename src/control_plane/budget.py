@@ -70,7 +70,12 @@ class BudgetLedger:
             columns = {row["name"] for row in db.execute("PRAGMA table_info(budget_reservations)")}
             if "attempt_number" not in columns:
                 db.execute("ALTER TABLE budget_reservations ADD COLUMN attempt_number INTEGER")
-            for field in ("approval_id", "reconciled_by", "receipt_sha256"):
+            for field in (
+                "approval_id",
+                "reconciled_by",
+                "receipt_sha256",
+                "provider_request_sha256",
+            ):
                 if field not in columns:
                     db.execute(f"ALTER TABLE budget_reservations ADD COLUMN {field} TEXT")
             db.execute(
@@ -78,6 +83,11 @@ class BudgetLedger:
             )
             db.execute(
                 "CREATE INDEX IF NOT EXISTS budget_by_run ON budget_reservations(tenant, run)"
+            )
+            db.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS budget_by_provider_request "
+                "ON budget_reservations(provider, provider_request_sha256) "
+                "WHERE provider_request_sha256 IS NOT NULL"
             )
 
     def configure(self, account: Account, *, job_cap: int, run_cap: int | None = None) -> None:
@@ -206,6 +216,22 @@ class BudgetLedger:
             if change.rowcount != 1:
                 raise BudgetError("invalid_reservation_transition")
 
+    def bind_provider_request(self, key: str, request_sha256: str) -> None:
+        """Bind one upstream identifier to an uncertain hold through the trusted adapter."""
+        if not re.fullmatch(r"[0-9a-f]{64}", request_sha256):
+            raise BudgetError("invalid_provider_request_digest")
+        with transaction(self.path) as db:
+            row = self._row(db, key)
+            if row["state"] != "uncertain" or row["provider_request_sha256"] is not None:
+                raise BudgetError("invalid_reservation_transition")
+            try:
+                db.execute(
+                    "UPDATE budget_reservations SET provider_request_sha256=?,updated=? WHERE id=?",
+                    (request_sha256, time(), key),
+                )
+            except sqlite3.IntegrityError:
+                raise BudgetError("provider_request_replayed") from None
+
     def settle(self, key: str, *, input_tokens: int, output_tokens: int) -> int:
         with transaction(self.path) as db:
             row = self._row(db, key)
@@ -235,6 +261,16 @@ class BudgetLedger:
                 account.run,
             ):
                 raise BudgetError("reconciliation_scope_mismatch")
+            # This write transaction serializes digest admission and settlement even
+            # when different reservations are reconciled by different processes.
+            if (
+                db.execute(
+                    "SELECT 1 FROM budget_reservations WHERE receipt_sha256=? AND id<>? LIMIT 1",
+                    (receipt_sha256, key),
+                ).fetchone()
+                is not None
+            ):
+                raise BudgetError("reconciliation_receipt_replayed")
             cost = self._settle(db, row, key, input_tokens, output_tokens)
             db.execute(
                 "UPDATE budget_reservations SET reconciled_by=?,receipt_sha256=? WHERE id=?",

@@ -94,3 +94,64 @@ def test_model_requester_cannot_approve_its_own_grant(tmp_path):
     key = approvals.request(grant.policy.scope(account, attempt, rates, 20, 5), ttl_seconds=10)
     with pytest.raises(ApprovalError, match="requester_cannot_approve"):
         approvals.decide(key, tenant=account.tenant, actor=attempt.worker, decision="approved")
+
+
+def test_receipt_digest_cannot_settle_two_reservations_after_restart(tmp_path):
+    _, ledger, account, attempt, rates, grant, _ = launch(tmp_path)
+    first = ledger.reserve(account, rates, 20, 5, attempt=attempt, approval=grant)
+    second = ledger.reserve(account, rates, 20, 5, attempt=attempt, approval=grant)
+    receipt = "a" * 64
+    assert (
+        ledger.reconcile(
+            first,
+            account,
+            actor="operator",
+            receipt_sha256=receipt,
+            input_tokens=3,
+            output_tokens=2,
+        )
+        == 8
+    )
+
+    reopened = BudgetLedger(ledger.path)
+    with pytest.raises(BudgetError, match="reconciliation_receipt_replayed"):
+        reopened.reconcile(
+            second,
+            account,
+            actor="operator",
+            receipt_sha256=receipt,
+            input_tokens=3,
+            output_tokens=2,
+        )
+    assert reopened.state(second) == "uncertain"
+    assert reopened.reconciliation(second) == (None, None)
+    assert reopened.totals(account) == (53, 53)
+
+
+def test_concurrent_reconciliation_has_one_winner_per_receipt(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    _, ledger, account, attempt, rates, grant, _ = launch(tmp_path)
+    keys = [
+        ledger.reserve(account, rates, 20, 5, attempt=attempt, approval=grant) for _ in range(2)
+    ]
+
+    def reconcile(key):
+        try:
+            return ledger.reconcile(
+                key,
+                account,
+                actor="operator",
+                receipt_sha256="b" * 64,
+                input_tokens=3,
+                output_tokens=2,
+            )
+        except BudgetError as error:
+            return str(error)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(reconcile, keys))
+    assert results.count(8) == 1
+    assert results.count("reconciliation_receipt_replayed") == 1
+    assert sorted(ledger.state(key) for key in keys) == ["settled", "uncertain"]
+    assert ledger.totals(account) == (53, 53)

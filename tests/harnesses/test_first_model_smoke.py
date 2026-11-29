@@ -69,6 +69,7 @@ async def test_single_cart_smoke_with_mock_provider_transport(
         turns.append(name)
         return httpx.Response(
             200,
+            headers={"x-request-id": "req_" + request.headers["x-client-request-id"]},
             json={
                 "model": payload["model"],
                 "choices": [
