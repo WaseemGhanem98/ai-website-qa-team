@@ -43,17 +43,7 @@ class OpenAIModel:
         api_key = self._mock_credential
         if not api_key:
             raise HarnessError("provider_not_configured")
-        payload = {
-            "model": _MODEL,
-            "messages": [{"role": "system", "content": system}, *history],
-            "tools": tools,
-            "tool_choice": "required",
-            "parallel_tool_calls": False,
-            "max_completion_tokens": self.pricing.max_output_tokens,
-            "service_tier": "default",
-            "reasoning_effort": "none",
-            "store": False,
-        }
+        payload = chat_payload(system, history, tools)
         try:
             async with (
                 httpx.AsyncClient(
@@ -86,27 +76,45 @@ class OpenAIModel:
         except httpx.HTTPError:
             raise HarnessError("provider_request_failed") from None
 
-        try:
-            data = json.loads(body, object_pairs_hook=_unique_keys)
-            choices = data["choices"]
-            if data["model"] != _MODEL or len(choices) != 1:
-                raise ValueError
-            choice = choices[0]
-            message = choice["message"]
-            calls = message["tool_calls"]
-            if (
-                choice["finish_reason"] != "tool_calls"
-                or message.get("refusal")
-                or len(calls) != 1
-                or calls[0]["type"] != "function"
-            ):
-                raise ValueError
-            function = calls[0]["function"]
-            return ModelCall(
-                name=function["name"],
-                arguments=function["arguments"],
-                input_tokens=data["usage"]["prompt_tokens"],
-                output_tokens=data["usage"]["completion_tokens"],
-            )
-        except (AttributeError, KeyError, IndexError, TypeError, ValueError):
-            raise HarnessError("malformed_provider_response") from None
+        return decode_model_reply(body)
+
+
+def chat_payload(system: str, history: list[JsonObject], tools: list[JsonObject]) -> JsonObject:
+    return {
+        "model": _MODEL,
+        "messages": [{"role": "system", "content": system}, *history],
+        "tools": tools,
+        "tool_choice": "required",
+        "parallel_tool_calls": False,
+        "max_completion_tokens": OpenAIModel.pricing.max_output_tokens,
+        "service_tier": "default",
+        "reasoning_effort": "none",
+        "store": False,
+    }
+
+
+def decode_model_reply(body: bytes | bytearray) -> ModelCall:
+    try:
+        data = json.loads(body, object_pairs_hook=_unique_keys)
+        choices = data["choices"]
+        if data["model"] != _MODEL or len(choices) != 1:
+            raise ValueError
+        choice = choices[0]
+        message = choice["message"]
+        calls = message["tool_calls"]
+        if (
+            choice["finish_reason"] != "tool_calls"
+            or message.get("refusal")
+            or len(calls) != 1
+            or calls[0]["type"] != "function"
+        ):
+            raise ValueError
+        function = calls[0]["function"]
+        return ModelCall(
+            name=function["name"],
+            arguments=function["arguments"],
+            input_tokens=data["usage"]["prompt_tokens"],
+            output_tokens=data["usage"]["completion_tokens"],
+        )
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+        raise HarnessError("malformed_provider_response") from None

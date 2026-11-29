@@ -47,3 +47,18 @@ The user namespace maps back to the launcher's host UID. This demonstrates the b
 For a synchronous response, the proposed broker verifies the approved hostname over TLS and couples the response received on that connection to the one live reservation. Usage settlement requires complete token counts, the fixed model, the unique upstream request ID and the broker's authenticated connection context. Connection loss or missing evidence leaves the original hold in place. The provider request ID supports correlation.
 
 The documented [completions usage](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/completions) and [costs](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/costs) APIs provide time buckets grouped by project or API key. Their documented response schemas do not identify an individual request. Use them for an operator's aggregate reconciliation. They cannot authorize releasing a particular uncertain hold under the current contract. Keep any organization-level reporting authority outside the broker and detector. If the provider supplies no authenticated per-request evidence after an interruption, record the unresolved hold and stop further requests under the exhausted authorization.
+
+## Supervisor integration with a socket-activated broker
+
+`BrokeredCartWorker` opts into the existing isolated detector, Browser Gateway, and verifier routing with just the three public Cart controls. The supervisor keeps the provider credential out of its process and invokes `BrokeredOpenAIModel` over an operator-supplied Unix path. Linux peer credentials identify the listener and the connecting supervisor. The listener's identity is the system manager for a system-created socket. Fresh client and server nonces authenticate the listener and the response under the separately provisioned broker key. The supervisor rechecks its durable send authorization after the challenge and immediately before writing model inputs.
+
+The separate credential process accepts exactly one listening Unix descriptor from socket activation. Its fixture transport fixes the HTTPS hostname and request path, validates the fixture CA, and uses a fixed Unix relay with retries and redirects disabled. The synthetic credential file must be private and owned by the broker process. Known usage is signed independently of action parsing. An invalid action can therefore fail while retaining its authenticated charge. A missing or invalid receipt leaves the full hold and produces no action.
+
+Run the full synthetic path on the Ubuntu host:
+
+```bash
+uv run --offline --no-sync --no-env-file pytest -q -rs \
+  tests/control_plane/test_broker_transport.py tests/integration/test_brokered_cart_transport.py
+```
+
+The integration fixture runs a separate socket-activated process, the systemd proxy, a local HTTPS endpoint, Chromium, and the independent signed verifier. The launcher uses the test runner's UID. Dedicated system-manager identities and the actual provider pin still need their acceptance evidence. The new broker command is fixture-only and rejects non-synthetic credentials. Live host configuration and a specific paid run require separate authorization.
