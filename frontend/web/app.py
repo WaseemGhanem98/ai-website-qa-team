@@ -1,16 +1,23 @@
-"""Server-rendered web tier: login, tenant-scoped jobs, progress, cancel, result and screenshots.
+"""Server-rendered web tier: login, tenant-scoped jobs, progress, cancel, result and screenshots,
+and, for configured operators, the control plane's approval queue (#7).
 
 Users never reach the control-plane API directly. This app authenticates them, records which
 tenant owns each job, and answers 404 for anything another tenant owns. The target is fixed by
 the operator; no form field can change it.
+
+Operators are the users named in `operator_tokens`, each with their own API bearer token, so the
+API's audit names the person who decided. The token stays on this server: the browser only ever
+holds the session cookie and the CSRF token. Before every approval page or decision, the web tier
+asks the API whose token it is, and goes on only if that tenant and actor are the logged-in user's
+tenant and username. The API must then be a fixed loopback origin.
 """
 
 import hashlib
 import hmac
 import re
 import time
-from collections.abc import Awaitable, Callable
-from datetime import datetime
+from collections.abc import Awaitable, Callable, Mapping
+from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
 from typing import Any
@@ -22,12 +29,15 @@ from starlette.responses import Response
 
 from benchmark.shop.controls import SHOP_CONTROLS
 from frontend.web.client import ApiError, ControlPlaneClient
+from frontend.web.operators import valid_token
 from frontend.web.users import LoginLimits, Session, UserStore
 from src.reporting.report import describe_action
 
 _COOKIE = "qa_session"
 _DEFAULT_LIMITS = LoginLimits()
 _JOB = re.compile(r"[0-9a-f]{32}")
+_APPROVAL = re.compile(r"[0-9a-f]{32}")
+_DECISIONS = ("approved", "denied")
 _SCREENSHOT = re.compile(r"[A-Za-z0-9_-]{1,64}\.png")
 _ACTIVE = {"PENDING", "RUNNING"}
 # Rehearsals saw the report 3 to 12 s after the detector; two minutes means the verifier
@@ -62,8 +72,12 @@ def create_web(
     clock: Callable[[], float] = time.time,
     login_limits: LoginLimits = _DEFAULT_LIMITS,
     verification_timeout_seconds: float = _VERIFICATION_LIMIT_SECONDS,
+    operator_tokens: Mapping[str, str] | None = None,
 ) -> FastAPI:
     api = ControlPlaneClient(api_url)
+    operators = _operator_tokens(operator_tokens or {})
+    if operators and not api.loopback:
+        raise ValueError("operator_api_not_loopback")
     root = artifacts.resolve()
     # The API's shop verifier writes under <artifacts>/verification (src/api/app.py).
     verifier_root = (verification_artifacts or artifacts / "verification").resolve()
@@ -98,10 +112,13 @@ def create_web(
         meta = '<meta http-equiv="refresh" content="2">' if refresh else ""
         nav = ""
         if session is not None:
+            approvals = (
+                '<a href="/approvals">Approvals</a> ' if session.user.username in operators else ""
+            )
             nav = (
                 f'<span class="who">{escape(session.user.username)} · '
                 f"{escape(session.user.tenant)}</span>"
-                ' <a href="/jobs">Jobs</a> <a href="/jobs/new">New job</a> '
+                f' <a href="/jobs">Jobs</a> <a href="/jobs/new">New job</a> {approvals}'
                 f'<form class="inline" method="post" action="/logout">{_csrf(session)}'
                 '<button type="submit">Log out</button></form>'
             )
@@ -368,7 +385,192 @@ def create_web(
             return not_found(session)
         return Response(content, media_type="image/png")
 
+    if operators:
+        _approval_routes(app, api, users, operators, page, to_login, csrf_ok, clock)
     return app
+
+
+def _operator_tokens(configured: Mapping[str, str]) -> dict[str, str]:
+    """Username -> that operator's own API bearer token. Same token rules as the API's."""
+    tokens = dict(configured)
+    for username, token in tokens.items():
+        if not username or not valid_token(token):
+            raise ValueError("invalid_operator_token")
+    return tokens
+
+
+def _approval_routes(
+    app: FastAPI,
+    api: ControlPlaneClient,
+    users: UserStore,
+    operators: Mapping[str, str],
+    page: Callable[..., HTMLResponse],
+    to_login: Callable[[], RedirectResponse],
+    csrf_ok: Callable[[Session, dict[str, str]], bool],
+    clock: Callable[[], float],
+) -> None:
+    """The operator queue. Every decision goes through the API with the operator's own token."""
+
+    def refused(session: Session, status: int, message: str) -> HTMLResponse:
+        return page(
+            "Approvals",
+            f'<p class="err" role="alert">{escape(message)}</p>',
+            session,
+            status=status,
+        )
+
+    def misconfigured(session: Session) -> HTMLResponse:
+        # The token is someone else's, or another tenant's: show nothing, decide nothing.
+        return refused(session, 502, "The approval service is misconfigured for your account.")
+
+    async def bound(session: Session, bearer: str) -> bool:
+        """True only if the API maps this token to the logged-in user's tenant and username."""
+        identity = await api.identity(bearer)
+        return identity == {"tenant": session.user.tenant, "actor": session.user.username}
+
+    async def pending(session: Session, bearer: str) -> list[dict[str, Any]] | None:
+        """The operator's pending approvals, or None if the token isn't theirs."""
+        if not await bound(session, bearer):
+            return None
+        items = await api.pending_approvals(bearer)
+        if any(item["scope"]["tenant"] != session.user.tenant for item in items):
+            return None  # the API disagrees with its own identity answer
+        return items
+
+    def operator(request: Request) -> tuple[Session | None, str | None]:
+        session = users.session(request.cookies.get(_COOKIE))
+        if session is None:
+            return None, None
+        return session, operators.get(session.user.username)
+
+    @app.get("/approvals")
+    async def approvals(request: Request) -> Response:
+        session, bearer = operator(request)
+        if session is None:
+            return to_login()
+        if bearer is None:
+            return page("Not found", "<p>No such page.</p>", session, status=404)
+        try:
+            items = await pending(session, bearer)
+        except ApiError:
+            return refused(session, 502, "The approval service is unavailable.")
+        if items is None:
+            return misconfigured(session)
+        return page("Approvals", _pending_body(items, session, users, clock()), session)
+
+    @app.post("/approvals/{key}/decision")
+    async def decide(request: Request, key: str) -> Response:
+        session, bearer = operator(request)
+        if session is None:
+            return to_login()
+        if bearer is None or not _APPROVAL.fullmatch(key):
+            return page("Not found", "<p>No such approval.</p>", session, status=404)
+        form = await _form(request)
+        if not csrf_ok(session, form):
+            return refused(session, 403, "Your form expired. Reload and try again.")
+        decision = form.get("decision", "")
+        if decision not in _DECISIONS:
+            return refused(session, 422, "Choose approve or deny.")
+        try:
+            # The API decides as the token's identity, so check that identity before acting.
+            if not await bound(session, bearer):
+                return misconfigured(session)
+            decided = await api.decide(bearer, key, decision)
+        except ApiError as error:
+            return _decision_error(error, session, refused)
+        if decided["scope"]["tenant"] != session.user.tenant:
+            return misconfigured(session)
+        return RedirectResponse(f"/approvals/{key}", status_code=303)
+
+    @app.get("/approvals/{key}")
+    async def history(request: Request, key: str) -> Response:
+        session, bearer = operator(request)
+        if session is None:
+            return to_login()
+        if bearer is None or not _APPROVAL.fullmatch(key):
+            return page("Not found", "<p>No such approval.</p>", session, status=404)
+        try:
+            if not await bound(session, bearer):
+                return misconfigured(session)
+            events = await api.approval_history(bearer, key)
+        except ApiError as error:
+            if error.status == 404:
+                return page("Not found", "<p>No such approval.</p>", session, status=404)
+            return refused(session, 502, "The approval service is unavailable.")
+        rows = "".join(
+            f"<tr><td>{escape(event['event'])}</td><td>{escape(event['actor'])}</td>"
+            f"<td><code>{_utc(event['utc_epoch'])}</code></td></tr>"
+            for event in events
+        )
+        body = (
+            "<table><tr><th>Event</th><th>By</th><th>When (UTC)</th></tr>"
+            f'{rows}</table><p><a href="/approvals">Back to approvals</a></p>'
+        )
+        return page(f"Approval {key[:12]}", body, session)
+
+
+def _decision_error(
+    error: ApiError, session: Session, refused: Callable[[Session, int, str], HTMLResponse]
+) -> HTMLResponse:
+    if error.status == 404:
+        return refused(session, 404, "No such approval.")
+    if error.status == 403 and error.detail == "requester_cannot_approve":
+        return refused(session, 403, "You requested this action, so someone else must approve it.")
+    if error.status == 409:
+        message = {
+            "expired": "This request expired before your decision.",
+            "attempt_inactive": "The job's attempt is no longer running, so the request was "
+            "withdrawn.",
+        }.get(error.detail, "This request was already decided.")
+        return refused(session, 409, message)
+    # No answer, or one we don't know: the decision may or may not have been recorded.
+    return refused(
+        session,
+        502,
+        "The approval service did not confirm your decision. "
+        "Check this request's history before deciding again.",
+    )
+
+
+def _pending_body(
+    items: list[dict[str, Any]], session: Session, users: UserStore, now: float
+) -> str:
+    if not items:
+        return "<p>No approvals are waiting.</p>"
+    rows = []
+    for item in items:
+        scope = item["scope"]
+        key = escape(item["id"])
+        job = escape(scope["job"])
+        job_cell = (
+            f'<a href="/jobs/{job}">{job[:12]}</a>'
+            if _JOB.fullmatch(scope["job"]) and users.owns(session.user, scope["job"])
+            else f"<code>{job[:12]}</code>"
+        )
+        remaining = int(item["expires_at"] - now)
+        expiry = f"expires in {remaining} s" if remaining > 0 else "expired"
+        buttons = "".join(
+            f'<form class="inline" method="post" action="/approvals/{key}/decision">'
+            f'{_csrf(session)}<input type="hidden" name="decision" value="{value}">'
+            f'<button type="submit">{"Approve" if value == "approved" else "Deny"}</button></form>'
+            for value in _DECISIONS
+        )
+        rows.append(
+            f'<tr><td><a href="/approvals/{key}">{key[:12]}</a></td><td>{job_cell}</td>'
+            f"<td>{escape(scope['worker'])} · attempt {int(scope['attempt'])}</td>"
+            f"<td><code>{escape(scope['action'])}</code> on <code>{escape(scope['resource'])}"
+            f"</code></td><td>${int(scope['amount_microusd']) / 1_000_000:.6f}</td>"
+            f"<td>{expiry}</td><td>{buttons}</td></tr>"
+        )
+    return (
+        "<p>Each decision is recorded under your name. Requests expire on their own.</p>"
+        "<table><tr><th>Request</th><th>Job</th><th>Worker</th><th>Action</th>"
+        "<th>Amount</th><th>Expiry</th><th></th></tr>" + "".join(rows) + "</table>"
+    )
+
+
+def _utc(epoch: float) -> str:
+    return datetime.fromtimestamp(float(epoch), UTC).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _evidence(finding: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
