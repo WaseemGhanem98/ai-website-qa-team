@@ -5,6 +5,27 @@ Waseem Ghanem and Elad Hirsh
 
 The local web application runs Login, Search and Cart checks against a synthetic shop. A FastAPI control plane dispatches supervised workers, and an independent verifier checks candidates in a fresh Chromium context. The signed gate controls which findings appear in the report. The supported demo uses scripted detectors and requires no provider credentials.
 
+## Start the offline web application
+
+Set up the locked environment and browser once, then launch the shop, API, and web tier together.
+
+```bash
+uv sync --frozen --python 3.12
+uv run playwright install chromium
+uv run --offline --no-sync python -m frontend.web.users alice --tenant team-a
+./start.sh --seed-cart
+```
+
+Open the URL printed after the service health checks pass. By default it is
+[http://127.0.0.1:8003](http://127.0.0.1:8003). The user setup command is needed only once for
+each account. The seeded Cart demo uses the scripted detector. Omit `--seed-cart` for a clean shop.
+
+The launcher runs in the foreground. Press Ctrl-C to stop its services. Logs and persistent data
+are under `var/` by default. If a port is occupied, the launcher reports the port and leaves the
+existing process alone. Use `./start.sh --help` to choose other ports and a separate `--state-dir`
+for a parallel smoke run. Provision any account for that run using the same directory's
+`web.sqlite3` through the user setup command's `--db` flag.
+
 ## Run the supported offline demo
 
 Use the protected `main` branch for development and the offline demo. [PR #67](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/67) consolidated the supported implementation. From the repository root, with Python 3.12, uv and a working Chromium sandbox:
