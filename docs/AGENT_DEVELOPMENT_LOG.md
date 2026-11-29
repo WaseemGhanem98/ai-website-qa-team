@@ -1380,3 +1380,22 @@ Confirmed a staging defect with focused red tests: the generic settlement and of
 - The active offline adapter and the demo defaults are unchanged, so the December 4 demo does not use this path.
 
 Review-only episode: the agent changed no code, so there is no red run. Human review: none. Elad authorized merging Waseem's PRs once all needed tests pass. Joint security review is still pending.
+
+## Demo rehearsal on main at `ae4decf`
+
+**Specification.** Elad asked the agent to keep working on his areas. The December 4 demo is his, and main had moved from the last rehearsed commit (`876ccb7`) to `ae4decf`, after #87 and #88. The agent rehearsed the exact current main in a clean worktree on macOS and recorded the result.
+
+**Commands and results (macOS, Python 3.12.12, clean worktree at `ae4decf`).**
+
+- `uv run --offline --no-sync python -m scripts.demo_check`: 19 passed, 1 skipped (the Linux parent-death test, reported as missing evidence). The seeded gate was `verified: ['cart.total_reflects_quantity']` and the clean gate was `unresolved: ['not_reproduced']`.
+- `uv run --offline --no-sync python -m scripts.demo_escalation`: approve consumed and the job COMPLETED; deny and expire blocked the action and the job FAILED.
+- `uv run --offline --no-sync python -m scripts.demo_pipeline`: 7.8 s. The clean report lists the detector's Cart claim under "Rejected by the verifier".
+- `uv run pytest -q tests/control_plane/test_lifecycle.py`: 14 passed, 1 skipped.
+- `uv run pytest -q --basetemp=/tmp/qa-r`: 488 passed, 45 skipped, 1 xfailed, 0 failed. `ruff check`, `ruff format --check` and `mypy` were clean.
+- Live run sheet in the in-app Chromium with `./start.sh --seed-cart` and a disposable account: the Cart job verified the $24.00 vs $12.00 finding with a Verifier screenshot, and Ctrl-C stopped all four services.
+
+**Finding.** The run sheet says `VERIFYING` appears at about 2 s. Here the page showed `PENDING` at about 2 s and `COMPLETED` at about 8 s, so `VERIFYING` was not seen. The sheet now says so; its existing fallback (start a second check) still applies. No code changed.
+
+**Files.** New receipt `docs/results/2026-11-29-demo-rehearsal-ae4decf.txt` (temporary paths replaced by `<tmp>`). `DEMO_PLAN.md` and `DEMO_RUN_SHEET.md` point at it.
+
+Documentation-only episode, so there is no red run. Human review: none yet.
