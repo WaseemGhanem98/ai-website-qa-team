@@ -6,6 +6,7 @@ loopback origin: `http://127.0.0.1:PORT` or `http://[::1]:PORT`, with no path, u
 """
 
 import asyncio
+import http.client
 import ipaddress
 import json
 import urllib.error
@@ -85,6 +86,9 @@ class ControlPlaneClient:
                 return json.loads(response.read())
         except urllib.error.HTTPError as error:
             raise ApiError(error.code, _detail(error)) from None
+        except (http.client.HTTPException, OSError):
+            # Refused, timed out or dropped connections all mean the API is unavailable.
+            raise ApiError(502) from None
 
     async def create(self, target_url: str, journey: str) -> dict[str, Any]:
         body = {"target_url": target_url, "journey": journey, "authorized": True}
@@ -99,7 +103,7 @@ class ControlPlaneClient:
         except ApiError as error:
             if error.status == 409:
                 return None  # verification still running
-            if error.status in {404, 501}:
+            if error.status == 501:
                 return {"configured": False}  # this control plane has no verifier
             raise
 

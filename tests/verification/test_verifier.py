@@ -148,12 +148,23 @@ async def test_false_claim_reaches_both_reports_as_rejected(tmp_path, signer):
     assert "Rejected: 1. Not verified: 0." in markdown
 
 
-@pytest.mark.parametrize("tamper", ["missing", "modified", "foreign_path", "unknown_action"])
-async def test_bad_evidence_fails_closed(tmp_path, signer, tamper):
+@pytest.mark.parametrize(
+    ("tamper", "reason"),
+    [
+        ("missing", "evidence_missing"),
+        ("modified", "evidence_modified"),
+        ("foreign_path", "evidence_outside_attempt"),
+        ("unknown_action", "unknown_action"),
+        ("corrupt_log", "invalid_action_log"),
+        ("unreplayable", "unreplayable_action"),
+    ],
+)
+async def test_bad_evidence_fails_closed(tmp_path, signer, tamper, reason):
     with shop("cart.total_ignores_quantity") as (site, admin, _):
         candidate = await detect_cart_claim(site, tmp_path / "detector")
         ref = candidate.evidence[0]
         file = tmp_path / "detector" / ref.path
+        log = tmp_path / "detector" / JOB / "1" / "actions.jsonl"
         if tamper == "missing":
             file.unlink()
         elif tamper == "modified":
@@ -163,10 +174,18 @@ async def test_bad_evidence_fails_closed(tmp_path, signer, tamper):
                 **{**ref.model_dump(), "path": f"{'d' * 32}/1/{Path(ref.path).name}"}
             )
             candidate = candidate.model_copy(update={"evidence": (forged,)})
-        else:
+        elif tamper == "unknown_action":
             candidate = candidate.model_copy(update={"action_ids": (1, 2, 99)})
+        elif tamper == "corrupt_log":
+            log.write_text(log.read_text() + "not json\n")
+        else:
+            # A cited action rewritten with a field its kind does not take cannot be replayed.
+            rows = [json.loads(line) for line in log.read_text().splitlines()]
+            rows[0]["key"] = "Enter"
+            log.write_text("".join(json.dumps(row) + "\n" for row in rows))
         verdict = await verifier(site, admin, tmp_path, signer).verify(candidate)
     assert verdict.verdict == "rejected_evidence", verdict
+    assert verdict.reason == reason, verdict
 
 
 async def test_gate_publishes_only_signed_reproduced_findings(tmp_path, signer):
@@ -175,12 +194,18 @@ async def test_gate_publishes_only_signed_reproduced_findings(tmp_path, signer):
         real = await verifier(site, admin, tmp_path, signer).verify(candidate)
     other = candidate.model_copy(update={"finding_id": "f2"})
     third = candidate.model_copy(update={"finding_id": "f3"})
+    # Another job's claim, carrying this job's genuine verdict, must not be published here.
+    foreign = candidate.model_copy(update={"job_id": "d" * 32})
     forged = real.model_copy(update={"finding_id": "f2"})  # signature no longer matches
     gate = Gate(signer)
-    outcome = gate.publish(JOB, [candidate, other, third], [real, forged])
+    outcome = gate.publish(JOB, [candidate, other, third, foreign], [real, forged])
     assert [f.candidate.finding_id for f in outcome.verified] == ["f1"]
-    reasons = {u.candidate.finding_id: u.reason for u in outcome.unresolved}
-    assert reasons == {"f2": "invalid_verdict_signature", "f3": "not_verified"}
+    reasons = {(u.candidate.job_id, u.candidate.finding_id): u.reason for u in outcome.unresolved}
+    assert reasons == {
+        (JOB, "f2"): "invalid_verdict_signature",
+        (JOB, "f3"): "not_verified",
+        ("d" * 32, "f1"): "wrong_job",
+    }
 
     other_signer = VerdictSigner.generate()
     assert Gate(other_signer).publish(JOB, [candidate], [real]).verified == ()
@@ -216,6 +241,39 @@ async def test_unrelated_claim_is_not_credited_with_another_defect(tmp_path, sig
         candidate = await detect_cart_claim(site, tmp_path / "detector")
         verdict = await verifier(site, admin, tmp_path, signer).verify(candidate)
     assert verdict.verdict != "reproduced", verdict.oracle_id
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("job_id", "C" * 32),
+        ("job_id", "../" + "c" * 29),
+        ("finding_id", "F1"),
+        ("finding_id", "-f1"),
+    ],
+)
+def test_candidates_with_unsafe_ids_are_refused(field, value):
+    # Detector output is untrusted; ids reach file paths, report anchors and the gate's keys.
+    evidence = EvidenceRef(
+        kind="screenshot",
+        path=f"{JOB}/1/a.png",
+        sha256="0" * 64,
+        job_id=JOB,
+        attempt=1,
+        action_id=1,
+    )
+    fields = {
+        "job_id": JOB,
+        "attempt": 1,
+        "finding_id": "f1",
+        "journey": "cart",
+        "title": "Cart total ignores quantity",
+        "action_ids": (1,),
+        "evidence": (evidence,),
+    }
+    Candidate.model_validate(fields)
+    with pytest.raises(ValueError, match="invalid"):
+        Candidate.model_validate({**fields, field: value})
 
 
 def test_web_and_markdown_reports_explain_reasons_the_same_way():

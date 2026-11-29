@@ -1,6 +1,6 @@
 # Worker lifecycle, parallel dispatch and recovery
 
-Issue #6 implements a single-host supervisor over the existing V1 Worker and result types. It is based on the green, merged foundation at `24e312e`. PR #15 was open at implementation time. Its Worker adapter can use the same scheduler once reviewed and merged. A subprocess integration for either AI harness needs a trusted factory that binds its gateway and configuration. Joint Contract V2 decisions and paid execution remain separate.
+Issue #6 extends the single-host supervisor on the #44 integration baseline. The default worker contract and independent verifier remain in place. Its Worker adapter can use the same scheduler once reviewed and merged. A subprocess integration for either AI harness needs a trusted factory that binds its gateway and configuration. Joint Contract V2 decisions and paid execution remain separate.
 
 ## Operations
 
@@ -31,3 +31,9 @@ For the process adapter, the parent validates the V1 result and requires existin
 The queue does not replay a started attempt automatically. A lease records exclusive ownership of the *result*, while browser actions can occur before a process dies or a transaction commits. Exactly-once external effects would require an idempotency or reconciliation contract with the target. Retry safety defaults to false and cannot come from candidate output or public request fields. The current API marks the fixed synthetic Login exercise safe to replay after confirmed stop. An unknown stop always blocks resume, even on a job tagged safe.
 
 Rejected alternatives were using only asyncio cancellation for hard termination, automatically requeuing expired leases, and persisting and killing old PIDs after restart. Those approaches would leave uncooperative code running, risk duplicate effects, or risk signalling a reused PID. The local supervisor needs no new service or shared V2 change. Provider-specific checkpointing, durable cost settlement and production harness factory integration are follow-up work.
+
+## Specialist batches
+
+Trusted code calls `ControlPlane.submit_specialists(request, journeys)` with one exact loopback origin and one to three distinct journeys. It enqueues non-retryable child jobs in one transaction using the existing batch store. Existing worker lanes enforce concurrency. `Store.collect(batch.id)` returns each child's outcome, result and attempt history independently, including failed and inconclusive children. Evidence remains associated with the child job and attempt.
+
+A job can consume at most two started attempts. Only an explicitly safe, confirmed-stopped prior attempt can be resumed. Legacy rows already queued at the cap are marked failed and skipped. The isolated mock Cart worker subclasses `ProcessWorker` and prohibits resume altogether. Batch routing remains internal pending shared API review.

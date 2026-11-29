@@ -1,6 +1,8 @@
 # First-model launch readiness
 
-**NOT READY FOR API KEY.** The offline Cart launch exercises a frozen run approval and the existing signed replay gate. Live transport remains disabled because the intended host has no verified provider-only egress relay, separately confined credential broker, or configured resource controls for the whole launch. Provider usage evidence cannot yet be authenticated or reconciled automatically. No credential injection or live execution command is available on this candidate.
+**NOT READY FOR API KEY.** The offline Cart launch exercises a frozen run approval and the existing signed replay gate. Live transport remains disabled because the intended host has no verified provider-only egress relay, separately confined credential broker, or configured resource controls for the whole launch. Provider usage evidence cannot yet be authenticated or reconciled automatically. No credential injection or live execution command is available on consolidated `main`. [PR #67](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/67) merged the offline application and did not authorize a live run.
+
+The [exact-host preflight](EXACT_HOST_LIVE_PREFLIGHT.md) records the current Ubuntu resource and sandbox evidence, including why the 128-task proposal needs revision.
 
 ## Source review and integration
 

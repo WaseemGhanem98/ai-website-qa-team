@@ -96,6 +96,7 @@ class Experiment:
     model: str
     configuration: Mapping[str, object]
     arms: Arms = Arms()
+    specialize_three: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -108,6 +109,10 @@ class Experiment:
             or not self.model
         ):
             raise ValueError("invalid_experiment")
+        if self.specialize_three and (
+            len(self.journeys) != 3 or not set(self.arms.widths) <= {1, 3}
+        ):
+            raise ValueError("unapproved_specialist_layout")
 
 
 @dataclass(frozen=True)
@@ -137,6 +142,7 @@ class WorkerReceipt:
     cost_microusd: int = 0
     uncertain_microusd: int = 0
     artifacts: tuple[str, ...] = ()
+    detector_label: Literal["scripted, knows expected values"] | None = None
 
 
 type Executor = Callable[[WorkerAssignment], Awaitable[WorkerReceipt]]
@@ -167,6 +173,7 @@ class MeasuredWorker:
             "cost_microusd": r.cost_microusd,
             "uncertain_microusd": r.uncertain_microusd,
             "artifacts": r.artifacts,
+            "detector_label": r.detector_label,
         }
 
 
@@ -204,6 +211,7 @@ async def _execute(task: WorkerAssignment, executor: Executor, deadline: float) 
             or not set(raw.objectives) <= set(task.journeys)
             or len(set(raw.objectives)) != len(raw.objectives)
             or any(type(value) is not int or value < 0 for value in values)
+            or raw.detector_label not in (None, "scripted, knows expected values")
             or not _bounded_artifacts(raw.artifacts)
             or (raw.outcome == "completed" and (not raw.objectives or not raw.reports))
         ):
@@ -240,6 +248,17 @@ class Trial:
     seed: int
     width: int
     fixed_claim: str | None
+
+
+@dataclass(frozen=True)
+class TrialVerdict:
+    """Trusted observer input. Scenario identities must remain outside public artifacts."""
+
+    trial_id: str
+    arm: str
+    scenario_id: str
+    reliable: bool
+    score: ScenarioScore | None
 
 
 @dataclass
@@ -298,15 +317,18 @@ async def _trial(
     prepare: Prepare,
     totals: Totals,
     output: Path,
-) -> None:
+) -> TrialVerdict:
     clock = asyncio.get_running_loop()
     start = clock.time()
+    deadline = start + experiment.budget.seconds
     assignments = [
         WorkerAssignment(
             trial.id,
             slot,
             trial.seed,
-            experiment.journeys,
+            (experiment.journeys[slot],)
+            if experiment.specialize_three and trial.width == 3
+            else experiment.journeys,
             experiment.budget.share(slot, trial.width),
             trial.fixed_claim,
         )
@@ -316,9 +338,8 @@ async def _trial(
     failure = None
     try:
         async with AsyncExitStack() as session:
-            async with asyncio.timeout(experiment.budget.seconds):
+            async with asyncio.timeout_at(deadline):
                 executor = await session.enter_async_context(prepare(scenario))
-            deadline = clock.time() + experiment.budget.seconds
             workers = list(
                 await asyncio.gather(*(_execute(task, executor, deadline) for task in assignments))
             )
@@ -348,7 +369,10 @@ async def _trial(
         score is not None
         and not infrastructure
         and len(completed) == trial.width
-        and all(set(receipt.objectives) == set(experiment.journeys) for receipt in completed)
+        and all(
+            set(task.journeys) == set(worker.receipt.objectives)
+            for task, worker in zip(assignments, workers, strict=True)
+        )
     )
     assigned_eligible = len(score_scenario(scenario, experiment.journeys, ()).eligible)
     detected = len(score.detected) if score is not None else 0
@@ -396,6 +420,8 @@ async def _trial(
         },
     )
 
+    return TrialVerdict(trial.id, trial.arm, scenario.id, reliable, score)
+
 
 def _write(path: Path, payload: dict[str, object]) -> None:
     with path.open("x", encoding="utf-8") as file:
@@ -404,7 +430,11 @@ def _write(path: Path, payload: dict[str, object]) -> None:
 
 
 async def run_experiment(
-    experiment: Experiment, prepare: Prepare, output_root: Path
+    experiment: Experiment,
+    prepare: Prepare,
+    output_root: Path,
+    *,
+    on_trial: Callable[[TrialVerdict], None] | None = None,
 ) -> dict[str, object]:
     """Run independent trials sequentially, with parallel workers inside each trial."""
     digest = manifest_hash(experiment.manifest)
@@ -417,6 +447,7 @@ async def run_experiment(
                 "provider": experiment.provider,
                 "model": experiment.model,
                 "configuration": dict(experiment.configuration),
+                **({"specialize_three": True} if experiment.specialize_three else {}),
             },
             sort_keys=True,
             separators=(",", ":"),
@@ -440,6 +471,7 @@ async def run_experiment(
         "repetitions": experiment.repetitions,
         "journeys": experiment.journeys,
         "conditions": [arm for arm, _, _ in experiment.arms.conditions()],
+        **({"specialize_three": True} if experiment.specialize_three else {}),
     }
     _write(output / "run.json", metadata)
     randomizer = random.Random(experiment.seed)
@@ -466,7 +498,7 @@ async def run_experiment(
                     width,
                     fixed_claim,
                 )
-                await _trial(
+                verdict = await _trial(
                     scenario=scenario,
                     trial=trial,
                     experiment=experiment,
@@ -474,6 +506,8 @@ async def run_experiment(
                     totals=totals[arm],
                     output=output,
                 )
+                if on_trial is not None:
+                    on_trial(verdict)
     result = {**metadata, "arms": {name: stats.report() for name, stats in totals.items()}}
     _write(output / "summary.json", result)
     return result

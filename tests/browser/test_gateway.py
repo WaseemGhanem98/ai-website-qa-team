@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from pydantic import ValidationError
 
 from src.browser.gateway import ActionRequest, Gateway, Locator, Scope
 from tests.conftest import benchmark_server
@@ -64,6 +65,16 @@ def site(outside: str) -> tuple[FastAPI, Counter[str], dict[str, str]]:
         <button data-testid="del" onclick="fetch('/item', {{method: 'DELETE'}})">Remove via API</button>
         <img src="{outside}/pixel.png">
         <script>fetch("{outside}/beacon").catch(() => {{}});</script>"""
+
+    @app.get("/keyboard-controls", response_class=HTMLResponse)
+    def keyboard_controls() -> str:
+        return """<!doctype html><title>Keyboard controls</title>
+        <button autofocus data-qa-destructive>Restricted</button>
+        <button>Allowed</button>
+        <form onsubmit="event.preventDefault()">
+          <label>Fixture note <input></label>
+          <button data-qa-destructive>Restricted form submit</button>
+        </form>"""
 
     @app.post("/login")
     async def login(request: Request) -> Response:
@@ -341,6 +352,28 @@ async def test_destructive_controls_are_blocked_before_click(servers, tmp_path, 
     assert result.outcome == "blocked" and result.reason == reason
 
 
+@pytest.mark.parametrize(
+    "locator",
+    [
+        Locator(role="button", name="Restricted"),
+        None,
+        Locator(label="Fixture note"),
+    ],
+)
+async def test_enter_respects_the_destructive_control_policy(servers, tmp_path, locator):
+    origin, _, _, _ = servers
+    async with gateway(origin, tmp_path) as browser:
+        assert (
+            await browser.perform(ActionRequest(kind="navigate", path="/keyboard-controls"))
+        ).outcome == "ok"
+        result = await browser.perform(ActionRequest(kind="press", key="Enter", locator=locator))
+        assert (result.outcome, result.reason) == ("blocked", "destructive_control")
+        allowed = await browser.perform(
+            ActionRequest(kind="press", key="Enter", locator=Locator(role="button", name="Allowed"))
+        )
+        assert allowed.outcome == "ok"
+
+
 async def test_destructive_http_methods_are_blocked(servers, tmp_path):
     origin, hits, _, _ = servers
     async with gateway(origin, tmp_path) as browser:
@@ -471,20 +504,25 @@ async def test_egress_sink_survives_malformed_connections(servers, tmp_path):
     origin, hits, _, _ = servers
     async with gateway(origin, tmp_path) as browser:
         port = browser._egress_port  # type: ignore[attr-defined]
-        overlong = (b"GET http://x/" + b"a" * size + b" HTTP/1.1\r\n\r\n" for size in (9000, 70000))
+        # 512 KiB is far past what the sink reads, but under Chromium's 2 MB URL limit.
+        sizes = (9000, 70000, 512 * 1024)
+        overlong = (b"GET http://x/" + b"a" * size + b" HTTP/1.1\r\n\r\n" for size in sizes)
+        status_lines = []
         for junk in (b"\x00\xff garbage\r\n\r\n", b"", *overlong):
             reader, writer = await asyncio.open_connection("127.0.0.1", port)
             writer.write(junk)
             if not junk:
                 writer.write_eof()
             await writer.drain()
-            await reader.read()
+            # Every client hears the refusal; unread input must not turn it into a reset.
+            status_lines.append((await reader.read()).split(b"\r\n", 1)[0])
             writer.close()
         page = await browser.perform(ActionRequest(kind="navigate", path="/"))
+    assert status_lines == [b"HTTP/1.1 403 Forbidden"] * 5
     assert page.outcome == "ok"
     assert hits["home"] == 1
     unrouted = [d for d in browser.denials if d.reason == "unrouted_request"]
-    assert [d.method for d in unrouted] == ["INVALID", "GET", "GET"]
+    assert [d.method for d in unrouted] == ["INVALID", "GET", "GET", "GET"]
     assert all(len(d.target) <= 2100 for d in unrouted)
 
 
@@ -521,3 +559,56 @@ def test_scope_rejects_non_loopback_origins():
         Scope(origin="http://example.com:80")
     with pytest.raises(ValueError):
         Scope(origin="http://127.0.0.1")
+
+
+@pytest.mark.parametrize(
+    ("fields", "why"),
+    [
+        ({"kind": "click", "locator": {"role": "button", "text": "Pay"}}, "exactly one of role"),
+        ({"kind": "click", "locator": {"label": "Total", "name": "x"}}, "name is only valid"),
+        ({"kind": "click", "locator": {"role": "iframe"}}, "unsupported role"),
+        ({"kind": "navigate", "path": "/", "key": "Enter"}, "fields do not match"),
+        (
+            {"kind": "fill", "locator": {"label": "Pw"}, "value": "x", "secret_ref": "qa_password"},
+            "exactly one of value or secret_ref",
+        ),
+        ({"kind": "fill", "locator": {"label": "Pw"}}, "exactly one of value or secret_ref"),
+        ({"kind": "fill", "locator": {"label": "Pw"}, "secret_ref": "../qa"}, "invalid secret_ref"),
+        ({"kind": "press", "key": "F12"}, "unsupported key"),
+        ({"kind": "screenshot", "label": "../escape"}, "invalid label"),
+    ],
+)
+def test_malformed_actions_are_refused_before_reaching_the_browser(fields, why):
+    # Worker tool arguments are untrusted. Each of these must fail at validation.
+    with pytest.raises(ValidationError, match=why):
+        ActionRequest.model_validate(fields)
+
+
+def test_scope_refuses_relative_denied_prefixes():
+    # A relative prefix would never match a request path, silently disabling the denial.
+    with pytest.raises(ValueError, match="absolute"):
+        Scope(origin="http://127.0.0.1:8001", denied_path_prefixes=("__bench/",))
+
+
+@pytest.mark.parametrize(
+    ("job_id", "attempt", "secrets", "why"),
+    [
+        ("C" * 32, 1, None, "invalid_attempt_identity"),
+        ("c" * 31, 1, None, "invalid_attempt_identity"),
+        ("../" + "c" * 29, 1, None, "invalid_attempt_identity"),
+        ("c" * 32, 0, None, "invalid_attempt_identity"),
+        ("c" * 32, 1, {"Bad-Name": "x"}, "invalid_secrets"),
+        ("c" * 32, 1, {"qa_password": ""}, "invalid_secrets"),
+    ],
+)
+def test_gateway_refuses_bad_attempt_identity_and_secrets(tmp_path, job_id, attempt, secrets, why):
+    # The job id becomes an artifact directory, so it must never carry a path.
+    with pytest.raises(ValueError, match=why):
+        Gateway(
+            Scope(origin="http://127.0.0.1:8001"),
+            job_id=job_id,
+            attempt=attempt,
+            artifacts=tmp_path,
+            secrets=secrets,
+        )
+    assert list(tmp_path.iterdir()) == []

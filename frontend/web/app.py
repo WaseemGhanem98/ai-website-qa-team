@@ -27,9 +27,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from starlette.responses import Response
 
+from benchmark.shop.controls import SHOP_CONTROLS
 from frontend.web.client import ApiError, ControlPlaneClient
 from frontend.web.operators import valid_token
 from frontend.web.users import LoginLimits, Session, UserStore
+from src.reporting.report import describe_action
 
 _COOKIE = "qa_session"
 _DEFAULT_LIMITS = LoginLimits()
@@ -38,6 +40,9 @@ _APPROVAL = re.compile(r"[0-9a-f]{32}")
 _DECISIONS = ("approved", "denied")
 _SCREENSHOT = re.compile(r"[A-Za-z0-9_-]{1,64}\.png")
 _ACTIVE = {"PENDING", "RUNNING"}
+# Rehearsals saw the report 3 to 12 s after the detector; two minutes means the verifier
+# is stuck, so the page stops promising a result that is not coming.
+_VERIFICATION_LIMIT_SECONDS = 120.0
 _HEADERS = {
     "content-security-policy": "default-src 'self'; img-src 'self'; style-src 'unsafe-inline'; "
     "form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
@@ -46,16 +51,7 @@ _HEADERS = {
     "referrer-policy": "no-referrer",
     "cache-control": "no-store",
 }
-_STYLE = """
-body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#1b1b1f;background:#fafafa}
-header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #ddd;margin-bottom:1rem}
-h1{font-size:1.4rem}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #e3e3e3;padding:.4rem;text-align:left}
-.tag{display:inline-block;padding:.05rem .5rem;border-radius:.6rem;background:#e8e8ef;font-size:.85rem}
-.warn{background:#fff4d6;border:1px solid #f0d58a;padding:.6rem;border-radius:.4rem}
-.err{color:#9b1c1c}button{font:inherit;padding:.35rem .9rem}img{max-width:100%;border:1px solid #ddd}
-label{display:block;margin:.5rem 0}form.inline{display:inline}
-nav{display:flex;gap:.8rem;align-items:center}select,input{font:inherit}
-"""
+_STYLE = (Path(__file__).parent / "style.css").read_text()
 
 
 async def _form(request: Request) -> dict[str, str]:
@@ -75,6 +71,7 @@ def create_web(
     verification_artifacts: Path | None = None,
     clock: Callable[[], float] = time.time,
     login_limits: LoginLimits = _DEFAULT_LIMITS,
+    verification_timeout_seconds: float = _VERIFICATION_LIMIT_SECONDS,
     operator_tokens: Mapping[str, str] | None = None,
 ) -> FastAPI:
     api = ControlPlaneClient(api_url)
@@ -95,11 +92,22 @@ def create_web(
             response.headers.setdefault(name, value)
         return response
 
+    def shown_state(job: dict[str, Any], report: dict[str, Any] | None) -> str:
+        return _display_state(job, report, now=clock(), limit=verification_timeout_seconds)
+
     def current(request: Request) -> Session | None:
         return users.session(request.cookies.get(_COOKIE))
 
     def page(
-        title: str, body: str, session: Session | None, *, status: int = 200, refresh: bool = False
+        title: str,
+        body: str,
+        session: Session | None,
+        *,
+        status: int = 200,
+        refresh: bool = False,
+        heading: str | None = None,
+        eyebrow: str = "",
+        narrow: bool = False,
     ) -> HTMLResponse:
         meta = '<meta http-equiv="refresh" content="2">' if refresh else ""
         nav = ""
@@ -108,17 +116,24 @@ def create_web(
                 '<a href="/approvals">Approvals</a> ' if session.user.username in operators else ""
             )
             nav = (
-                f"<span>{escape(session.user.username)} · {escape(session.user.tenant)}</span>"
+                f'<span class="who">{escape(session.user.username)} · '
+                f"{escape(session.user.tenant)}</span>"
                 f' <a href="/jobs">Jobs</a> <a href="/jobs/new">New job</a> {approvals}'
                 f'<form class="inline" method="post" action="/logout">{_csrf(session)}'
                 '<button type="submit">Log out</button></form>'
             )
+        kicker = f'<p class="eyebrow">{escape(eyebrow)}</p>' if eyebrow else ""
         html = (
             f'<!doctype html><html lang="en"><head><meta charset="utf-8">{meta}'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<meta name="color-scheme" content="light dark">'
             f"<title>{escape(title)} · QA Team</title><style>{_STYLE}</style></head><body>"
-            f"<header><strong>AI Website QA Team</strong><nav>{nav}</nav></header>"
-            f"<main><h1>{escape(title)}</h1>{body}</main></body></html>"
+            '<a class="skip" href="#main">Skip to content</a>'
+            '<header class="top"><a class="brand" href="/jobs">'
+            '<span class="mark" aria-hidden="true">QA</span>AI Website QA Team</a>'
+            f"<nav>{nav}</nav></header>"
+            f'<main id="main" class="{"narrow" if narrow else "wide"}">{kicker}'
+            f"<h1>{escape(heading or title)}</h1>{body}</main></body></html>"
         )
         return HTMLResponse(html, status_code=status)
 
@@ -134,13 +149,18 @@ def create_web(
     def not_found(session: Session | None) -> HTMLResponse:
         return page("Not found", "<p>No such job.</p>", session, status=404)
 
+    def unavailable(session: Session | None, error: ApiError) -> HTMLResponse:
+        if error.status == 404:
+            return not_found(session)
+        return page("Unavailable", "<p>The control plane is unavailable.</p>", session, status=502)
+
     @app.get("/")
     def home(request: Request) -> Response:
         return RedirectResponse("/jobs" if current(request) else "/login", status_code=303)
 
     @app.get("/login")
     def login_form(request: Request) -> Response:
-        return page("Log in", _LOGIN, current(request))
+        return page("Log in", _LOGIN, current(request), narrow=True)
 
     @app.post("/login")
     async def login(request: Request) -> Response:
@@ -152,12 +172,12 @@ def create_web(
         if users.login_blocked(username, client, now, login_limits):
             # Refuse before checking the password, so a locked account cannot be guessed.
             body = '<p class="err" role="alert">Too many attempts. Try again later.</p>' + _LOGIN
-            return page("Log in", body, None, status=429)
+            return page("Log in", body, None, status=429, narrow=True)
         user = users.authenticate(username, form.get("password", ""))
         if user is None:
             users.record_login_failure(username, client, now, login_limits)
             body = '<p class="err" role="alert">Invalid username or password</p>' + _LOGIN
-            return page("Log in", body, None, status=401)
+            return page("Log in", body, None, status=401, narrow=True)
         users.clear_login_failures(user.username)
         token = users.start_session(user, session_ttl_seconds)
         response = RedirectResponse("/jobs", status_code=303)
@@ -180,6 +200,11 @@ def create_web(
         response.delete_cookie(_COOKIE)
         return response
 
+    async def job_with_report(job_id: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        job = await api.get(job_id)
+        report = await api.report(job_id) if job["state"] == "COMPLETED" else None
+        return job, report
+
     @app.get("/jobs")
     async def jobs(request: Request) -> Response:
         session = current(request)
@@ -187,19 +212,30 @@ def create_web(
             return to_login()
         rows = []
         for job_id in users.jobs_for(session.user):
+            journey = started = found = "—"
             try:
-                job = await api.get(job_id)
-                state = job["state"]
+                job, report = await job_with_report(job_id)
+                state = shown_state(job, report)
+                journey = str(job["request"]["journey"]).title()
+                started = _started(job)
+                if report is not None and report.get("configured") is not False:
+                    found = str(len(report.get("verified", [])))
             except ApiError:
                 state = "UNAVAILABLE"
             rows.append(
                 f'<tr><td><a href="/jobs/{job_id}">{job_id[:12]}</a></td>'
-                f'<td><span class="tag">{escape(state)}</span></td></tr>'
+                f"<td>{escape(journey)}</td><td>{escape(started)}</td>"
+                f"<td>{_badge(state)}</td><td>{escape(found)}</td></tr>"
             )
         table = (
-            "<table><tr><th>Job</th><th>State</th></tr>" + "".join(rows) + "</table>"
+            '<div class="table-wrap"><table class="jobs"><thead><tr><th>Job</th><th>Journey</th>'
+            "<th>Started</th><th>State</th><th>Verified findings</th></tr></thead><tbody>"
+            + "".join(rows)
+            + "</tbody></table></div>"
             if rows
-            else '<p>No jobs yet. <a href="/jobs/new">Start one</a>.</p>'
+            else '<div class="empty"><p>No checks yet. Each check runs one journey on the '
+            'operator\'s test site.</p><a class="button" href="/jobs/new">Start your first check</a>'
+            "</div>"
         )
         return page("Jobs", table, session)
 
@@ -208,16 +244,22 @@ def create_web(
         session = current(request)
         if session is None:
             return to_login()
+        only = " checked" if len(journeys) == 1 else ""
+        choices = "".join(
+            f'<label class="choice"><input type="radio" name="journey" value="{escape(j)}"{only} '
+            f"required><span><strong>{escape(j.title())}</strong>"
+            f"<small>{escape(_JOURNEYS.get(j, 'Runs the ' + j + ' journey.'))}</small></span></label>"
+            for j in journeys
+        )
         body = (
-            '<form method="post" action="/jobs">'
+            '<form method="post" action="/jobs" class="card stack">'
             f"{_csrf(session)}"
-            f"<p>Target: <code>{escape(target_url)}</code> (fixed by the operator)</p>"
-            '<label>Journey <select name="journey">'
-            + "".join(f'<option value="{escape(j)}">{escape(j.title())}</option>' for j in journeys)
-            + "</select></label>"
-            '<label><input type="checkbox" name="authorized" value="yes" required> '
+            f'<p class="meta"><span class="eyebrow">Target</span> <code>{escape(target_url)}</code>'
+            ' <span class="muted">fixed by the operator</span></p>'
+            f'<fieldset class="choices"><legend>Journey</legend>{choices}</fieldset>'
+            '<label class="consent"><input type="checkbox" name="authorized" value="yes" required> '
             "I own this target or am authorized to test it.</label>"
-            '<button type="submit">Start testing</button></form>'
+            '<button type="submit" class="primary">Start testing</button></form>'
         )
         return page("New job", body, session)
 
@@ -251,13 +293,28 @@ def create_web(
             return to_login()
         if not owned(session, job_id):
             return not_found(session)
-        job = await api.get(job_id)
-        report = await api.report(job_id) if job["state"] == "COMPLETED" else None
-        # Keep refreshing until the verified report exists, not just until the job ends.
-        waiting = job["state"] in _ACTIVE or (job["state"] == "COMPLETED" and report is None)
-        # The reproduced findings lead. The detector's own result is context, not the answer.
-        body = _job_summary(job, session) + _report_body(job, report) + _detector_body(job)
-        return page(f"Job {job_id[:12]}", body, session, refresh=waiting)
+        try:
+            job, report = await job_with_report(job_id)
+        except ApiError as error:
+            return unavailable(session, error)
+        state = shown_state(job, report)
+        waiting = state in _ACTIVE or state == "VERIFYING"
+        notice = _NOTICES.get(request.query_params.get("notice", ""))
+        body = (
+            (f'<p class="note" role="status">{notice}</p>' if notice else "")
+            + _job_summary(job, session, state)
+            + _verdict(job, report, state, limit=verification_timeout_seconds)
+            + _report_body(job, report)
+            + _detector_body(job, report)
+        )
+        return page(
+            f"Job {job_id[:12]}",
+            body,
+            session,
+            refresh=waiting,
+            heading=f"{str(job['request']['journey']).title()} check",
+            eyebrow=f"Job {job_id[:12]} · started {_started(job)} · attempt {int(job['attempt'])}",
+        )
 
     @app.get("/jobs/{job_id}/status.json")
     async def status(request: Request, job_id: str) -> Response:
@@ -266,8 +323,13 @@ def create_web(
             return JSONResponse({"error": "unauthenticated"}, status_code=401)
         if not owned(session, job_id):
             return JSONResponse({"error": "not_found"}, status_code=404)
-        job = await api.get(job_id)
-        return JSONResponse({"state": job["state"], "attempt": job["attempt"]})
+        try:
+            job, report = await job_with_report(job_id)
+        except ApiError as error:
+            if error.status == 404:
+                return JSONResponse({"error": "not_found"}, status_code=404)
+            return JSONResponse({"error": "unavailable"}, status_code=502)
+        return JSONResponse({"state": shown_state(job, report), "attempt": job["attempt"]})
 
     @app.post("/jobs/{job_id}/cancel")
     async def cancel(request: Request, job_id: str) -> Response:
@@ -280,8 +342,9 @@ def create_web(
             return page("Forbidden", "<p>Your form expired.</p>", session, status=403)
         try:
             await api.cancel(job_id)
-        except ApiError:
-            pass  # already finished; the job page shows the real state
+        except ApiError as error:
+            if error.status == 409:  # it finished before the click arrived
+                return RedirectResponse(f"/jobs/{job_id}?notice=already_finished", status_code=303)
         return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
     @app.get("/jobs/{job_id}/artifacts/{name}")
@@ -289,7 +352,10 @@ def create_web(
         session = current(request)
         if session is None or not owned(session, job_id) or not _SCREENSHOT.fullmatch(name):
             return not_found(session)
-        job = await api.get(job_id)
+        try:
+            job = await api.get(job_id)
+        except ApiError as error:
+            return unavailable(session, error)
         result = job.get("result") or {}
         job_root = root / job_id
         for reference in result.get("artifacts", []):
@@ -303,8 +369,10 @@ def create_web(
         session = current(request)
         if session is None or not owned(session, job_id):
             return not_found(session)
-        job = await api.get(job_id)
-        report = await api.report(job_id) if job["state"] == "COMPLETED" else None
+        try:
+            _, report = await job_with_report(job_id)
+        except ApiError as error:
+            return unavailable(session, error)
         verified = (report or {}).get("verified", [])
         if not 0 <= finding < len(verified):
             return not_found(session)
@@ -532,7 +600,7 @@ def _report_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
     if job["state"] != "COMPLETED":
         return ""
     if report is None:
-        return "<h2>Verification</h2><p>Independent verification is running.</p>"
+        return ""  # the verdict says verification is running
     if report.get("configured") is False:
         return "<h2>Verification</h2><p>Independent verification is not configured for this target.</p>"
     verified = report.get("verified", [])
@@ -541,20 +609,16 @@ def _report_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
         parts.append("<p>No finding was independently reproduced.</p>")
     for number, finding in enumerate(verified):
         steps = "".join(f"<li>{escape(step)}</li>" for step in finding["steps"])
-        shots = "".join(
-            f'<img alt="{who} screenshot {escape(Path(str(ref["path"])).name)}" '
-            f'src="/jobs/{escape(job["id"])}/findings/{number}/evidence/{index}">'
-            for index, (who, ref) in enumerate(_evidence(finding))
-            if _shown(ref)
-        )
         parts.append(
-            f'<section><h3><span class="tag">{escape(finding["severity"].upper())}</span> '
-            f"{escape(finding['title'])}</h3>"
+            f'<section class="finding"><p class="eyebrow ok">Verified finding {number + 1}</p>'
+            f"<h3>{_severity_badge(finding['severity'])} {escape(finding['title'])}</h3>"
             f"<p>Reproduced by oracle <code>{escape(finding['oracle_id'])}</code> "
             "in a fresh browser.</p>"
-            f"<p>Expected: {escape(finding['expected'])}<br>"
-            f"Observed: {escape(finding['observed'])}</p><ol>{steps}</ol>"
-            f'<p class="warn">{escape(finding["claim"])}</p>{shots}</section>'
+            f'<div class="compare"><p class="expected">Expected: {escape(finding["expected"])}</p>'
+            f'<p class="observed">Observed: {escape(finding["observed"])}</p></div>'
+            f'<h4>Steps the verifier replayed</h4><ol class="replay">{steps}</ol>'
+            f'<div class="shots">{_figures(str(job["id"]), number, finding)}</div>'
+            f'<p class="aside">{_detector_note(finding["claim"])}</p></section>'
         )
     unresolved = report.get("unresolved", [])
     rejected = [item for item in unresolved if item["reason"] in _REJECTED]
@@ -597,63 +661,320 @@ def _claims(items: list[dict[str, Any]], reasons: dict[str, str]) -> str:
     rows = "".join(
         f"<li><strong>{escape(item['title'])}</strong> ({escape(item['journey'])}): "
         f"{escape(reasons.get(item['reason'], 'Reason: ' + item['reason']))}"
-        f'<br><span class="warn">{escape(item["claim"])}</span></li>'
+        f'<span class="aside">{_detector_note(item["claim"])}</span></li>'
         for item in items
     )
-    return f"<ul>{rows}</ul>"
+    return f'<ul class="claims">{rows}</ul>'
+
+
+_UNTRUSTED = "[untrusted detector claim] "
+_NOTICES = {"already_finished": "This job had already finished, so there was nothing to cancel."}
+
+
+def _detector_note(claim: str) -> str:
+    """The report marks the detector's own words as untrusted; say that in plain words."""
+    text = claim.removeprefix(_UNTRUSTED)
+    return f"Detector's note (not independently checked): {escape(text)}"
+
+
+def _started(job: dict[str, Any]) -> str:
+    trace = job.get("trace") or []
+    if not trace:
+        return "—"
+    try:
+        return datetime.fromisoformat(str(trace[0]["utc"])).strftime("%H:%M:%S UTC")
+    except (KeyError, ValueError):
+        return "—"
 
 
 def _csrf(session: Session) -> str:
     return f'<input type="hidden" name="csrf" value="{escape(session.csrf)}">'
 
 
-def _job_summary(job: dict[str, Any], session: Session) -> str:
-    state = job["state"]
+def _display_state(
+    job: dict[str, Any], report: dict[str, Any] | None, *, now: float, limit: float
+) -> str:
+    """The web tier's own states: VERIFYING while the report is pending, UNVERIFIED once it
+    is overdue. A late report still wins, because it is fetched on every load."""
+    if job["state"] != "COMPLETED" or report is not None:
+        return str(job["state"])
+    finished = _completed_at(job)
+    return "UNVERIFIED" if finished is not None and now - finished > limit else "VERIFYING"
+
+
+def _completed_at(job: dict[str, Any]) -> float | None:
+    for event in job.get("trace") or []:
+        if event.get("event") == "completed":
+            try:
+                return datetime.fromisoformat(str(event["utc"])).timestamp()
+            except (KeyError, ValueError):
+                return None
+    return None
+
+
+def _job_summary(job: dict[str, Any], session: Session, state: str) -> str:
     parts = [
-        f'<p>State: <span class="tag">{escape(state)}</span> · attempt {int(job["attempt"])}</p>',
-        f"<p>Target: <code>{escape(job['request']['target_url'])}</code> · journey "
-        f"{escape(job['request']['journey'])}</p>",
+        f'<p class="meta"><span>State: {_badge(state)}</span>'
+        f"<span>Target: <code>{escape(job['request']['target_url'])}</code></span></p>",
+        '<p class="mode">Offline benchmark · scripted detector (no model calls).</p>',
+        _progress(state),
     ]
     if state in _ACTIVE:
         parts.append(
-            f'<form method="post" action="/jobs/{job["id"]}/cancel">{_csrf(session)}'
-            '<button type="submit">Cancel</button></form>'
+            f'<form class="actions" method="post" action="/jobs/{job["id"]}/cancel">'
+            f'{_csrf(session)}<button type="submit">Cancel</button></form>'
         )
     if job.get("error_code"):
         parts.append(f'<p class="err">Error: {escape(job["error_code"])}</p>')
     return "".join(parts)
 
 
-def _detector_body(job: dict[str, Any]) -> str:
+def _readable_steps(journey: str, steps: list[str]) -> list[str]:
+    """Detector steps that name a shop control, written out as the actions it performs.
+
+    The scripted detector reports control names and model harnesses report
+    "Activate <control>"; both read as code to a participant. Anything that is not a
+    control of this job's journey is shown as written.
+    """
+    controls = SHOP_CONTROLS.get(journey, {})
+    readable: list[str] = []
+    for step in steps:
+        control = controls.get(step.removeprefix("Activate "))
+        if control is None:
+            readable.append(step)
+        else:
+            readable.extend(describe_action(action.model_dump()) for action in control)
+    return readable
+
+
+def _detector_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
     parts = []
     result = job.get("result")
     if result:
-        steps = "".join(f"<li>{escape(step)}</li>" for step in result["reproduction_steps"])
+        journey = str(job.get("request", {}).get("journey", ""))
+        steps = "".join(
+            f"<li>{escape(step)}</li>"
+            for step in _readable_steps(journey, result["reproduction_steps"])
+        )
         shots = "".join(
             f'<img alt="Screenshot {escape(Path(a).name)}" '
             f'src="/jobs/{job["id"]}/artifacts/{escape(Path(a).name)}">'
             for a in result["artifacts"]
             if a.endswith(".png")
         )
-        parts.append(
-            f"<h2>Detector result: {escape(result['outcome'])}</h2>"
-            '<p class="warn">Not independently verified. This is the detector\'s result, '
-            "not a reproduced finding.</p>"
+        outcome = escape(result["outcome"])
+        details = (
             f"<p>Severity: {escape(result['severity'])}</p>"
             f"<p>Expected: {escape(result['expected'])}<br>Observed: {escape(result['observed'])}"
-            f"</p><ol>{steps}</ol>{shots}"
+            f'</p><ol>{steps}</ol><div class="strip">{shots}</div>'
         )
+        if report is not None and report.get("configured") is not False:
+            # Once the verifier has reported, the detector's internal steps are reference
+            # material, and a warning here would read as the tool being unsure.
+            parts.append(
+                f"<details><summary>Detector's raw output: {outcome}</summary>"
+                "<p>Kept for reference. Only the verified findings above were independently "
+                f"checked.</p>{details}</details>"
+            )
+        else:
+            parts.append(
+                f"<h2>Detector result: {outcome}</h2>"
+                '<p class="warn">Not independently verified. This is the detector\'s result, '
+                f"not a reproduced finding.</p>{details}"
+            )
     events = "".join(
         f"<li><code>{escape(e['utc'])}</code> {escape(e['event'])}</li>" for e in job["trace"]
     )
-    parts.append(f"<h2>Timeline</h2><ul>{events}</ul>")
+    parts.append(f"<details><summary>Detector timeline</summary><ul>{events}</ul></details>")
     return "".join(parts)
 
 
 _LOGIN = (
-    '<form method="post" action="/login">'
+    '<p class="muted">Sign in with the account your operator gave you.</p>'
+    '<form method="post" action="/login" class="card stack">'
     '<label>Username <input name="username" autocomplete="username" required></label>'
     '<label>Password <input name="password" type="password" autocomplete="current-password" '
     "required></label>"
-    '<button type="submit">Log in</button></form>'
+    '<button type="submit" class="primary">Log in</button></form>'
 )
+
+
+# What each journey does, in the words a newcomer would use (benchmark/shop/detector.py).
+_JOURNEYS = {
+    "login": "Tries the sign-in form with a wrong and then a right password.",
+    "search": "Searches the catalogue with matching, mixed-case, blank and unmatched queries.",
+    "cart": "Adds items, changes quantities, removes an item and applies a discount code.",
+}
+_SEVERITIES = ("critical", "high", "medium", "low")
+_STAGES = (
+    ("PENDING", "Queued"),
+    ("RUNNING", "Detector exploring"),
+    ("VERIFYING", "Independent check"),
+    ("COMPLETED", "Done"),
+)
+
+
+def _badge(state: str) -> str:
+    slug = re.sub(r"[^a-z_]", "", state.lower())
+    return f'<span class="badge st-{slug}">{escape(state)}</span>'
+
+
+def _severity_badge(severity: object) -> str:
+    level = str(severity).lower()
+    kind = level if level in _SEVERITIES else "other"
+    return f'<span class="sev sev-{kind}">{escape(str(severity).upper())}</span>'
+
+
+def _rank(finding: dict[str, Any]) -> int:
+    level = str(finding.get("severity", "")).lower()
+    return _SEVERITIES.index(level) if level in _SEVERITIES else len(_SEVERITIES)
+
+
+def _progress(state: str) -> str:
+    """Where the job is, as four stages; nothing for jobs that ended without a result."""
+    names = [name for name, _ in _STAGES]
+    if state not in names:
+        return ""
+    now = names.index(state)
+    steps = "".join(
+        f'<li class="now" aria-current="step">{label}</li>'
+        if number == now
+        else f'<li class="done">{label}</li>'
+        if number < now
+        else f"<li>{label}</li>"
+        for number, (_, label) in enumerate(_STAGES)
+    )
+    return f'<ol class="progress" aria-label="Progress">{steps}</ol>'
+
+
+def _duration(seconds: float) -> str:
+    if seconds >= 60 and seconds % 60 == 0:
+        minutes = int(seconds // 60)
+        return f"{minutes} {_noun(minutes, 'minute')}"
+    return f"{seconds:g} {_noun(1 if seconds == 1 else 2, 'second')}"
+
+
+def _noun(count: int, word: str) -> str:
+    return word if count == 1 else word + "s"
+
+
+def _detector_seconds(job: dict[str, Any]) -> float | None:
+    trace = job.get("trace") or []
+    try:
+        start = datetime.fromisoformat(str(trace[0]["utc"]))
+        end = next(
+            datetime.fromisoformat(str(event["utc"]))
+            for event in trace
+            if event.get("event") == "completed"
+        )
+    except (IndexError, KeyError, ValueError, StopIteration):
+        return None
+    return (end - start).total_seconds()
+
+
+def _verdict(
+    job: dict[str, Any],
+    report: dict[str, Any] | None,
+    state: str,
+    *,
+    limit: float = _VERIFICATION_LIMIT_SECONDS,
+) -> str:
+    """The page's answer in one plain sentence, then the numbers behind it."""
+    journey = escape(str(job.get("request", {}).get("journey", "")).title())
+    tiles = ""
+    if state == "PENDING":
+        text = f"The {journey} check is queued and starts in a moment. This page updates by itself."
+    elif state in _ACTIVE:
+        text = f"The detector is exploring the {journey} journey. This page updates by itself."
+    elif state == "VERIFYING":
+        text = (
+            "The detector has finished. Independent verification is running: a fresh, "
+            "independent browser is replaying what it found."
+        )
+    elif state == "UNVERIFIED":
+        text = (
+            f"The detector finished, but independent verification did not finish within "
+            f"{_duration(limit)}. Nothing on this page is confirmed. Reload this page to check "
+            "again, or ask the operator to check the verifier."
+        )
+    elif state != "COMPLETED" or report is None:
+        text = f"This job ended without a result ({escape(state)})."
+    elif report.get("configured") is False:
+        text = (
+            "The detector finished, but nothing on this page is confirmed: independent "
+            "verification is not configured for this target."
+        )
+    else:
+        verified = report.get("verified", [])
+        unresolved = report.get("unresolved", [])
+        if len(verified) == 1:
+            text = f"1 confirmed problem: {escape(verified[0]['title'])}."
+        elif verified:
+            top = min(verified, key=_rank)
+            text = f"{len(verified)} confirmed problems. The most severe: {escape(top['title'])}."
+        else:
+            rejected = sum(item["reason"] in _REJECTED for item in unresolved)
+            undecided = len(unresolved) - rejected
+            if rejected and undecided:
+                detail = (
+                    f"The verifier rejected {rejected} of the detector's claims, "
+                    f"and {undecided} could not be checked."
+                )
+            elif rejected:
+                detail = f"The verifier rejected {rejected} of the detector's claims."
+            elif undecided:
+                detail = f"{undecided} of the detector's claims could not be checked."
+            else:
+                detail = "The detector reported nothing to check."
+            text = f"No confirmed problems. {detail}"
+        claims = len(verified) + len(unresolved)
+        worst = escape(str(min(verified, key=_rank)["severity"]).upper()) if verified else "—"
+        cells = [
+            (str(len(verified)), _noun(len(verified), "verified finding")),
+            (worst, "worst severity"),
+            (str(claims), _noun(claims, "detector claim")),
+        ]
+        seconds = _detector_seconds(job)
+        if seconds is not None:
+            cells.append((f"{seconds:.1f} s", "detector run time"))
+        tiles = (
+            '<div class="tiles">'
+            + "".join(
+                f'<div class="tile"><b>{value}</b><span>{caption}</span></div>'
+                for value, caption in cells
+            )
+            + "</div>"
+        )
+    return (
+        '<section class="summary" aria-label="Summary"><p class="eyebrow">Summary</p>'
+        f'<p class="verdict">{text}</p>{tiles}</section>'
+    )
+
+
+def _figures(job_id: str, number: int, finding: dict[str, Any]) -> str:
+    """The verifier's screenshots first, the first one large; the detector's after, small.
+
+    Each keeps its index in the report, which is how the evidence route finds it.
+    """
+    shown = [
+        (index, who, ref) for index, (who, ref) in enumerate(_evidence(finding)) if _shown(ref)
+    ]
+    shown.sort(key=lambda item: item[1] != "Verifier")  # stable: report order within each
+    figures = []
+    for position, (index, who, ref) in enumerate(shown):
+        lead = position == 0 and who == "Verifier"
+        src = f"/jobs/{escape(job_id)}/findings/{number}/evidence/{index}"
+        hint = (
+            '<p class="hint">Top left of the page, at full size. '
+            "Select it to open the whole screenshot.</p>"
+            if lead
+            else ""
+        )
+        # The caption goes first, so it cannot read as the heading of the next screenshot.
+        figures.append(
+            f'<figure class="{"lead" if lead else "thumb"}">'
+            f"<figcaption>{who} screenshot</figcaption>"
+            f'<a href="{src}"><img alt="{who} screenshot {escape(Path(str(ref["path"])).name)}" '
+            f'src="{src}"></a>{hint}</figure>'
+        )
+    return "".join(figures)

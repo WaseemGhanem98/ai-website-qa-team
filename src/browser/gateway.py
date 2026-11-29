@@ -90,6 +90,10 @@ _SINK_HEAD_LIMIT = 16 * 1024
 _SINK_TIMEOUT_S = 5.0
 _SINK_TARGET_LIMIT = 2048
 _SINK_METHOD = re.compile(r"[A-Z]{1,16}")
+# Closing a socket with unread input makes TCP send a reset, which can destroy the refusal
+# before the client reads it. The sink half-closes and discards a bounded tail first.
+_SINK_DISCARD_LIMIT = 4 * 1024 * 1024
+_SINK_LINGER_S = 1.0
 
 ActionKind = Literal["navigate", "click", "fill", "select", "press", "observe", "screenshot"]
 Outcome = Literal["ok", "blocked", "error"]
@@ -461,7 +465,12 @@ class Gateway:
                 await element.select_option(label=request.value)
             case "press":
                 assert request.key is not None
-                if element is not None:
+                if request.key == "Enter":
+                    denial = await self._enter_denial(page, element)
+                    if denial is not None:
+                        return self._result(request, "blocked", denial)
+                    await page.keyboard.press(request.key)
+                elif element is not None:
                     await element.press(request.key)
                 else:
                     await page.keyboard.press(request.key)
@@ -527,15 +536,48 @@ class Gateway:
         assert locator.test_id is not None
         return page.get_by_test_id(locator.test_id)
 
+    async def _enter_denial(self, page: Page, element: PageLocator | None) -> str | None:
+        if element is not None:
+            if await self._destructive(element):
+                return "destructive_control"
+            await element.focus()
+        # Inspect the browser's actual target. Pressing on a locator can move focus to
+        # another control, including the submitter of a form.
+        focused = page.locator(":focus")
+        if await focused.count() != 1:
+            return "keyboard_target_missing"
+        if await self._destructive(focused, implicit_submit=True):
+            return "destructive_control"
+        return None
+
     @staticmethod
-    async def _destructive(element: PageLocator) -> bool:
-        if await element.get_attribute("data-qa-destructive") is not None:
-            return True
-        name = await element.evaluate(
-            "e => [e.innerText, e.value, e.getAttribute('aria-label'), e.getAttribute('title')]"
-            ".filter(Boolean).join(' ')"
+    async def _destructive(element: PageLocator, *, implicit_submit: bool = False) -> bool:
+        controls = await element.evaluate(
+            """(e, implicit) => {
+                const describe = control => [
+                    control.hasAttribute('data-qa-destructive'),
+                    [control.innerText, control.value, control.getAttribute('aria-label'),
+                     control.getAttribute('title')].filter(Boolean).join(' ')
+                ];
+                const result = [describe(e)];
+                // A form input may activate the first submit button associated with its form.
+                if (implicit && e instanceof HTMLInputElement && e.form && !e.matches(
+                    'input[type=submit], input[type=image]'
+                )) {
+                    const controls = e.ownerDocument.querySelectorAll(
+                        'button, input[type=submit], input[type=image]'
+                    );
+                    const submitter = Array.from(controls).find(
+                        control => control.form === e.form &&
+                                   ['submit', 'image'].includes(control.type)
+                    );
+                    if (submitter) result.push(describe(submitter));
+                }
+                return result;
+            }""",
+            implicit_submit,
         )
-        return bool(_DESTRUCTIVE.search(str(name)))
+        return any(marked or _DESTRUCTIVE.search(name) for marked, name in controls)
 
     # Network policy
 
@@ -697,6 +739,10 @@ class Gateway:
                 self._deny("unrouted_request", method, "unrouted", target)
             writer.write(_SINK_REFUSAL)
             await writer.drain()
+            if writer.can_write_eof():
+                writer.write_eof()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(_discard(reader, _SINK_DISCARD_LIMIT), _SINK_LINGER_S)
         except (ConnectionError, OSError):
             pass
         finally:
@@ -811,6 +857,15 @@ def _unrouted_request(head: bytes) -> tuple[str, str]:
     if target.startswith(("http://", "https://", "ws://", "wss://")):
         return method, target
     return method, "invalid:"
+
+
+async def _discard(reader: asyncio.StreamReader, limit: int) -> None:
+    """Read and drop input until EOF or until limit bytes have been dropped."""
+    while limit > 0:
+        chunk = await reader.read(min(limit, 64 * 1024))
+        if not chunk:
+            return
+        limit -= len(chunk)
 
 
 async def _close_page(page: Page) -> None:

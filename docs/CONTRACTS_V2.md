@@ -173,4 +173,3 @@ Elad implemented this to unblock #8 and #9, and told Waseem on #16:
 - `JobRequest.journey` is `login | search | cart`. A run covering several journeys is several jobs submitted with `Store.fan_out` (from #16), instead of a `journeys` list. This keeps one journey per attempt, lease and report (ADR-011).
 - `Result.findings` is a list of `Finding` (finding ID, journey, title, claim, gateway evidence reference). `cost_microusd` is a non-negative integer, with `input_tokens` and `output_tokens` beside it. Severity gains `low`, `medium` and `critical`. Stored v1 results still validate.
 - Still open: the `ObjectiveOutcome` list, gateway injection into `Worker.start`, the `VERIFYING` state, and where the action log is persisted. Verification runs as a service next to the dispatcher instead of as a job state.
-

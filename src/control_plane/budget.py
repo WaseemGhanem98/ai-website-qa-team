@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -14,6 +16,7 @@ from src.control_plane.policy_db import identifier, nonnegative, transaction
 
 if TYPE_CHECKING:
     from src.control_plane.model_run import ModelRunApproval
+    from src.control_plane.usage_receipt import UsageReceipt
 
 
 class BudgetError(ValueError):
@@ -68,9 +71,16 @@ class BudgetLedger:
                 held INTEGER NOT NULL, actual INTEGER, input_tokens INTEGER, output_tokens INTEGER,
                 state TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL)""")
             columns = {row["name"] for row in db.execute("PRAGMA table_info(budget_reservations)")}
+            if "send_fenced_at" not in columns:
+                db.execute("ALTER TABLE budget_reservations ADD COLUMN send_fenced_at REAL")
             if "attempt_number" not in columns:
                 db.execute("ALTER TABLE budget_reservations ADD COLUMN attempt_number INTEGER")
-            for field in ("approval_id", "reconciled_by", "receipt_sha256"):
+            for field in (
+                "approval_id",
+                "reconciled_by",
+                "receipt_sha256",
+                "provider_request_sha256",
+            ):
                 if field not in columns:
                     db.execute(f"ALTER TABLE budget_reservations ADD COLUMN {field} TEXT")
             db.execute(
@@ -78,6 +88,11 @@ class BudgetLedger:
             )
             db.execute(
                 "CREATE INDEX IF NOT EXISTS budget_by_run ON budget_reservations(tenant, run)"
+            )
+            db.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS budget_by_provider_request "
+                "ON budget_reservations(provider, provider_request_sha256) "
+                "WHERE provider_request_sha256 IS NOT NULL"
             )
 
     def configure(self, account: Account, *, job_cap: int, run_cap: int | None = None) -> None:
@@ -206,6 +221,117 @@ class BudgetLedger:
             if change.rowcount != 1:
                 raise BudgetError("invalid_reservation_transition")
 
+    def bind_provider_request(self, key: str, request_sha256: str) -> None:
+        """Bind one upstream identifier to an uncertain hold through the trusted adapter."""
+        if not re.fullmatch(r"[0-9a-f]{64}", request_sha256):
+            raise BudgetError("invalid_provider_request_digest")
+        with transaction(self.path) as db:
+            row = self._row(db, key)
+            if row["state"] != "uncertain" or row["provider_request_sha256"] is not None:
+                raise BudgetError("invalid_reservation_transition")
+            self._write_provider_id(db, key, request_sha256)
+
+    @staticmethod
+    def _write_provider_id(db: sqlite3.Connection, key: str, digest: str) -> None:
+        try:
+            db.execute(
+                "UPDATE budget_reservations SET provider_request_sha256=?,updated=? WHERE id=?",
+                (digest, time(), key),
+            )
+        except sqlite3.IntegrityError:
+            raise BudgetError("provider_request_replayed") from None
+
+    def authorize_broker_send(
+        self, key: str, account: Account, attempt: Attempt, approval_id: str
+    ) -> None:
+        """Fence a single handoff to the isolated broker immediately before sending."""
+        with transaction(self.path) as db:
+            now = time()
+            self._require_active_attempt(db, account, attempt, now)
+            row = self._row(db, key)
+            if (
+                row["tenant"],
+                row["job"],
+                row["run"],
+                row["attempt_number"],
+                row["approval_id"],
+            ) != (account.tenant, account.job, account.run, attempt.number, approval_id):
+                raise BudgetError("broker_send_scope_mismatch")
+            if row["state"] != "uncertain" or row["send_fenced_at"] is not None:
+                raise BudgetError("broker_send_already_authorized")
+            approval = db.execute(
+                """SELECT 1 FROM approvals WHERE id=? AND tenant=? AND state='consumed'
+                   AND requires_live AND expires>?""",
+                (approval_id, account.tenant, now),
+            ).fetchone()
+            revoked = db.execute(
+                """SELECT 1 FROM approval_cancelled_attempts
+                   WHERE tenant=? AND job=? AND worker=? AND attempt=?""",
+                (account.tenant, account.job, attempt.worker, attempt.number),
+            ).fetchone()
+            if approval is None or revoked is not None:
+                raise BudgetError("model_approval_unavailable")
+            self._check_anomaly(db, account)
+            db.execute(
+                "UPDATE budget_reservations SET send_fenced_at=?,updated=? WHERE id=?",
+                (now, now, key),
+            )
+
+    def settle_broker_receipt(
+        self, reservation: str, receipt: UsageReceipt, *, tag: str, key: bytes, project: str
+    ) -> int:
+        """Settle an approved hold using attestation from the trusted broker channel."""
+        identifier(project)
+        if not re.fullmatch(r"[0-9a-f]{64}", tag) or not hmac.compare_digest(
+            tag, receipt.sign(key)
+        ):
+            raise BudgetError("broker_receipt_unauthenticated")
+        if receipt.reservation != reservation:
+            raise BudgetError("broker_receipt_scope_mismatch")
+        upstream_digest = hashlib.sha256(receipt.upstream_id.encode("ascii")).hexdigest()
+        with transaction(self.path) as db:
+            row = self._row(db, receipt.reservation)
+            if receipt.project != project or (
+                row["tenant"],
+                row["job"],
+                row["run"],
+                row["attempt_number"],
+                row["approval_id"],
+                row["provider"],
+                row["model"],
+                row["version"],
+            ) != (
+                receipt.tenant,
+                receipt.job,
+                receipt.run,
+                receipt.attempt,
+                receipt.approval,
+                receipt.provider,
+                receipt.model,
+                receipt.rate_version,
+            ):
+                raise BudgetError("broker_receipt_scope_mismatch")
+            if row["state"] != "uncertain":
+                raise BudgetError("invalid_reservation_transition")
+            if row["send_fenced_at"] is None:
+                raise BudgetError("broker_send_not_authorized")
+            if row["provider_request_sha256"] not in (None, upstream_digest):
+                raise BudgetError("broker_receipt_request_mismatch")
+            self._write_provider_id(db, receipt.reservation, upstream_digest)
+            cost = self._settle(
+                db,
+                row,
+                receipt.reservation,
+                receipt.input_tokens,
+                receipt.output_tokens,
+                authenticated_broker=True,
+            )
+            db.execute(
+                "UPDATE budget_reservations SET reconciled_by=?,receipt_sha256=? WHERE id=?",
+                ("authenticated-broker", receipt.digest(), receipt.reservation),
+            )
+            return cost
+
     def settle(self, key: str, *, input_tokens: int, output_tokens: int) -> int:
         with transaction(self.path) as db:
             row = self._row(db, key)
@@ -235,6 +361,16 @@ class BudgetLedger:
                 account.run,
             ):
                 raise BudgetError("reconciliation_scope_mismatch")
+            # This write transaction serializes digest admission and settlement even
+            # when different reservations are reconciled by different processes.
+            if (
+                db.execute(
+                    "SELECT 1 FROM budget_reservations WHERE receipt_sha256=? AND id<>? LIMIT 1",
+                    (receipt_sha256, key),
+                ).fetchone()
+                is not None
+            ):
+                raise BudgetError("reconciliation_receipt_replayed")
             cost = self._settle(db, row, key, input_tokens, output_tokens)
             db.execute(
                 "UPDATE budget_reservations SET reconciled_by=?,receipt_sha256=? WHERE id=?",
@@ -255,9 +391,13 @@ class BudgetLedger:
         key: str,
         input_tokens: int,
         output_tokens: int,
+        *,
+        authenticated_broker: bool = False,
     ) -> int:
         if row["state"] != "uncertain":
             raise BudgetError("invalid_reservation_transition")
+        if row["send_fenced_at"] is not None and not authenticated_broker:
+            raise BudgetError("authenticated_broker_usage_required")
         cost = cls._rate(row).price(input_tokens, output_tokens)
         if cost > 2**63 - 1:
             raise BudgetError("usage_out_of_range")

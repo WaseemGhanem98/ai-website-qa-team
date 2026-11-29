@@ -24,10 +24,18 @@ def live_attempt(db: sqlite3.Connection, attempt: Attempt, now: float) -> bool:
     return (
         db.execute(
             """SELECT 1 FROM attempts AS a JOIN jobs AS j ON j.id = a.job_id
-           WHERE a.job_id = ? AND a.number = ? AND a.owner = ?
+           WHERE a.job_id = ? AND a.number = ? AND a.owner = ? AND a.worker = ?
              AND a.state = ? AND a.lease_until > ?
-             AND j.attempt = a.number AND j.state = ?""",
-            (attempt.job_id, attempt.number, attempt.owner, State.RUNNING, now, State.RUNNING),
+             AND j.attempt = a.number AND j.worker = a.worker AND j.state = ?""",
+            (
+                attempt.job_id,
+                attempt.number,
+                attempt.owner,
+                attempt.worker,
+                State.RUNNING,
+                now,
+                State.RUNNING,
+            ),
         ).fetchone()
         is not None
     )

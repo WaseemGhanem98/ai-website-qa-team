@@ -1,0 +1,23 @@
+[Unit]
+Description=Offline broker identity and TLS acceptance canary
+Requires=qa-provider-preflight.socket
+After=qa-provider-preflight.socket
+
+[Service]
+Type=oneshot
+User=qa-provider-broker
+LoadCredential=fixture-token:/opt/qa-provider-preflight/fixture-token
+ExecStart=/usr/bin/python3 -I /opt/qa-provider-preflight/broker_canary.py
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+TasksMax=8
+MemoryMax=64M
+TimeoutStartSec=10s

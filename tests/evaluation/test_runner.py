@@ -244,3 +244,44 @@ async def test_failed_seeded_trial_stays_in_recall_denominator(tmp_path):
         if not (row := json.loads(path.read_text()))["scored"]
     )
     assert failed["assigned_recall"] == {"detected": 0, "eligible": 1, "recall": 0.0}
+
+
+async def test_fixture_preparation_consumes_the_same_trial_deadline_as_worker(tmp_path):
+    cleaned = []
+
+    @asynccontextmanager
+    async def prepare(scenario):
+        await asyncio.sleep(0.3)
+
+        async def execute(task):
+            await asyncio.sleep(0.3)
+            return WorkerReceipt(
+                outcome="completed",
+                objectives=("cart",),
+                reports=(fixture_report(verified=scenario.id == "seeded"),),
+            )
+
+        try:
+            yield execute
+        finally:
+            cleaned.append(scenario.id)
+
+    verdicts = []
+    run = await run_experiment(
+        plan(tmp_path, repetitions=1, arms=Arms((1,)), budget=Budget(1, 1, 1, 0, 0.45)),
+        prepare,
+        tmp_path / "out",
+        on_trial=verdicts.append,
+    )
+    assert set(cleaned) == {"seeded", "clean"}
+    assert len(verdicts) == 2 and all(not v.reliable and v.score is None for v in verdicts)
+    arm = run["arms"]["agents-1"]
+    assert (arm["attempted_trials"], arm["reliable_trials"], arm["infrastructure_trials"]) == (
+        2,
+        0,
+        2,
+    )
+    assert arm["worker_counts"] == {"timeout": 2}
+    assert arm["workers_without_usage"] == 2
+    assert (arm["metrics"]["eligible"], arm["metrics"]["detected"]) == (1, 0)
+    assert arm["metrics"]["recall_completed_only"] is None

@@ -1,6 +1,7 @@
 """The worker's IPC can only advance one live, explicitly provisioned attempt."""
 
 import asyncio
+import hashlib
 import json
 from contextlib import asynccontextmanager
 
@@ -11,12 +12,25 @@ from src.control_plane.budget import Account, BudgetLedger
 from src.control_plane.mock_broker import MockAttemptBroker
 from src.control_plane.models import JobRequest, State
 from src.control_plane.store import Store
+from src.harnesses.contracts import HarnessError
 from src.harnesses.openai_model import OpenAIModel
 
 
 @asynccontextmanager
 async def broker_fixture(
-    tmp_path, *, cap_factor=4, fail=None, usage=None, blocked=None, answer='{"control":"open_cart"}'
+    tmp_path,
+    *,
+    cap_factor=4,
+    fail=None,
+    usage=None,
+    blocked=None,
+    browser=None,
+    on_broker=None,
+    report_after_action=False,
+    receipt_id=True,
+    request_ids=None,
+    status=200,
+    answer='{"control":"open_cart"}',
 ):
     path = str(tmp_path / "queue.sqlite3")
     store = Store(path)
@@ -33,16 +47,25 @@ async def broker_fixture(
         assert request.headers["authorization"] == "Bearer synthetic-broker-canary"
         assert ledger.totals(account)[0] >= hold
         traffic.append(json.loads(request.content))
+        if request_ids is not None:
+            request_ids.append(request.headers.get("X-Client-Request-Id"))
+        headers = {}
+        if receipt_id is True:
+            headers["x-request-id"] = f"req_fixture_{len(traffic)}"
+        elif receipt_id is not None:
+            headers["x-request-id"] = receipt_id
         if blocked is not None:
             entered, resume = blocked
             entered.set()
             await resume.wait()
         if usage is not None:
-            return httpx.Response(200, content=usage)
+            return httpx.Response(200, headers=headers, content=usage)
         if fail:
             raise fail("synthetic-broker-canary")
+        report = report_after_action and len(traffic) == 2
         return httpx.Response(
-            200,
+            status,
+            headers=headers,
             json={
                 "model": OpenAIModel.rate_card.model,
                 "usage": {"prompt_tokens": 3, "completion_tokens": 1},
@@ -54,8 +77,12 @@ async def broker_fixture(
                                 {
                                     "type": "function",
                                     "function": {
-                                        "name": "activate",
-                                        "arguments": answer,
+                                        "name": "report" if report else "activate",
+                                        "arguments": (
+                                            '{"outcome":"passed","evidence_action":1}'
+                                            if report
+                                            else answer
+                                        ),
                                     },
                                 }
                             ]
@@ -71,11 +98,13 @@ async def broker_fixture(
         account=account,
         attempt=attempt,
         controls=("open_cart",),
-        browser=None,
+        browser=browser,
         transport=httpx.MockTransport(transport),
         credential="synthetic-broker-canary",
         seconds=20,
     )
+    if on_broker is not None:
+        on_broker(broker)
     async with broker.listen(tmp_path / "ipc") as endpoint:
         yield endpoint, store, ledger, account, attempt, traffic
 
@@ -258,3 +287,170 @@ async def test_closing_broker_with_inflight_request_keeps_hold_on_reopen(tmp_pat
     await asyncio.gather(inflight, return_exceptions=True)
     assert len(traffic) == 1
     assert BudgetLedger(ledger.path).totals(account) == (OpenAIModel.pricing.reservation,) * 2
+
+
+@pytest.mark.parametrize("terminal", ["cancel", "lease_expired"])
+async def test_browser_observation_is_withheld_when_attempt_ends_during_action(tmp_path, terminal):
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    class PausingBrowser:
+        async def activate(self, control):
+            assert control == "open_cart"
+            entered.set()
+            await release.wait()
+            return {"text": "late fixture observation", "evidence_ref": None}
+
+    async with broker_fixture(tmp_path, browser=PausingBrowser()) as (
+        endpoint,
+        store,
+        ledger,
+        account,
+        _,
+        traffic,
+    ):
+        assert (await send(endpoint))["result"]["name"] == "activate"
+        action = asyncio.create_task(send(endpoint, seq=2, op="activate", control="open_cart"))
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=3)
+            if terminal == "cancel":
+                store.transition(account.job, State.CANCELLED)
+            else:
+                with store.connect() as db:
+                    db.execute("UPDATE attempts SET lease_until=0 WHERE job_id=?", (account.job,))
+        finally:
+            release.set()
+        assert await asyncio.wait_for(action, timeout=3) == {"error": "denied"}
+        assert await send(endpoint, seq=3) == {"error": "denied"}
+        assert len(traffic) == 1
+        assert ledger.totals(account) == (8, 8)
+
+
+@pytest.mark.parametrize("after_ack", ["live", "cancelled", "expired"])
+async def test_completed_ipc_cannot_create_result_trace_after_attempt_loses_lease(
+    tmp_path, after_ack
+):
+    brokers = []
+
+    class Browser:
+        async def activate(self, control):
+            assert control == "open_cart"
+            return {"text": "Cart fixture", "evidence_ref": "fixture.png"}
+
+    async with broker_fixture(
+        tmp_path, browser=Browser(), on_broker=brokers.append, report_after_action=True
+    ) as (endpoint, store, ledger, account, _, traffic):
+        assert (await send(endpoint))["result"]["name"] == "activate"
+        assert "result" in await send(endpoint, seq=2, op="activate", control="open_cart")
+        assert (await send(endpoint, seq=3))["result"]["name"] == "report"
+        assert await send(endpoint, seq=4, op="complete") == {"result": True}
+
+    if after_ack == "cancelled":
+        store.transition(account.job, State.CANCELLED)
+    elif after_ack == "expired":
+        with store.connect() as db:
+            db.execute("UPDATE attempts SET lease_until=0 WHERE job_id=?", (account.job,))
+        assert store.recover_expired() == 1
+
+    trace = tmp_path / "agent.jsonl"
+    (broker,) = brokers
+    if after_ack == "live":
+        result = broker.attempt_result(trace)
+        assert (result.input_tokens, result.output_tokens, result.cost_microusd) == (6, 2, 16)
+        assert trace.is_file()
+    else:
+        with pytest.raises(HarnessError, match="worker_result_stale"):
+            broker.attempt_result(trace)
+        assert not trace.exists()
+        assert store.get(account.job).result is None
+    assert ledger.totals(account) == (16, 16) and len(traffic) == 2
+
+
+async def test_mock_request_identity_stays_in_trusted_ledger(tmp_path):
+    request_ids = []
+    async with broker_fixture(tmp_path, request_ids=request_ids) as (
+        endpoint,
+        store,
+        ledger,
+        account,
+        attempt,
+        traffic,
+    ):
+        reply = await send(endpoint)
+        assert set(reply["result"]) == {"name", "arguments", "input_tokens", "output_tokens"}
+        assert len(traffic) == 1
+        assert request_ids[0] is not None
+        with store.connect() as db:
+            row = db.execute(
+                "SELECT id, tenant, job, run, attempt_number, model, provider_request_sha256 "
+                "FROM budget_reservations WHERE job=?",
+                (account.job,),
+            ).fetchone()
+        assert tuple(row) == (
+            request_ids[0],
+            account.tenant,
+            account.job,
+            account.run,
+            attempt.number,
+            OpenAIModel.rate_card.model,
+            hashlib.sha256(b"req_fixture_1").hexdigest(),
+        )
+        assert ledger.state(request_ids[0]) == "settled"
+
+
+@pytest.mark.parametrize("receipt_id", [None, "invalid, ambiguous"])
+async def test_missing_or_invalid_provider_identity_keeps_uncertain_hold(tmp_path, receipt_id):
+    async with broker_fixture(tmp_path, receipt_id=receipt_id) as (
+        endpoint,
+        _,
+        ledger,
+        account,
+        _,
+        traffic,
+    ):
+        assert await send(endpoint) == {"error": "denied"}
+        assert len(traffic) == 1
+        hold = OpenAIModel.pricing.reservation
+        assert ledger.totals(account) == (hold, hold)
+        assert await send(endpoint, seq=2) == {"error": "denied"}
+
+
+async def test_replayed_provider_identity_cannot_settle_another_request(tmp_path):
+    class Browser:
+        async def activate(self, control):
+            assert control == "open_cart"
+            return {"text": "Cart fixture", "evidence_ref": "fixture.png"}
+
+    request_ids = []
+    async with broker_fixture(
+        tmp_path, browser=Browser(), receipt_id="req_replayed", request_ids=request_ids
+    ) as (endpoint, _, ledger, account, _, traffic):
+        assert (await send(endpoint))["result"]["name"] == "activate"
+        assert "result" in await send(endpoint, seq=2, op="activate", control="open_cart")
+        assert await send(endpoint, seq=3) == {"error": "denied"}
+        assert len(set(request_ids)) == len(traffic) == 2
+        assert BudgetLedger(ledger.path).state(request_ids[1]) == "uncertain"
+        total = OpenAIModel.pricing.reservation + 8
+        assert ledger.totals(account) == (total, total)
+
+
+async def test_provider_failure_keeps_request_mapping_and_uncertain_hold(tmp_path):
+    request_ids = []
+    async with broker_fixture(tmp_path, status=503, request_ids=request_ids) as (
+        endpoint,
+        store,
+        ledger,
+        account,
+        _,
+        traffic,
+    ):
+        assert await send(endpoint) == {"error": "denied"}
+        assert len(traffic) == 1
+        with store.connect() as db:
+            row = db.execute(
+                "SELECT provider_request_sha256 FROM budget_reservations WHERE id=?",
+                (request_ids[0],),
+            ).fetchone()
+        assert row[0] == hashlib.sha256(b"req_fixture_1").hexdigest()
+        assert ledger.state(request_ids[0]) == "uncertain"
+        hold = OpenAIModel.pricing.reservation
+        assert ledger.totals(account) == (hold, hold)

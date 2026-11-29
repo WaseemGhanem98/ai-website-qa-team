@@ -102,6 +102,8 @@ class ProductionWorker:
                 reproduction_steps=list(evidence.steps),
                 severity="high" if completion.outcome == "bug_candidate" else "none",
                 artifacts=[evidence.artifact],
+                input_tokens=completion.input_tokens,
+                output_tokens=completion.output_tokens,
             )
         except asyncio.CancelledError:
             self._status[task.id] = "cancelled"

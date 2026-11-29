@@ -1,0 +1,47 @@
+Demo rehearsal receipt, 2026-11-29, macOS, Python 3.12.12. demo_check ran on main at 876ccb77358d5e6a57031adebd97a5fce6ba220f; demo_escalation ran on 2bd732b, which differs from it only in documentation.
+Sanitized: temporary directory paths are replaced with <tmp>. Scripted detector, synthetic data, no model calls.
+
+$ uv run --offline --no-sync python -m scripts.demo_check
+Rehearsing 876ccb77358d5e6a57031adebd97a5fce6ba220f (clean worktree)
+Sandboxed Chromium launch: OK
+..............s.....                                                     [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/control_plane/test_lifecycle.py:225: Linux parent-death signal
+19 passed, 1 skipped in 14.19s
+Platform exception, evidence absent for test_abrupt_supervisor_death_kills_direct_child_and_fences_attempt (Linux parent-death signal)
+Detector is scripted (no model). Artifacts: <tmp>
+Scenario seeded: 1 seeded defect(s)
+  detector: find_ceramic_mug -> Page /search?q=Ceramic
+  detector: add_ceramic_mug -> Page /cart
+  detector: set_mug_quantity_two -> Page /cart
+  verifier: reproduced (cart.discount_applied_once:pass, cart.persists_across_pages:pass, cart.rejects_non_positive_quantity:pass, cart.remove_removes_selected_item:pass, cart.total_reflects_quantity:fail)
+  gate: {'verified': ['cart.total_reflects_quantity'], 'unresolved': []}
+  report: <tmp>/seeded-report.md
+
+Scenario clean: 0 seeded defect(s)
+  detector: find_ceramic_mug -> Page /search?q=Ceramic
+  detector: add_ceramic_mug -> Page /cart
+  detector: set_mug_quantity_two -> Page /cart
+  verifier: not_reproduced (cart.discount_applied_once:pass, cart.persists_across_pages:pass, cart.rejects_non_positive_quantity:pass, cart.remove_removes_selected_item:pass, cart.total_reflects_quantity:pass)
+  gate: {'verified': [], 'unresolved': ['not_reproduced']}
+  report: <tmp>/clean-report.md
+
+
+$ uv run --offline --no-sync python -m scripts.demo_escalation
+{
+  "approve": {
+    "action": true,
+    "approval": "consumed",
+    "job": "COMPLETED"
+  },
+  "deny": {
+    "action": false,
+    "approval": "denied",
+    "job": "FAILED"
+  },
+  "expire": {
+    "action": false,
+    "approval": "expired",
+    "job": "FAILED"
+  }
+}

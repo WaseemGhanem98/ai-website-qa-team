@@ -10,7 +10,7 @@
 | `click` | `locator` | Blocked when the element is marked `data-qa-destructive` or its visible name matches the destructive list (place order, pay, purchase, delete account, ...). |
 | `fill` | `locator` and one of `value` or `secret_ref` | The gateway injects secret values, only into `input[type=password]` (`secret_target_not_password` otherwise). The log records only the reference. |
 | `select` | `locator`, `value` | Selects by option label. |
-| `press` | `key`, optional `locator` | A fixed key allowlist. |
+| `press` | `key`, optional `locator` | A fixed key allowlist. Enter checks the requested control, actual focus, and any default form submitter before activation. |
 | `observe` | none | The accessibility snapshot of the page. At most 1,500 characters, marked `untrusted` and `truncated`. Secret values are redacted. |
 | `screenshot` | `label` | Returns an `EvidenceRef`. Inputs that received a secret are masked. |
 

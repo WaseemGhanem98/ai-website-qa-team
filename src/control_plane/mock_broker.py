@@ -265,6 +265,10 @@ class MockAttemptBroker:
             step = f"Activate {request.control}"
         else:
             return {"error": "denied"}
+        # An authorized action can outlast the lease or overlap cancellation.
+        if not self._live():
+            self.closed = True
+            return {"error": "denied"}
         self.pending = None
         observed = Observation.model_validate(raw)
         self.observations.append(observed)
@@ -326,18 +330,23 @@ class MockAttemptBroker:
         index = report.evidence_action
         inputs = sum(reply.input_tokens for reply in self.replies)
         outputs = sum(reply.output_tokens for reply in self.replies)
-        with trace.open("x") as receipt:
-            receipt.write(
-                json.dumps(
-                    {
-                        "event": "broker_completed",
-                        "turns": self.turn,
-                        "input_tokens": inputs,
-                        "output_tokens": outputs,
-                    }
+        # Order receipt creation against cancellation and ownership changes in Store.
+        with self.store.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not live_attempt(db, self.attempt, time.time()):
+                raise HarnessError("worker_result_stale")
+            with trace.open("x") as receipt:
+                receipt.write(
+                    json.dumps(
+                        {
+                            "event": "broker_completed",
+                            "turns": self.turn,
+                            "input_tokens": inputs,
+                            "output_tokens": outputs,
+                        }
+                    )
+                    + "\n"
                 )
-                + "\n"
-            )
         return AttemptResult(
             outcome=report.outcome,
             expected=CART_OBJECTIVE,

@@ -4,36 +4,32 @@
 
 ```mermaid
 flowchart TD
-  UI[Web frontend — planned] --> API[FastAPI — implemented locally]
-  API --> CP[Control plane — leased dispatch]
-  CP --> Q[(SQLite queue and job state)]
-  CP --> LM[Lifecycle manager — supervised POSIX children]
-  LM --> T[Team harness adapter — integration pending]
-  LM --> P[Production harness adapter — planned]
-  LM --> D[Deterministic Login worker — implemented]
-  T --> G[Browser gateway — used by the Login worker]
-  P --> G
-  D --> G
-  G --> W[Authorized target / local benchmark: Login fixture and shop with 12 seeded defects]
-  D --> A[Local artifacts — implemented]
-  T --> A
-  P --> A
-  A --> V[Independent verifier — implemented, not wired]
-  V --> R[Report fan-in gate — implemented, not wired]
-  CP --> C[Shared cost ledger — planned]
-  CP --> H[Human escalation — planned]
-  E[Evaluation runner — planned] --> API
+  UI[Authenticated local web] --> API[Loopback FastAPI]
+  API --> CP[Control Plane]
+  CP --> Q[(SQLite jobs and leased attempts)]
+  CP --> L[Supervised process workers]
+  L --> D[Scripted shop detector]
+  D --> G[Scoped Browser Gateway]
+  G --> W[Local synthetic shop]
+  D --> A[Attempt evidence]
+  A --> V[Independent verifier in a fresh browser context]
+  V --> R[Signed gate and report]
+  R --> API
+  CP --> C[Cost Ledger and scoped operator approvals]
+  E[Offline evaluation] --> CP
 ```
 
-FastAPI validates the local benchmark scope and persists PENDING jobs. One supervisor runs a configurable number of dispatch lanes, with one active attempt per registered worker instance. SQLite uses a write transaction to claim each job and insert its attempt record. The Login worker runs in a fresh POSIX process per attempt. Its scoped browser behavior and structured V1 result stay the same. See [worker lifecycle](WORKER_LIFECYCLE.md) for the scheduling, recovery and safety guarantees.
+FastAPI validates the configured loopback benchmark and persists the job. One supervisor runs a configurable number of dispatch lanes. The Store atomically claims each job and records its attempt. The supported shop configuration registers the deterministic baseline, with the scripted team harness available as an explicit offline opt-in. Internal specialist dispatch is bounded at three workers. Evaluation keeps assigned denominators, completed-only metrics and missing usage separate.
 
-Internal batch fan-out commits independent jobs together. Fan-in reads a consistent snapshot of their outcomes and attempt evidence. Independent verification, specialist selection, reporting and the shared cost ledger remain separate work.
+The shop verifier runs beside the dispatcher and independently checks candidates in a fresh browser context. The signed gate determines report findings. The web uses the report's availability to display verification progress. Its raw request endpoint retains the worker lifecycle state. The original Login fixture returns execution evidence only.
+
+The isolated mock comparison has an additional Linux namespace boundary and a leased, mock-only broker. The fake executable is a separate demonstration fixture. The project has no approved live run. See [boundary of trust](BOUNDARY_OF_TRUST.md) and [first-model readiness](FIRST_MODEL_LAUNCH_READINESS.md).
 
 ## Worker contract
 
 `src/harnesses/base.py` defines async `start(task: Job) -> Result`, `status(job_id) -> str`, `cancel(job_id) -> None`, `resume(job_id) -> None`, and stable `name`. Generic in-process workers remain supported with cooperative cancellation. The process adapter invokes the same contract inside a supervised child and escalates cancellation to OS signals. SQLite is authoritative for job/attempt status. Process-local status is advisory.
 
-An explicit resume restarts the journey from step one under the same job ID with a new attempt number and artifact directory. Once a job has started, resume requires a trusted retry-safe designation and a recorded stop for the prior attempt. Browser sessions and model conversations are ephemeral. The proposed V2 usage and gateway contracts are unaffected. Team and production harness integration depend on Issues #3 and #5.
+An explicit resume restarts the journey from step one under the same job ID with a new attempt number and artifact directory. Once a job has started, resume requires a trusted retry-safe designation and a recorded stop for the prior attempt. Browser sessions and model conversations are ephemeral. The same worker contract supports the offline Cart comparison. The proposed production transport remains subject to joint approval.
 
 ## State machine and lifecycle
 
@@ -51,10 +47,10 @@ stateDiagram-v2
   CANCELLED --> PENDING: resume if safe and stopped, or never started
 ```
 
-COMPLETED means that a validated result was recorded by the current lease holder. A lost or timed-out attempt is inconclusive. Batch collection does not independently verify findings.
+The raw API's COMPLETED state means the current lease holder recorded a validated result. A lost or timed-out attempt is inconclusive. The independent report is a separate verification outcome.
 
 ## Persistence and limits
 
 The supervisor renews active leases and detects stale attempts at startup and while running. The current attempt number, ownership token and an unexpired lease fence terminal writes. Stale attempts are quarantined, and untouched queued work remains eligible after restart. SQLite transactions prevent duplicate claims and overwrite by stale workers. External side effects cannot be rolled back by SQLite. Job-specific idempotency or confirmed safe replay remains a prerequisite for future automatic retries.
 
-Run one supervisor per database. The concurrency cap applies to that supervisor. Supervised children run trusted local code under the service identity. Stronger isolation, checkpoint recovery, cross-process quotas, tenant access control and durable cost settlement remain planned.
+Run one supervisor per database. The concurrency cap applies to that supervisor. The supported deterministic subprocesses run trusted local code under the service identity. The exercised Linux mock path adds filesystem and network isolation. Whole-launch resource control, live provider confinement and authenticated charge reconciliation remain unverified. The web tier checks tenant ownership; the raw API still relies on its loopback deployment.
