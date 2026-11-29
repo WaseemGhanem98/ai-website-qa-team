@@ -1437,6 +1437,38 @@ Confirmed a staging defect with focused red tests: the generic settlement and of
 
 Review-only episode: the agent changed no code, so there is no red run. Human review: none. Elad authorized merging Waseem's PRs once all needed tests pass. Joint security review is still pending.
 
+## Demo rehearsal on main at `ae4decf`
+
+**Specification.** Elad asked the agent to keep working on his areas. The December 4 demo is his, and main had moved from the last rehearsed commit (`876ccb7`) to `ae4decf`, after #87 and #88. The agent rehearsed the exact current main in a clean worktree on macOS and recorded the result.
+
+**Commands and results (macOS, Python 3.12.12, clean worktree at `ae4decf`).**
+
+- `uv run --offline --no-sync python -m scripts.demo_check`: 19 passed, 1 skipped (the Linux parent-death test, reported as missing evidence). The seeded gate was `verified: ['cart.total_reflects_quantity']` and the clean gate was `unresolved: ['not_reproduced']`.
+- `uv run --offline --no-sync python -m scripts.demo_escalation`: approve consumed and the job COMPLETED; deny and expire blocked the action and the job FAILED.
+- `uv run --offline --no-sync python -m scripts.demo_pipeline`: 7.8 s. The clean report lists the detector's Cart claim under "Rejected by the verifier".
+- `uv run pytest -q tests/control_plane/test_lifecycle.py`: 14 passed, 1 skipped.
+- `uv run pytest -q --basetemp=/tmp/qa-r`: 488 passed, 45 skipped, 1 xfailed, 0 failed. `ruff check`, `ruff format --check` and `mypy` were clean.
+- Live run sheet in the in-app Chromium with `./start.sh --seed-cart` and a disposable account: the Cart job verified the $24.00 vs $12.00 finding with a Verifier screenshot, and Ctrl-C stopped all four services.
+
+**Finding.** The run sheet says `VERIFYING` appears at about 2 s. Here the page showed `PENDING` at about 2 s and `COMPLETED` at about 8 s, so `VERIFYING` was not seen. The sheet now says so; its existing fallback (start a second check) still applies. No code changed.
+
+**Files.** New receipt `docs/results/2026-11-29-demo-rehearsal-ae4decf.txt` (temporary paths replaced by `<tmp>`). `DEMO_PLAN.md` and `DEMO_RUN_SHEET.md` point at it.
+
+Documentation-only episode, so there is no red run. Human review: none yet.
+
+## Re-measuring when `VERIFYING` is on screen
+
+**Specification.** The `ae4decf` rehearsal (#90) reported that the job page showed `PENDING` at about 2 s and `COMPLETED` at about 8 s, and never `VERIFYING`. Step 1 of the run sheet asks the presenter to point at `VERIFYING`, so the agent measured it on main at `1707ca8`.
+
+**Commands and results (macOS, `./start.sh --seed-cart` on ports 8020 to 8023 with a scratch state directory and a disposable account).**
+
+- Polling `/jobs/{id}/status.json` every 0.1 s over four Cart checks: `RUNNING` at 0.1 s, `VERIFYING` starting between 1.4 and 1.8 s, and `COMPLETED` between 4.2 and 4.8 s. So the web tier reports `VERIFYING` for about 3 s each time.
+- Watching the job page's state badge in headless Chromium over five Cart checks, with the page's own 2-second reload: `PENDING` at 0.1 s, `VERIFYING` at 2.1 s, `COMPLETED` at 6.1 to 6.2 s, on all five.
+
+**Finding.** `VERIFYING` is reliably on screen for about 4 s in a foreground page. The earlier miss was most likely in how the page was observed, for example screenshots taken at 2 s and 8 s or a hidden browser pane that reloads less often. That explanation was not tested. The run sheet now says to keep the window in front, and gives the measured times. No code changed.
+
+Documentation-only episode, so there is no red run. Human review: none yet.
+
 ## Web tier: #57 Round 2, bind each approval request to the token's identity (#7)
 
 **Specification.** Waseem's Round 2 review of #57 at `019fcdf` (issuecomment-7175672577) asked for these changes before joint approval:
@@ -1526,38 +1558,6 @@ Not exercised in the browser: wrong tenant, wrong actor, non-operator and termin
 **gstack.** `/review` was not run; I reviewed the diff by hand.
 
 **Human review.** None yet.
-
-## Demo rehearsal on main at `ae4decf`
-
-**Specification.** Elad asked the agent to keep working on his areas. The December 4 demo is his, and main had moved from the last rehearsed commit (`876ccb7`) to `ae4decf`, after #87 and #88. The agent rehearsed the exact current main in a clean worktree on macOS and recorded the result.
-
-**Commands and results (macOS, Python 3.12.12, clean worktree at `ae4decf`).**
-
-- `uv run --offline --no-sync python -m scripts.demo_check`: 19 passed, 1 skipped (the Linux parent-death test, reported as missing evidence). The seeded gate was `verified: ['cart.total_reflects_quantity']` and the clean gate was `unresolved: ['not_reproduced']`.
-- `uv run --offline --no-sync python -m scripts.demo_escalation`: approve consumed and the job COMPLETED; deny and expire blocked the action and the job FAILED.
-- `uv run --offline --no-sync python -m scripts.demo_pipeline`: 7.8 s. The clean report lists the detector's Cart claim under "Rejected by the verifier".
-- `uv run pytest -q tests/control_plane/test_lifecycle.py`: 14 passed, 1 skipped.
-- `uv run pytest -q --basetemp=/tmp/qa-r`: 488 passed, 45 skipped, 1 xfailed, 0 failed. `ruff check`, `ruff format --check` and `mypy` were clean.
-- Live run sheet in the in-app Chromium with `./start.sh --seed-cart` and a disposable account: the Cart job verified the $24.00 vs $12.00 finding with a Verifier screenshot, and Ctrl-C stopped all four services.
-
-**Finding.** The run sheet says `VERIFYING` appears at about 2 s. Here the page showed `PENDING` at about 2 s and `COMPLETED` at about 8 s, so `VERIFYING` was not seen. The sheet now says so; its existing fallback (start a second check) still applies. No code changed.
-
-**Files.** New receipt `docs/results/2026-11-29-demo-rehearsal-ae4decf.txt` (temporary paths replaced by `<tmp>`). `DEMO_PLAN.md` and `DEMO_RUN_SHEET.md` point at it.
-
-Documentation-only episode, so there is no red run. Human review: none yet.
-
-## Re-measuring when `VERIFYING` is on screen
-
-**Specification.** The `ae4decf` rehearsal (#90) reported that the job page showed `PENDING` at about 2 s and `COMPLETED` at about 8 s, and never `VERIFYING`. Step 1 of the run sheet asks the presenter to point at `VERIFYING`, so the agent measured it on main at `1707ca8`.
-
-**Commands and results (macOS, `./start.sh --seed-cart` on ports 8020 to 8023 with a scratch state directory and a disposable account).**
-
-- Polling `/jobs/{id}/status.json` every 0.1 s over four Cart checks: `RUNNING` at 0.1 s, `VERIFYING` starting between 1.4 and 1.8 s, and `COMPLETED` between 4.2 and 4.8 s. So the web tier reports `VERIFYING` for about 3 s each time.
-- Watching the job page's state badge in headless Chromium over five Cart checks, with the page's own 2-second reload: `PENDING` at 0.1 s, `VERIFYING` at 2.1 s, `COMPLETED` at 6.1 to 6.2 s, on all five.
-
-**Finding.** `VERIFYING` is reliably on screen for about 4 s in a foreground page. The earlier miss was most likely in how the page was observed, for example screenshots taken at 2 s and 8 s or a hidden browser pane that reloads less often. That explanation was not tested. The run sheet now says to keep the window in front, and gives the measured times. No code changed.
-
-Documentation-only episode, so there is no red run. Human review: none yet.
 
 ## Review and merge of #57 (operator approval web views)
 
