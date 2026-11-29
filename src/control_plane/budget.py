@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -14,6 +16,7 @@ from src.control_plane.policy_db import identifier, nonnegative, transaction
 
 if TYPE_CHECKING:
     from src.control_plane.model_run import ModelRunApproval
+    from src.control_plane.usage_receipt import UsageReceipt
 
 
 class BudgetError(ValueError):
@@ -224,13 +227,65 @@ class BudgetLedger:
             row = self._row(db, key)
             if row["state"] != "uncertain" or row["provider_request_sha256"] is not None:
                 raise BudgetError("invalid_reservation_transition")
-            try:
-                db.execute(
-                    "UPDATE budget_reservations SET provider_request_sha256=?,updated=? WHERE id=?",
-                    (request_sha256, time(), key),
-                )
-            except sqlite3.IntegrityError:
-                raise BudgetError("provider_request_replayed") from None
+            self._write_provider_id(db, key, request_sha256)
+
+    @staticmethod
+    def _write_provider_id(db: sqlite3.Connection, key: str, digest: str) -> None:
+        try:
+            db.execute(
+                "UPDATE budget_reservations SET provider_request_sha256=?,updated=? WHERE id=?",
+                (digest, time(), key),
+            )
+        except sqlite3.IntegrityError:
+            raise BudgetError("provider_request_replayed") from None
+
+    def settle_broker_receipt(
+        self, reservation: str, receipt: UsageReceipt, *, tag: str, key: bytes, project: str
+    ) -> int:
+        """Settle an approved hold using attestation from the trusted broker channel."""
+        identifier(project)
+        if not re.fullmatch(r"[0-9a-f]{64}", tag) or not hmac.compare_digest(
+            tag, receipt.sign(key)
+        ):
+            raise BudgetError("broker_receipt_unauthenticated")
+        if receipt.reservation != reservation:
+            raise BudgetError("broker_receipt_scope_mismatch")
+        upstream_digest = hashlib.sha256(receipt.upstream_id.encode("ascii")).hexdigest()
+        with transaction(self.path) as db:
+            row = self._row(db, receipt.reservation)
+            if receipt.project != project or (
+                row["tenant"],
+                row["job"],
+                row["run"],
+                row["attempt_number"],
+                row["approval_id"],
+                row["provider"],
+                row["model"],
+                row["version"],
+            ) != (
+                receipt.tenant,
+                receipt.job,
+                receipt.run,
+                receipt.attempt,
+                receipt.approval,
+                receipt.provider,
+                receipt.model,
+                receipt.rate_version,
+            ):
+                raise BudgetError("broker_receipt_scope_mismatch")
+            if row["state"] != "uncertain":
+                raise BudgetError("invalid_reservation_transition")
+            if row["provider_request_sha256"] not in (None, upstream_digest):
+                raise BudgetError("broker_receipt_request_mismatch")
+            self._write_provider_id(db, receipt.reservation, upstream_digest)
+            cost = self._settle(
+                db, row, receipt.reservation, receipt.input_tokens, receipt.output_tokens
+            )
+            db.execute(
+                "UPDATE budget_reservations SET reconciled_by=?,receipt_sha256=? WHERE id=?",
+                ("authenticated-broker", receipt.digest(), receipt.reservation),
+            )
+            return cost
 
     def settle(self, key: str, *, input_tokens: int, output_tokens: int) -> int:
         with transaction(self.path) as db:

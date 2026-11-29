@@ -1,0 +1,12 @@
+[Unit]
+Description=Install the loopback-only QA provider preflight policy
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /opt/qa-provider-preflight/relay.nft
+ExecStop=/usr/sbin/nft delete table inet qa_provider_preflight
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
