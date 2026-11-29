@@ -1314,3 +1314,9 @@ Not run here: Linux namespace tests and `demo_check --isolated`, which need Wase
 - `docs/OUTSIDE_USER_SESSION.md` re-pins the blank session record to `876ccb7`. The seven tasks were rehearsed with `./start.sh` on a local merge of #77 and #78 whose tree differs from `876ccb7` only in this log. They matched the earlier rehearsals.
 
 Documentation-only change, so there is no red test. Human review: none. Elad told the agent to merge once all needed tests pass.
+
+## December 4 activation checkpoint and broker-side boundary
+
+Fast-forwarded to main at `2bd732b`. Elad's #84 carried #77 and #78 forward. #83 updated outside-user setup and #85 set the December 4 presentation, with final submission December 11. Kept startup, frontend, and accounting changes as merged. Updated the activation ledger.
+
+Red: `uv run --offline --no-sync pytest -q tests/control_plane/test_offline_broker_boundary.py` failed to collect because the preflight module did not exist. Green on the Ubuntu execution host: both tests passed without skips. The shared-network mutation reached all four local endpoints and the script rejected the launch. With the namespace intact the positive Unix fixture worked and all four IP listeners recorded zero hits. Kernel Unix peer credentials still showed the launcher host UID. This iteration uses only synthetic data and installs no host policy. Gstack was unavailable; used manual test-first development and review. Joint security review remains pending.

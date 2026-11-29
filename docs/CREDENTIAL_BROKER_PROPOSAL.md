@@ -26,3 +26,22 @@
 ## Acceptance and approval
 
 Waseem and Elad must confirm the final OS identities, credential injector, broker-to-ledger protocol, receipt verification source, cancellation ordering, egress policy and presentation-host quotas. Run fixture counters for nonprovider destinations, wrong-identity IPC, missing/revoked capabilities, stale observations, missing and duplicate receipts, crash with a durable hold, and forced teardown of the full tree. Verify that broker credentials never reach logs, generated artifacts, the detector or Chromium. Require a dedicated aggregate PID, memory and CPU budget on the intended host. No approved relay or receipt mechanism exists today.
+
+## Broker-side namespace evidence on Ubuntu
+
+From the locked environment on the intended Ubuntu host:
+
+```bash
+uv run --offline --no-sync python -m scripts.offline_broker_boundary
+uv run --offline --no-sync pytest -q -rs tests/control_plane/test_offline_broker_boundary.py
+```
+
+The canary starts a separate process with a projected filesystem, fresh user and network namespaces, and one mounted Unix socket. A synthetic marker arrives via stdin. The receiver checks a proof-of-possession marker on the Unix socket, reads the kernel peer UID and reports only counters and numeric identities. The process cannot see the unmounted host fixture. Four working host endpoints (IPv4 and IPv6, TCP and UDP) count one baseline hit each, and zero hits from the confined process. The shared-network mutation produces four hits and the preflight rejects it.
+
+The user namespace maps back to the launcher's host UID. This demonstrates the broker side of a Unix-only path. The dedicated host identity, credential delivery, relay confinement, and TLS identity of the upstream server still need verification together.
+
+## Upstream evidence and uncertain settlement
+
+For a synchronous response, the proposed broker verifies the approved hostname over TLS and couples the response received on that connection to the one live reservation. Usage settlement requires complete token counts, the fixed model, the unique upstream request ID and the broker's authenticated connection context. Connection loss or missing evidence leaves the original hold in place. The provider request ID supports correlation.
+
+The documented [completions usage](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/completions) and [costs](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/costs) APIs provide time buckets grouped by project or API key. Their documented response schemas do not identify an individual request. Use them for an operator's aggregate reconciliation. They cannot authorize releasing a particular uncertain hold under the current contract. Keep any organization-level reporting authority outside the broker and detector. If the provider supplies no authenticated per-request evidence after an interruption, record the unresolved hold and stop further requests under the exhausted authorization.
