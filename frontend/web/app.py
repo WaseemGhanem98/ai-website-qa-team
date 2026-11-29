@@ -523,7 +523,13 @@ def _decision_error(
             "withdrawn.",
         }.get(error.detail, "This request was already decided.")
         return refused(session, 409, message)
-    return refused(session, 502, "The approval service refused the request.")
+    # No answer, or one we don't know: the decision may or may not have been recorded.
+    return refused(
+        session,
+        502,
+        "The approval service did not confirm your decision. "
+        "Check this request's history before deciding again.",
+    )
 
 
 def _pending_body(

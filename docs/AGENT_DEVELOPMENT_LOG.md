@@ -1493,3 +1493,36 @@ Not exercised in the browser: wrong tenant, wrong actor, non-operator and termin
 **gstack.** `/review` was not run; I reviewed the diff by hand.
 
 **Human review.** None yet. Elad asked for the revision; Waseem's joint review is pending.
+
+## Web tier: #57 onto main, and approval pages when the API is down (#7)
+
+**Specification.** Elad asked to retarget #57 to `main`, now that its base, `milestone/07-operator-escalation`, is merged there. A second session, rehearsing the demo, passed on the availability defect recorded in `docs/handoffs-for-elad/web-operator-approvals.md` (November 26 review). On `d36d170`, with the loopback API stopped, the Approvals page returned 500.
+
+**Merge.** `origin/main` (`ae4decf`) was merged into `web/operator-approvals` (merge, no rebase). Conflicts were resolved like this:
+- **`frontend/web/client.py`.** Keeps #57's no-proxy, no-redirect opener, the loopback bearer pin and the API's error detail. Also keeps main's translation of `http.client.HTTPException` and `OSError` to `ApiError(502)`.
+- **`frontend/web/app.py`.** Keeps main's redesign: the `who` nav span and `verification_timeout_seconds`. Also keeps #57's `operator_tokens` parameter and Approvals link.
+- **This log.** Keeps both sides.
+
+**Tests first.** `tests/frontend/test_operator_api_down.py` uses a closed loopback port and a real loopback HTTP server that answers the identity check, then stalls or hangs up. The web tier's API timeout is 0.3 s here.
+- `test_a_refused_connection_gives_every_approval_page_a_502`: list, history and decision.
+- `test_an_api_that_never_answers_gives_every_approval_page_a_502`: the same three routes against a server that never answers.
+- `test_a_lost_decision_reply_is_sent_once_and_never_shown_as_approved[stall|drop]`. The decision POST reaches the API exactly once. The page doesn't redirect, and it says neither approved nor refused. It points to the history.
+
+**Red, run 1** (merged code; `uv run pytest -q --basetemp=/tmp/qa-t57 tests/frontend/test_operator_api_down.py`): 2 failed, 2 passed. Both `lost_decision` cases failed because the page said "The approval service refused the request." That's wrong when the decision may have been recorded. With main's transport translation, the refused and timeout cases already passed.
+
+**Red, run 2** (main's `except (http.client.HTTPException, OSError)` removed, as on `d36d170`): 4 failed. Every route returned 500, for example `('list', 500)`. This reproduces the reviewed defect and doubles as mutation M13: drop the transport catch.
+
+**Fix.** `_decision_error` now says the service "did not confirm your decision" and asks the operator to check the request's history before deciding again. It no longer says the request was refused.
+
+**Green.** `tests/frontend`: 115 passed. Mutation M5 (`bound` always true) was rerun after the merge. `test_token_mapped_to_another_tenant_fails_closed`, `test_wrong_tenant_token_cannot_read_history_when_its_queue_is_empty` and `test_token_mapped_to_another_actor_cannot_decide` failed, and the code was then restored.
+
+**Checks.**
+- `uv run pytest -q --basetemp=/tmp/qa-t57`: 536 passed, 45 skipped, 1 xfailed.
+- `uv run ruff check .` and `uv run ruff format --check .`: clean (204 files).
+- `uv run mypy`: no issues in 69 source files.
+
+**Still open (joint).** Actor equals web username, and the token rotation policy.
+
+**gstack.** `/review` was not run; I reviewed the diff by hand.
+
+**Human review.** None yet.
