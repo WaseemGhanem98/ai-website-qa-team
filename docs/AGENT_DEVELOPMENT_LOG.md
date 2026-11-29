@@ -1315,6 +1315,29 @@ Not run here: Linux namespace tests and `demo_check --isolated`, which need Wase
 
 Documentation-only change, so there is no red test. Human review: none. Elad told the agent to merge once all needed tests pass.
 
+## December 4 demo run sheet
+
+**Specification.** Elad asked the agent to draft a presenter's run sheet for December 4: exact commands, what to click, what each screen should show, and a fallback for each step.
+
+**Change.**
+
+- New `docs/DEMO_RUN_SHEET.md` follows the four presenter steps in `docs/DEMO_PLAN.md`. It adds the checks for the day before and the setup 30 minutes before.
+- New `docs/results/2026-11-29-demo-rehearsal-876ccb7.txt` is the fallback receipt. It holds the `scripts.demo_check` and `scripts.demo_escalation` output, with temporary paths replaced by `<tmp>`.
+- `DEMO_PLAN.md` links to the sheet.
+
+**Where the sheet's facts come from.** Everything was measured on macOS on main at `876ccb7` or `2bd732b`, which differ only in documentation:
+
+- `scripts.demo_check` took 23.6 s.
+- `scripts.demo_pipeline` took 8.7 s and left both report files readable after it exited. The clean report lists "Cart total ignores quantity" under "Rejected by the verifier".
+- `tests/control_plane/test_lifecycle.py` reported 14 passed and 1 skipped in 4.2 s.
+- `scripts.demo_escalation` took 0.2 s.
+- `./start.sh --seed-cart --web-port 8013 --state-dir <scratch>` served the login page on 8013 and stopped on interrupt.
+- The page states and times come from the rehearsals recorded above.
+- The evaluation numbers come from `docs/results/scripted-reference-hidden.json`: 10 of 12 seeded scenarios detected, 0 of 9 clean scenarios with a false positive, 210 of 210 reliable trials, a 0.0142 upper bound on the flake rate and a 4.8 s median.
+- The Ubuntu numbers come from `docs/EXACT_HOST_LIVE_PREFLIGHT.md` (#77) and `DEMO_PLAN.md`.
+
+Documentation-only change, so there is no red test. Human review: none. Elad told the agent to merge once all needed tests pass.
+
 ## December 4 activation checkpoint and broker-side boundary
 
 Fast-forwarded to main at `2bd732b`. Elad's #84 carried #77 and #78 forward. #83 updated outside-user setup and #85 set the December 4 presentation, with final submission December 11. Kept startup, frontend, and accounting changes as merged. Updated the activation ledger.

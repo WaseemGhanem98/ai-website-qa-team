@@ -1,0 +1,103 @@
+# December 4 demo run sheet
+
+The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs from the repository root. Everything runs on localhost, with a scripted detector and synthetic data. Nothing calls a model. All timings come from the 2026-11-29 rehearsal on macOS at `876ccb7`.
+
+## December 3, on the presentation laptop
+
+1. Check out the commit you will present, and run `uv sync --frozen --python 3.12` and `uv run playwright install chromium`.
+2. Run `uv run --offline --no-sync python -m scripts.demo_check`. It takes about 25 s. Expect:
+   - "Sandboxed Chromium launch: OK";
+   - `19 passed, 1 skipped`, where the skip is the Linux-only parent-death test;
+   - a seeded gate with `verified: ['cart.total_reflects_quantity']`;
+   - a clean gate with `unresolved: ['not_reproduced']`.
+3. Save that output with the date. It is your fallback if a live step fails, alongside [the 2026-11-29 receipt](results/2026-11-29-demo-rehearsal-876ccb7.txt).
+4. Do one full run-through of the six minutes below.
+
+## 30 minutes before
+
+1. Move `var/` aside if it exists (`mv var var-old`), so the job list starts empty. Don't delete it.
+2. Create the demo account: `uv run --offline --no-sync python -m frontend.web.users demo --tenant team-a`. Type a throwaway password of at least 12 characters, never a real one.
+3. In terminal 1, run `./start.sh --seed-cart`. Wait for "Web application ready at http://127.0.0.1:8003".
+4. In the browser, open http://127.0.0.1:8003 and sign in. Keep a second tab on [EXACT_HOST_LIVE_PREFLIGHT.md](EXACT_HOST_LIVE_PREFLIGHT.md) and a third on the evidence table in [DEMO_PLAN.md](DEMO_PLAN.md#evidence-and-remaining-work).
+5. Keep terminal 2 open at the repository root for the commands in steps 2 and 3.
+
+## The six minutes
+
+### 1. Tenant and job (1 minute)
+
+**Do:** on the Jobs page ("No checks yet."), select **Start your first check**. Choose **Cart**, tick "I own this target or am authorized to test it." and select **Start testing**.
+
+**You'll see:** the job page, titled "Cart check", with a four-stage strip: Queued, Detector exploring, Independent check, Done.
+
+- At about 2 s, the state becomes `VERIFYING`, with "Independent verification is running".
+- At about 6 s, it becomes `COMPLETED`, with "1 confirmed problem: Subtotal does not match line items."
+
+**Say:** the detector is a scripted baseline, not a model. Its claim counts only after an independent verifier reproduces it in a fresh browser.
+
+**Watch out:** `VERIFYING` lasts only about 4 seconds, so point at it as soon as it appears. If you miss it, start a second Cart check.
+
+**If it fails:** read out the error on the page, then show the saved `demo_check` output.
+
+### 2. Evidence and verification (2 minutes)
+
+**Do:** scroll to **Verified finding 1**.
+
+**You'll see:** a HIGH badge, then "Expected: Total: $24.00" next to "Observed: Total: $12.00", then the four steps the verifier replayed. The first screenshot is captioned "Verifier screenshot" and shows quantity 2 and `Total: $12.00`. Select it to open the full image.
+
+**Do:** in terminal 2, run `uv run --offline --no-sync python -m scripts.demo_pipeline`. It takes about 9 s. Open the `clean-report.md` path it prints.
+
+**You'll see:**
+- the seeded shop ends with `verified: ['cart.total_reflects_quantity']`;
+- the clean shop ends with `unresolved: ['not_reproduced']`;
+- the clean report lists "Cart total ignores quantity" under "Rejected by the verifier". The detector claimed a bug that a fresh browser could not reproduce.
+
+**Say:** that rejection is the point. A detector's claim reaches the report only once it is reproduced.
+
+**If it fails:** show the pipeline section of the 2026-11-29 receipt.
+
+### 3. Control plane and budget (2 minutes)
+
+**Do:** run `uv run pytest -q tests/control_plane/test_lifecycle.py`. It takes about 4 s. Expect `14 passed, 1 skipped`.
+
+**Say:** these tests cover:
+- the parallel worker limit;
+- one claim per attempt;
+- cancel and timeout stopping a real process;
+- restart with stale and cancelled attempts;
+- a late result that cannot turn a timeout into success.
+
+The skipped test needs Linux.
+
+**Do:** switch to the [EXACT_HOST_LIVE_PREFLIGHT.md](EXACT_HOST_LIVE_PREFLIGHT.md) tab.
+
+**Say:** these are Waseem's dated results from the Ubuntu host. The isolated mock Cart run passed 46 checks with zero skips, in a 256-task, 2 GiB, one-CPU scope. The broker holds cost before each mock call and settles 44 micro-USD of synthetic usage. It can't run on this Mac.
+
+**Do:** run `uv run --offline --no-sync python -m scripts.demo_escalation`. It takes under a second.
+
+**You'll see:**
+- `approve`: the action runs, the approval is `consumed` and the job is `COMPLETED`;
+- `deny`: the action doesn't run, the approval is `denied` and the job is `FAILED`;
+- `expire`: the action doesn't run, the approval is `expired` and the job is `FAILED`.
+
+**Say:** a worker can only ask for a risky action. A human approval allows it exactly once.
+
+### 4. Assessment (1 minute)
+
+**Do:** switch to the evidence table tab.
+
+**Say:** the scripted reference run is in [results/scripted-reference-hidden.json](results/scripted-reference-hidden.json). It is benchmark-aware and scored with journey-level credit, so it is a reference, not a model result. Over 210 trials it detected 10 of 12 seeded defects, with no false positive in 9 clean scenarios. All 210 trials were reliable, giving a 95% upper bound on the flake rate of 1.4%. Its median trial took 4.8 s.
+
+**Say what is not done:**
+- the matched real-model comparison;
+- live provider execution, which is **not ready for an API key**;
+- the outside-user session, unless you have run it;
+- the joint decisions on #55 and #57.
+
+## After
+
+Press Ctrl-C in terminal 1. It prints "Stopped local QA services." and frees ports 8000 to 8003.
+
+## If the launcher won't start
+
+- **A port is in use:** the launcher names the port and leaves the existing process alone. Stop that process, or start with other ports, for example `./start.sh --seed-cart --web-port 8013`.
+- **Anything else:** start the three services by hand, as in [WEB_FRONTEND.md](WEB_FRONTEND.md#run-it).

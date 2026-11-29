@@ -28,6 +28,8 @@ For the live UI, move any existing `var/` aside, create a disposable account wit
 
 ## Presenter script
 
+The [run sheet](DEMO_RUN_SHEET.md) turns these four steps into exact commands, expected screens and fallbacks.
+
 1. **One minute — tenant and job.** Sign into the localhost web UI with a disposable account, start a Cart job and identify `VERIFYING` while the report is pending. Explain that the supported demo uses the scripted baseline.
 2. **Two minutes — evidence and verification.** Show the expected $24.00 total and observed $12.00 total, independently repeated on the seeded shop. Open a screenshot with the visible Verifier caption. Show the clean counterpart by running `scripts.demo_pipeline` and inspect its unresolved or rejected claim.
 3. **Two minutes — Control Plane and budget.** Show the lifecycle test receipts for queued work, process cancellation, timeout, restart and stale-attempt fencing. On the validated Ubuntu host, run or show the isolated mock Cart test. A trusted broker holds cost before each mock I/O and settles 44 micro-USD of synthetic usage for four mock turns. On the macOS laptop that test cannot run. Show the dated Ubuntu receipts in [EXACT_HOST_LIVE_PREFLIGHT.md](EXACT_HOST_LIVE_PREFLIGHT.md) instead (46 checks, zero skips, in a 256-task, 2 GiB, one-CPU scope), and say they come from Waseem's host. Then run `uv run --offline --no-sync python -m scripts.demo_escalation` to show approve, deny and expire.
