@@ -18,9 +18,10 @@ Go ahead only if they agree.
 On the operator's laptop, before the participant arrives:
 
 1. Rehearse with `uv run pytest -q tests/integration/test_documented_quickstart.py`. If it fails, record the failure and don't run the session.
-2. Start the three services from [WEB_FRONTEND](WEB_FRONTEND.md#run-it) exactly as documented, with the seeded defect `cart.total_ignores_quantity`.
-3. Create the participant's account, for example `uv run python -m frontend.web.users p1 --tenant outside`. It asks for a password of at least 12 characters. Use a throwaway one and give it to them on paper. Don't reuse a real password.
-4. Open http://127.0.0.1:8003 on the login page and step away from the keyboard.
+2. Start from an empty `var/`, so the participant sees no earlier jobs. Move any existing `var/` aside; don't delete it.
+3. Create the participant's account, for example `uv run --offline --no-sync python -m frontend.web.users p1 --tenant outside`. It asks for a password of at least 12 characters. Use a throwaway one and give it to them on paper. Don't reuse a real password.
+4. Start the shop, API and web tier together with `./start.sh --seed-cart`, which seeds the defect `cart.total_ignores_quantity`. Wait for "Web application ready at http://127.0.0.1:8003". If the launcher can't be used, start the three services by hand as in [WEB_FRONTEND](WEB_FRONTEND.md#run-it), with the same seeded defect.
+5. Open http://127.0.0.1:8003 on the login page and step away from the keyboard. After the session, press Ctrl-C in the launcher's terminal to stop all three services.
 
 ## Tasks
 
@@ -176,6 +177,18 @@ The operator's agent reran the setup and tasks 1 to 7 on main at `32c88ed`, afte
 - Fixed: "Detector's raw output" on the Cart job now lists 15 plain steps, such as `Fill "Quantity for Ceramic Mug" with "2"` and `Click button "Update Ceramic Mug"`. No internal control names such as `set_mug_quantity_two` remain.
 - The verifier was healthy, so the two-minute `UNVERIFIED` state from #75 was not reached. Automated tests cover it.
 
+## Rehearsal with the one-command launcher (2026-11-29, operator only)
+
+The operator's agent reran the setup and tasks 1 to 7 on main at `32f9d23`, after #79 added `./start.sh`. It followed the new setup steps above: the quickstart test, an empty `var/`, the `p1` account, then `./start.sh --seed-cart`. It drove Chromium with the same Playwright script as before. This is not outside-user evidence. Nobody else took part.
+
+- Step 1 passed: the quickstart test reported 5 passed.
+- Step 4: the launcher printed "Web application ready at http://127.0.0.1:8003" after its health checks.
+- Tasks 1 to 7 matched the earlier rehearsals, word for word, apart from the timings.
+  - Cart: queued at 0.1 s on the page, `VERIFYING` at 2.1 s, `COMPLETED` with the finding at 6.2 s. From the trace and the report table, the detector completed 1.4 s after the job was queued, and the report was stored at 4.5 s.
+  - Search completed 0.7 s after it was queued, and its report followed 0.03 s later.
+- "Detector's raw output" on the Cart job listed 15 plain steps.
+- An interrupt to the launcher, as Ctrl-C sends, printed "Stopped local QA services." All four ports (8000 to 8003) stopped answering, and no launcher process was left.
+
 ## Recording results
 
 For each task, record one of: done unaided, done with a hint (say what the hint was), or not done (say where they got stuck). Record the time from reading the task to done. Quote short answers to the questions, or paraphrase them.
@@ -190,7 +203,7 @@ Add a dev-log episode for each session. Label it as a real outside-user session,
 
 ## Blank session record
 
-Copy this block into the dev-log episode for each session and fill it in during the session. Leave a field empty rather than guess. The commit is main as rehearsed after the readable detector steps (#80) on 2026-11-27. If the session runs on a different commit, rerun setup step 1 on that commit first and write the new SHA here.
+Copy this block into the dev-log episode for each session and fill it in during the session. Leave a field empty rather than guess. The commit is main as rehearsed with the one-command launcher (#79) on 2026-11-29. If the session runs on a different commit, rerun setup step 1 on that commit first and write the new SHA here.
 
 ```text
 Record type:        real outside-user session (not a rehearsal)
@@ -199,7 +212,7 @@ Eligible:           not in the class, did not help build the project (yes / no)
 Consent given:      yes / no (if no, stop here)
 Date:
 Operator:
-Commit run:         32c88edb0bfbbd286934f98bd507fa1fea4f9453
+Commit run:         32f9d23c43de079d1bb4be5ee1411e71a3c79018
 Quickstart check:   uv run pytest -q tests/integration/test_documented_quickstart.py -> (result)
 Task 5 rule:        any of the three screenshots counts / only one captioned "Verifier screenshot" counts
 

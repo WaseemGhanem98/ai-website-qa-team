@@ -1210,3 +1210,28 @@ The protocol gains a rehearsal section, and the blank session record is re-pinne
 Added a foreground `./start.sh` supervisor for the three offline services and four numeric loopback ports. It reserves the ports, proves the native Chromium sandbox works, checks service health, sanitizes the process environment and shuts down the services it started. The occupied-port regression was red with no launcher, and the initial browser test was corrected to use the latest radio controls. Both launcher tests passed with real sandboxed Chromium, seeded Cart verification, duplicate refusal and port release. The five existing quickstart tests also passed.
 
 Added a fixed-fixture systemd scope watchdog preflight with nine tests. The Ubuntu user manager enforced a four-second deadline, reclaimed the scope and stopped a separate-session, TERM-ignoring child. The bounded mock Cart and namespace acceptance ran on the working host profile with 44 passes and no skips. No application launch path, host configuration, credentials or real provider execution changed. The 27 offline evaluation checks retained scripted provenance and denominators. The activation ledger tracks reproducible evidence and the remaining security gates. Manual test-first and review substituted for unavailable gstack.
+
+## Issue #9 outside-user protocol rehearsal with the one-command launcher
+
+Rehearsal record, not outside-user evidence. #79 added `./start.sh`, which starts the shop, API and web tier in one terminal. Elad asked the agent to rehearse the session with it and switch the protocol's setup to it. Elad also said that Waseem is out of reach this week, so Elad will run the human session and is responsible for the December 4 deliverable.
+
+Code under test: main at `32f9d23c43de079d1bb4be5ee1411e71a3c79018`, Python 3.12.12, after `uv sync --frozen --python 3.12`. The ignored `var/` was moved aside to the scratchpad.
+
+Steps:
+
+1. `uv run pytest -q tests/integration/test_documented_quickstart.py` passed (5 tests).
+2. The agent created `p1` in `outside` with `uv run --offline --no-sync python -m frontend.web.users`.
+3. It ran `./start.sh --seed-cart`, which printed "Web application ready at http://127.0.0.1:8003".
+4. It drove tasks 1 to 7 with the same Playwright script as before.
+
+No model, provider or external site was used, and no person took part.
+
+All seven tasks worked, with the same page text as the earlier rehearsals:
+
+- Cart showed `PENDING` at 0.1 s, `VERIFYING` at 2.1 s and `COMPLETED` with the finding at 6.2 s. The trace and the report table give the detector's completion at 1.4 s and the stored report at 4.5 s after queueing.
+- Search completed in 0.7 s.
+- The raw output listed 15 plain steps.
+
+An interrupt sent to the launcher's Python process, as Ctrl-C would send, printed "Stopped local QA services.", and all four ports stopped answering.
+
+The protocol's setup now starts from an empty `var/`, creates the account, then runs `./start.sh --seed-cart`, and keeps the three-terminal commands as a fallback. The blank session record is re-pinned to `32f9d23`. Documentation-only change, so there is no red test. Not done: the participant session, which Elad will run. Human review: none. Elad told the agent to merge once all needed tests pass.
