@@ -1,0 +1,65 @@
+Demo rehearsal receipt, 2026-11-29, macOS, Python 3.12.12. Every command ran on main at ae4decf9955a92febe213455f4fee674716a7a11 (after #87 and #88), in a clean worktree.
+Sanitized: temporary directory paths are replaced with <tmp>. Scripted detector, synthetic data, no model calls.
+
+$ uv run --offline --no-sync python -m scripts.demo_check
+Rehearsing ae4decf9955a92febe213455f4fee674716a7a11 (clean worktree)
+Sandboxed Chromium launch: OK
+..............s.....                                                     [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/control_plane/test_lifecycle.py:225: Linux parent-death signal
+19 passed, 1 skipped in 14.76s
+Platform exception, evidence absent for test_abrupt_supervisor_death_kills_direct_child_and_fences_attempt (Linux parent-death signal)
+Detector is scripted (no model). Artifacts: <tmp>
+Scenario seeded: 1 seeded defect(s)
+  detector: find_ceramic_mug -> Page /search?q=Ceramic
+  detector: add_ceramic_mug -> Page /cart
+  detector: set_mug_quantity_two -> Page /cart
+  verifier: reproduced (cart.discount_applied_once:pass, cart.persists_across_pages:pass, cart.rejects_non_positive_quantity:pass, cart.remove_removes_selected_item:pass, cart.total_reflects_quantity:fail)
+  gate: {'verified': ['cart.total_reflects_quantity'], 'unresolved': []}
+  report: <tmp>/seeded-report.md
+
+Scenario clean: 0 seeded defect(s)
+  detector: find_ceramic_mug -> Page /search?q=Ceramic
+  detector: add_ceramic_mug -> Page /cart
+  detector: set_mug_quantity_two -> Page /cart
+  verifier: not_reproduced (cart.discount_applied_once:pass, cart.persists_across_pages:pass, cart.rejects_non_positive_quantity:pass, cart.remove_removes_selected_item:pass, cart.total_reflects_quantity:pass)
+  gate: {'verified': [], 'unresolved': ['not_reproduced']}
+  report: <tmp>/clean-report.md
+
+$ uv run --offline --no-sync python -m scripts.demo_escalation
+{
+  "approve": {
+    "action": true,
+    "approval": "consumed",
+    "job": "COMPLETED"
+  },
+  "deny": {
+    "action": false,
+    "approval": "denied",
+    "job": "FAILED"
+  },
+  "expire": {
+    "action": false,
+    "approval": "expired",
+    "job": "FAILED"
+  }
+}
+
+$ uv run --offline --no-sync python -m scripts.demo_pipeline   (7.8 s; clean report excerpt)
+## Rejected by the verifier
+- Cart total ignores quantity (cart): The claimed issue did not reproduce in a fresh browser. [untrusted detector claim] ...
+
+$ uv run --offline --no-sync pytest -q tests/control_plane/test_lifecycle.py   (3.8 s)
+14 passed, 1 skipped in 3.39s
+
+$ uv run --offline --no-sync pytest -q --basetemp=/tmp/qa-r
+488 passed, 45 skipped, 1 xfailed, 1 warning in 353.65s (0:05:53)
+
+ruff check: All checks passed! / ruff format --check: 200 files already formatted / mypy: Success: no issues found in 68 source files
+
+Live run-sheet walkthrough (./start.sh --seed-cart, disposable account demo in team-a, in-app Chromium):
+- "Web application ready at http://127.0.0.1:8003" printed after the health checks.
+- Jobs page showed "No checks yet." and "Start your first check".
+- Cart check: about 2 s after submitting, the job page still showed State: PENDING ("queued and starts in a moment"). VERIFYING was not observed. By about 8 s it showed State: COMPLETED and "1 confirmed problem: Subtotal does not match line items."
+- Verified finding 1: HIGH, oracle cart.total_reflects_quantity, Expected "Total: $24.00", Observed "Total: $12.00", four replayed steps, and a Verifier screenshot showing quantity 2 and Total: $12.00. The detector screenshot and note are labelled as not independently checked.
+- Ctrl-C printed "Stopped local QA services." and ports 8000 to 8003 were free.
