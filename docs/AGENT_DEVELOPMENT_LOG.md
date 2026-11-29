@@ -1425,3 +1425,28 @@ After `uv sync -p 3.12` the suite was clean.
 **gstack.** `/review` was not run; I reviewed the diff by hand.
 
 **Human review.** None yet.
+
+## Review and merge of #92 into #89's branch at `d90c450`
+
+**Specification.** Elad asked to review #92 and merge it into #89's branch, `readiness/cart-broker-wiring`. #92 contains #89's head `8bb906f`, so the merge only adds the fixes above.
+
+**Reviewed.**
+- Both `challenge` and `request` call `_check_peer` first, so off Linux nothing is written and `before_write` never runs.
+- The supervisor maps `ValueError` and `TimeoutError` (an `OSError`) to `broker_response_unavailable`. The broker swallows both.
+- An empty credential file was already refused by `_read_private`'s size check, so `_read_credential` needs no extra length check.
+- The supervisor's 15 s timer starts before it connects and the broker's 12 s timer starts after it accepts, so the 3 s margin holds.
+
+**Checks** (macOS, Python 3.12.12, detached worktree at `d90c450`, `--basetemp=/tmp/qa-r92`).
+- `uv run ruff check .`, `uv run ruff format --check .` (207 files) and `uv run mypy` (71 files): clean.
+- The two new test files: 11 passed.
+- Full suite: the first run had 2 failures in `test_offline_startup`, because `uv sync` had built the worktree on Python 3.14 and `scripts.start_local` requires 3.12. After `uv sync -p 3.12`: 499 passed, 53 skipped, 1 xfailed.
+- *Mutation.* With the platform guard replaced by `if False:`, both portability tests fail with `AttributeError: module 'socket' has no attribute 'SO_PEERCRED'`.
+- CI on Ubuntu, which runs the Linux broker tests, passed on `d90c450`.
+
+**Non-blocking findings** (unconfirmed, no failing test).
+1. `httpx` applies `timeout=11` to each phase, not to the whole request. The broker's outer 12 s `asyncio.timeout` still bounds the exchange, so the ordering holds.
+2. The ordering test checks the constants, not behaviour. A future timeout that skips the constants would not be caught.
+
+**Outside this PR.** #89 itself still conflicts with `main` and needs a merge of `main` before it can land. That is Waseem's branch, so this review didn't touch it.
+
+**Human review.** No human reviewed the code. Elad directed the merge.
