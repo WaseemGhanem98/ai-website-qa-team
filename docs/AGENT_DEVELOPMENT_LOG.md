@@ -1286,3 +1286,31 @@ No defects found.
 - The outside-user tasks 1 to 7 with `./start.sh --seed-cart` matched the earlier rehearsals. Cart was verified at 6.3 s.
 
 Not run here: Linux namespace tests and `demo_check --isolated`, which need Waseem's Ubuntu host.
+
+## December 4 demo plan and re-pin after #77 and #78
+
+**Specification.** Elad presents the full demo on December 4 and is responsible for it while Waseem is out of reach. Elad asked the agent to get the demo ready.
+
+**Rehearsal on main at `876ccb77358d5e6a57031adebd97a5fce6ba220f` (macOS).**
+
+- `uv run --offline --no-sync python -m scripts.demo_check` passed: 19 passed and the approved Linux parent-death skip.
+  - The seeded pipeline scenario was verified (`cart.total_reflects_quantity`).
+  - The clean scenario stayed `not_reproduced`.
+- `uv run --offline --no-sync python -m scripts.demo_escalation`:
+  - An approved action ran once, and the job reached `COMPLETED`.
+  - A denied approval and an expired one both blocked the action, and each job ended `FAILED`.
+- `uv run pytest -q --basetemp=<short /tmp path>` reported 460 passed, 40 skipped, 1 strict XFAIL and no failures.
+  - The 23 macOS failures recorded in earlier entries came from pytest's default temporary path. It is longer than the Unix-socket path limit, so those tests failed with `AF_UNIX path too long`; with a short `--basetemp` they pass.
+- Not run: `demo_check --isolated` and the Linux namespace tests. They need the Ubuntu host.
+
+**Changes.**
+
+- `docs/DEMO_PLAN.md` now targets December 4. It names Elad as presenter and keeps December 11 as the course deadline. It also adds:
+  - this rehearsal;
+  - the `./start.sh --seed-cart` live-UI setup;
+  - the macOS substitute for presenter step 3: Waseem's dated Ubuntu receipts in `EXACT_HOST_LIVE_PREFLIGHT.md`, then `scripts.demo_escalation`;
+  - the short-`--basetemp` advice;
+  - that the joint decisions are Elad's this week, and that #55 and #57 are not on main.
+- `docs/OUTSIDE_USER_SESSION.md` re-pins the blank session record to `876ccb7`. The seven tasks were rehearsed with `./start.sh` on a local merge of #77 and #78 whose tree differs from `876ccb7` only in this log. They matched the earlier rehearsals.
+
+Documentation-only change, so there is no red test. Human review: none. Elad told the agent to merge once all needed tests pass.
