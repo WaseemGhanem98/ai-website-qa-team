@@ -1558,3 +1558,24 @@ Documentation-only episode, so there is no red run. Human review: none yet.
 **Finding.** `VERIFYING` is reliably on screen for about 4 s in a foreground page. The earlier miss was most likely in how the page was observed, for example screenshots taken at 2 s and 8 s or a hidden browser pane that reloads less often. That explanation was not tested. The run sheet now says to keep the window in front, and gives the measured times. No code changed.
 
 Documentation-only episode, so there is no red run. Human review: none yet.
+
+## Review and merge of #57 (operator approval web views)
+
+**Specification.** Elad asked the agent to review and merge #57. Waseem is away the week of the demo, so the demo plan has Elad decide the joint questions on #57 himself. Merging it adopts the mapping #57 uses: the API identity for an operator's token must equal the logged-in user's tenant and web username. Token rotation stays manual: edit the 0600 operators file and restart the web tier.
+
+**Merge with main.** Main had moved on (#90 and #91), and the only conflict was this log. Resolved by keeping both sides.
+
+**Checks on the merged branch (macOS, Python 3.12.12).**
+
+- `uv run pytest -q tests/frontend/test_operator_api_down.py tests/frontend/test_operator_client.py tests/frontend/test_operator_web.py`: 48 passed.
+- `uv run ruff check .`, `uv run ruff format --check .` and `uv run mypy`: clean.
+- Mutation: catching only `http.client.HTTPException` in `ControlPlaneClient._call`, so `OSError` escapes, made 3 of the 4 API-down tests fail. Restored.
+- `uv run pytest -q --basetemp=/tmp/qa-57`: 536 passed, 45 skipped, 1 xfailed, 0 failed.
+
+**Review findings, none blocking.**
+
+- `_pending_body` escapes a non-hex job id before cutting it to 12 characters. The cut can split an HTML entity. That is harmless, since no `<` survives escaping, and only a malformed API answer reaches that branch.
+- A malformed approval from the API, for example one with no `scope`, raises `KeyError` and produces a 500, not the controlled 502. The API is trusted and loopback-only.
+- The tenant check on the decision response comes after the decision is recorded. The check that protects the decision is `bound()`, which runs before it.
+
+Review-only episode with a merge resolution; no code changed, so there is no red run. Human review: Elad asked for the merge; no line-by-line human review is recorded.
