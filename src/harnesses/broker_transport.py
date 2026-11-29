@@ -7,6 +7,7 @@ import re
 import secrets
 import socket
 import struct
+import sys
 from collections.abc import Callable
 from dataclasses import asdict
 
@@ -17,6 +18,12 @@ from src.harnesses.agent import _unique_keys
 from src.harnesses.contracts import JsonObject, ModelCall
 
 MAX_BROKER_FRAME = 262144
+# The broker gives up well before the supervisor, so a charged reply is never sent to a
+# supervisor that has already stopped waiting. The supervisor stays within the 15 s
+# per-request ceiling that ModelRunPolicy lets an approval grant.
+SUPERVISOR_EXCHANGE_SECONDS = 15.0
+BROKER_EXCHANGE_SECONDS = 12.0
+PROVIDER_REQUEST_SECONDS = 11.0
 
 
 class BrokerRequest(BaseModel):
@@ -56,6 +63,9 @@ class SignedExchange:
         self._nonce: str | None = None
 
     def _check_peer(self, writer: asyncio.StreamWriter) -> None:
+        if sys.platform != "linux":
+            # Only Linux reports the peer's uid (SO_PEERCRED); without it, refuse the exchange.
+            raise ValueError("broker_peer_identity_unavailable")
         sock = writer.get_extra_info("socket")
         size = struct.calcsize("3i")
         _, uid, _ = struct.unpack(
