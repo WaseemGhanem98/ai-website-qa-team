@@ -3,31 +3,53 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from src.control_plane.attempts import Attempt
 from src.control_plane.budget import Account, BudgetError, BudgetLedger, RateCard
+from src.control_plane.policy_db import identifier
 from src.harnesses.contracts import HarnessError, JsonObject, Model, ModelCall, Pricing
 
 if TYPE_CHECKING:
     from src.control_plane.model_run import ModelRunApproval
 
-_reservation: ContextVar[tuple[object, asyncio.Task[object] | None] | None] = ContextVar(
-    "durable_model_reservation",
-    default=None,
+
+@dataclass(frozen=True)
+class ReservedCall:
+    key: str
+    model: object
+    task: asyncio.Task[object] | None
+    ledger: BudgetLedger
+
+    def bind_provider_request(self, request_id: str) -> None:
+        try:
+            identifier(request_id)
+            digest = hashlib.sha256(request_id.encode("ascii")).hexdigest()
+            self.ledger.bind_provider_request(self.key, digest)
+        except BudgetError as error:
+            raise HarnessError(str(error)) from None
+        except ValueError:
+            raise HarnessError("invalid_provider_request_id") from None
+
+
+_reservation: ContextVar[ReservedCall | None] = ContextVar(
+    "durable_model_reservation", default=None
 )
 
 
-def consume_reserved_call(model: object) -> None:
+def consume_reserved_call(model: object) -> ReservedCall:
     authorization = _reservation.get()
     if (
         authorization is None
-        or authorization[0] is not model
-        or authorization[1] is not asyncio.current_task()
+        or authorization.model is not model
+        or authorization.task is not asyncio.current_task()
     ):
         raise HarnessError("durable_budget_required")
     _reservation.set(None)
+    return authorization
 
 
 class BudgetedModel:
@@ -76,7 +98,9 @@ class BudgetedModel:
                 self._ledger.mark_sent(key)
         except BudgetError as error:
             raise HarnessError(str(error)) from None
-        token = _reservation.set((self._model, asyncio.current_task()))
+        token = _reservation.set(
+            ReservedCall(key, self._model, asyncio.current_task(), self._ledger)
+        )
         try:
             response = await self._model.call(system, history, tools)
         finally:

@@ -76,6 +76,7 @@ async def test_isolated_control_plane_launch_publishes_cart_assertion(
         turns.append(name)
         return httpx.Response(
             200,
+            headers={"x-request-id": "req_" + request.headers["x-client-request-id"]},
             json={
                 "model": OpenAIModel.rate_card.model,
                 "usage": {"prompt_tokens": 6, "completion_tokens": 1},
