@@ -29,7 +29,7 @@ sudo useradd --system --no-create-home --shell /usr/sbin/nologin --user-group qa
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin --user-group qa-provider-relay
 
 qa_stage="$(mktemp -d /tmp/qa-provider-host.XXXXXX)"
-uv run --offline --no-sync python -m scripts.provider_host_fixture policy "$(id -u qa-provider-relay)" > "$qa_stage/relay.nft"
+uv run --offline --no-sync --no-env-file python -m scripts.provider_host_fixture policy "$(id -u qa-provider-relay)" > "$qa_stage/relay.nft"
 sudo install -d -m 0755 /opt/qa-provider-preflight
 sudo install -m 0644 "$qa_stage/relay.nft" /opt/qa-provider-preflight/relay.nft
 sudo nft --check --file /opt/qa-provider-preflight/relay.nft
@@ -37,7 +37,7 @@ sudo install -m 0644 ops/provider-preflight/broker_canary.py /opt/qa-provider-pr
 sudo install -m 0644 ops/provider-preflight/*.service ops/provider-preflight/*.socket /etc/systemd/system/
 sudo systemctl daemon-reload
 
-uv run --offline --no-sync python -m scripts.provider_host_fixture serve "$qa_stage" > "$qa_stage/fixture.log" 2>&1 &
+uv run --offline --no-sync --no-env-file python -m scripts.provider_host_fixture serve "$qa_stage" > "$qa_stage/fixture.log" 2>&1 &
 qa_fixture_pid=$!
 for i in $(seq 1 50); do
   if grep -q '^fixture-ready$' "$qa_stage/fixture.log"; then break; fi

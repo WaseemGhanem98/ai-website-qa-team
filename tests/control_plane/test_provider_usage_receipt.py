@@ -15,6 +15,8 @@ def held(tmp_path):
     keys = [
         ledger.reserve(account, rates, 20, 5, attempt=attempt, approval=grant) for _ in range(2)
     ]
+    for key in keys:
+        ledger.authorize_broker_send(key, account, attempt, grant.key)
     receipt = UsageReceipt(
         reservation=keys[0],
         tenant=account.tenant,
@@ -109,3 +111,50 @@ def test_prebound_request_id_cannot_be_overridden(held):
     with pytest.raises(BudgetError, match="broker_receipt_request_mismatch"):
         accept(ledger, receipt)
     assert ledger.totals(account) == (90, 90)
+
+
+def test_broker_send_is_single_use_and_requires_current_lease(tmp_path):
+    store, ledger, account, attempt, rates, grant, _ = launch(tmp_path)
+    first = ledger.reserve(account, rates, 20, 5, attempt=attempt, approval=grant)
+    second = ledger.reserve(account, rates, 20, 5, attempt=attempt, approval=grant)
+    ledger.authorize_broker_send(first, account, attempt, grant.key)
+    with pytest.raises(BudgetError, match="broker_send_already_authorized"):
+        ledger.authorize_broker_send(first, account, attempt, grant.key)
+    with store.connect() as db:
+        db.execute("UPDATE attempts SET lease_until=0 WHERE job_id=?", (account.job,))
+    with pytest.raises(BudgetError, match="attempt_inactive"):
+        ledger.authorize_broker_send(second, account, attempt, grant.key)
+    assert ledger.totals(account) == (90, 90)
+
+
+def test_expired_grant_prevents_broker_send_after_reserve(tmp_path):
+    store, ledger, account, attempt, rates, grant, _ = launch(tmp_path)
+    key = ledger.reserve(account, rates, 20, 5, attempt=attempt, approval=grant)
+    with store.connect() as db:
+        db.execute("UPDATE approvals SET expires=0 WHERE id=?", (grant.key,))
+    with pytest.raises(BudgetError, match="model_approval_unavailable"):
+        ledger.authorize_broker_send(key, account, attempt, grant.key)
+    assert ledger.totals(account) == (45, 45)
+
+
+def test_even_authentic_receipt_requires_durable_send_fence(tmp_path):
+    _, ledger, account, attempt, rates, grant, _ = launch(tmp_path)
+    key = ledger.reserve(account, rates, 20, 5, attempt=attempt, approval=grant)
+    receipt = UsageReceipt(
+        reservation=key,
+        tenant=account.tenant,
+        job=account.job,
+        run=account.run,
+        attempt=attempt.number,
+        approval=grant.key,
+        provider=rates.provider,
+        model=rates.model,
+        rate_version=rates.version,
+        project="project-fixture",
+        upstream_id="req-fixture",
+        input_tokens=4,
+        output_tokens=2,
+    )
+    with pytest.raises(BudgetError, match="broker_send_not_authorized"):
+        accept(ledger, receipt)
+    assert ledger.totals(account) == (45, 45)

@@ -71,6 +71,8 @@ class BudgetLedger:
                 held INTEGER NOT NULL, actual INTEGER, input_tokens INTEGER, output_tokens INTEGER,
                 state TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL)""")
             columns = {row["name"] for row in db.execute("PRAGMA table_info(budget_reservations)")}
+            if "send_fenced_at" not in columns:
+                db.execute("ALTER TABLE budget_reservations ADD COLUMN send_fenced_at REAL")
             if "attempt_number" not in columns:
                 db.execute("ALTER TABLE budget_reservations ADD COLUMN attempt_number INTEGER")
             for field in (
@@ -239,6 +241,42 @@ class BudgetLedger:
         except sqlite3.IntegrityError:
             raise BudgetError("provider_request_replayed") from None
 
+    def authorize_broker_send(
+        self, key: str, account: Account, attempt: Attempt, approval_id: str
+    ) -> None:
+        """Fence a single handoff to the isolated broker immediately before sending."""
+        with transaction(self.path) as db:
+            now = time()
+            self._require_active_attempt(db, account, attempt, now)
+            row = self._row(db, key)
+            if (
+                row["tenant"],
+                row["job"],
+                row["run"],
+                row["attempt_number"],
+                row["approval_id"],
+            ) != (account.tenant, account.job, account.run, attempt.number, approval_id):
+                raise BudgetError("broker_send_scope_mismatch")
+            if row["state"] != "uncertain" or row["send_fenced_at"] is not None:
+                raise BudgetError("broker_send_already_authorized")
+            approval = db.execute(
+                """SELECT 1 FROM approvals WHERE id=? AND tenant=? AND state='consumed'
+                   AND requires_live AND expires>?""",
+                (approval_id, account.tenant, now),
+            ).fetchone()
+            revoked = db.execute(
+                """SELECT 1 FROM approval_cancelled_attempts
+                   WHERE tenant=? AND job=? AND worker=? AND attempt=?""",
+                (account.tenant, account.job, attempt.worker, attempt.number),
+            ).fetchone()
+            if approval is None or revoked is not None:
+                raise BudgetError("model_approval_unavailable")
+            self._check_anomaly(db, account)
+            db.execute(
+                "UPDATE budget_reservations SET send_fenced_at=?,updated=? WHERE id=?",
+                (now, now, key),
+            )
+
     def settle_broker_receipt(
         self, reservation: str, receipt: UsageReceipt, *, tag: str, key: bytes, project: str
     ) -> int:
@@ -275,6 +313,8 @@ class BudgetLedger:
                 raise BudgetError("broker_receipt_scope_mismatch")
             if row["state"] != "uncertain":
                 raise BudgetError("invalid_reservation_transition")
+            if row["send_fenced_at"] is None:
+                raise BudgetError("broker_send_not_authorized")
             if row["provider_request_sha256"] not in (None, upstream_digest):
                 raise BudgetError("broker_receipt_request_mismatch")
             self._write_provider_id(db, receipt.reservation, upstream_digest)
