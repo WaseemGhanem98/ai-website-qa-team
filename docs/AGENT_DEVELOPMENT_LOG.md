@@ -1357,3 +1357,26 @@ Attestation iteration: the response tests first failed to collect because the is
 Added the broker-only send and result fences. The new send reauthorization tests first failed because the method was absent. Green verifies one durable handoff, denial after lease or grant expiry, and refusal of even a correctly signed receipt before that handoff. The opt-in BudgetedModel boundary rejects an unsigned or usage-mismatched action, with no fallback to generic settlement. The known signed charge is retained if its returned action has mismatched usage. The active offline adapter does not select this policy. Production still needs the separately managed broker task to call the send fence immediately before its approved relay handoff.
 
 Confirmed a staging defect with focused red tests: the generic settlement and offline operator reconciliation methods could both release a sent broker hold without a MAC. Fixed it in the shared transaction so broker-fenced reservations settle only through authenticated broker evidence. Existing offline holds keep their existing route.
+
+## Review and merge of #87 at `d3161c0`
+
+**Specification.** Elad asked the agent to test and merge Waseem's #87, then asked Waseem to stop pushing while it was tested. The head moved from `4e4f01a` to `fb40070`, `85e84cf` and `d3161c0` during the review. The agent reviewed and tested `d3161c0` because it closes a real hole: before it, generic settlement and offline reconciliation could release a broker-fenced hold without a signed receipt.
+
+**Checks on `d3161c0`, macOS.**
+
+- `uv run ruff check .`, `uv run ruff format --check .` and `uv run mypy`: clean.
+- The focused broker, receipt, relay and budget tests: 35 passed, 1 skipped (Linux only).
+- `uv run pytest -q --basetemp=/tmp/qa-t`: 488 passed, 45 skipped, 1 xfailed, 0 failed.
+- `uv run --offline --no-sync python -m scripts.demo_check`: passed.
+- CI: both checks passed. Merged as `d75fff5` with `--match-head-commit`.
+
+**Review findings, none blocking.**
+
+- The systemd units and the nftables policy have never been installed or run on a host. Only their unit verification and the Ubuntu fixture runs above exist.
+- The broker and the supervisor share one HMAC key, and how that key is stored is not implemented yet.
+- A key that is too short raises `ValueError`, not `BudgetError`.
+- The relay response size is checked after the whole body is read, not while reading.
+- The relay pins one IPv4 address. It fails closed if the provider's address changes.
+- The active offline adapter and the demo defaults are unchanged, so the December 4 demo does not use this path.
+
+Review-only episode: the agent changed no code, so there is no red run. Human review: none. Elad authorized merging Waseem's PRs once all needed tests pass. Joint security review is still pending.
