@@ -504,20 +504,25 @@ async def test_egress_sink_survives_malformed_connections(servers, tmp_path):
     origin, hits, _, _ = servers
     async with gateway(origin, tmp_path) as browser:
         port = browser._egress_port  # type: ignore[attr-defined]
-        overlong = (b"GET http://x/" + b"a" * size + b" HTTP/1.1\r\n\r\n" for size in (9000, 70000))
+        # 512 KiB is far past what the sink reads, but under Chromium's 2 MB URL limit.
+        sizes = (9000, 70000, 512 * 1024)
+        overlong = (b"GET http://x/" + b"a" * size + b" HTTP/1.1\r\n\r\n" for size in sizes)
+        status_lines = []
         for junk in (b"\x00\xff garbage\r\n\r\n", b"", *overlong):
             reader, writer = await asyncio.open_connection("127.0.0.1", port)
             writer.write(junk)
             if not junk:
                 writer.write_eof()
             await writer.drain()
-            await reader.read()
+            # Every client hears the refusal; unread input must not turn it into a reset.
+            status_lines.append((await reader.read()).split(b"\r\n", 1)[0])
             writer.close()
         page = await browser.perform(ActionRequest(kind="navigate", path="/"))
+    assert status_lines == [b"HTTP/1.1 403 Forbidden"] * 5
     assert page.outcome == "ok"
     assert hits["home"] == 1
     unrouted = [d for d in browser.denials if d.reason == "unrouted_request"]
-    assert [d.method for d in unrouted] == ["INVALID", "GET", "GET"]
+    assert [d.method for d in unrouted] == ["INVALID", "GET", "GET", "GET"]
     assert all(len(d.target) <= 2100 for d in unrouted)
 
 

@@ -1163,6 +1163,48 @@ All seven tasks worked, with the same page text as the rehearsal on `167bb95`. C
 
 The protocol gains a rehearsal section, and the blank session record is re-pinned to `39d6f6e`. Documentation-only change: there is no behavior change, so there is no red test. Not done: recruitment, consent, the participant session and participant feedback, which belong to the human operator. Human review: none. Elad told the agent to merge once all needed tests pass.
 
+## Detector steps written out in plain words
+
+**Specification.** Every rehearsal of the outside-user session found that the folded "Detector's raw output" listed the detector's steps as internal control names, such as `set_mug_quantity_two`. Model harnesses report `Activate set_mug_quantity_two`. Elad asked the agent to fix this.
+
+**Red.** Three tests were written first:
+
+- `test_detector_steps_read_like_the_verifiers_not_like_control_names`
+- `test_steps_that_are_not_controls_of_the_journey_are_shown_as_written`
+- `test_detector_raw_output_lists_readable_steps`
+
+`uv run pytest -q tests/frontend/test_web.py -k "read_like or not_controls or readable_steps"` failed all three. Two had no `_readable_steps` to import, and the raw output still listed `open_cart`.
+
+**Change.**
+
+- The web tier looks up each step in `SHOP_CONTROLS` for the job's journey, with or without the `Activate ` prefix.
+- A control is written out as one line per gateway action, using the verified report's own wording. `src/reporting/report.py`'s `_describe` is now the public `describe_action`. For example, `set_mug_quantity_two` becomes `Fill "Quantity for Ceramic Mug" with "2"` and `Click button "Update Ceramic Mug"`.
+- A secret is named, never shown (`Fill "Password" with secret qa_password`).
+- A step that is not a control of the job's journey is shown as written. The Login fixture worker already writes sentences.
+- Display only: the detector's result, the API and the control plane are unchanged.
+
+**Green.** Frontend tests: 67 passed. Ruff lint, Ruff format and mypy passed. On macOS the full suite reported 415 passed, 40 skipped, 1 strict XFAIL and 24 failed. 23 are the known `AF_UNIX path too long` errors in `tests/control_plane/test_mock_broker.py`. The 24th, `tests/browser/test_gateway.py::test_egress_sink_survives_malformed_connections`, failed with `ConnectionResetError`. Rerun alone five times, it failed once and passed four times. This change touches neither `src/browser/` nor `tests/browser/`, so the agent records it as an existing flaky test, not caused by this change, and did not fix it here. Human review: none. Elad told the agent to merge once all needed tests pass.
+
+## Issue #9 outside-user protocol rehearsal after the readable detector steps
+
+Rehearsal record, not outside-user evidence. Elad asked for the detector's step names to be fixed after Waseem was asked to run the human session, so the session record has to name a commit that includes #80. Code under test: main at `32c88edb0bfbbd286934f98bd507fa1fea4f9453`, Python 3.12.12. The ignored `var/` held one `qa.sqlite3`, which the agent moved aside to the scratchpad. `uv run pytest -q tests/integration/test_documented_quickstart.py` passed (5 tests). The agent started the shop, API and web tier with the documented commands on 127.0.0.1, created `p1` in tenant `outside`, and ran tasks 1 to 7 with the same Playwright script. A second script opened "Detector's raw output" on the Cart job. No model, provider or external site was used, and no person took part.
+
+All seven tasks worked, with the same page text as the rehearsal on `167bb95`. Cart showed `PENDING` at 0.1 s, `VERIFYING` at 2.2 s and `COMPLETED` with the finding at 6.3 s. The trace and the report table give the detector's completion at 1.4 s and the stored report at 4.5 s after queueing. Search completed in 0.7 s, and its report followed 0.09 s later. The raw output listed 15 plain steps and no control names. The verifier was healthy, so `UNVERIFIED` was not reached.
+
+The protocol gains a rehearsal section, and the blank session record is re-pinned to `32c88ed`. Documentation-only change: there is no behavior change, so there is no red test. Not done: the participant session, which belongs to the human operator. Human review: none. Elad told the agent to merge once all needed tests pass.
+
+## Egress sink refusal no longer lost to a TCP reset
+
+**Specification.** The full-suite run for #80 found that `tests/browser/test_gateway.py::test_egress_sink_survives_malformed_connections` fails about 1 run in 5 on macOS with `ConnectionResetError: [Errno 54] Connection reset by peer`. Elad asked the agent to find whether the test or the egress sink was at fault and to fix the cause without weakening the assertion.
+
+**Diagnosis.** On main at `c5c63dc`, 10 reruns of the test alone all passed. A scratchpad probe bound the real `Gateway._refuse_unrouted` handler to an asyncio server with the sink's 16 KiB limit and sent each of the test's four inputs 500 times. The 70,000-byte overlong request was reset once in 500, and the other inputs never were. The sink reads at most about 32 KiB of an overlong head, writes the 403 and closes the socket. Closing a TCP socket with unread input sends a reset instead of a FIN. The client then gets `ECONNRESET` and may never read the refusal. The bug is in the sink: a client sending a long request, Chromium included, can lose the 403. The test was right to treat the reset as a failure. With a 512 KiB overlong request, the probe failed every time with `BrokenPipeError`: the sink reset the connection while the client was still sending.
+
+**Red.** The agent changed the existing test first. It adds a 512 KiB overlong request, still under Chromium's 2 MB URL limit. It asserts that all five connections read `HTTP/1.1 403 Forbidden`, and that four unrouted requests are recorded (`INVALID`, `GET`, `GET`, `GET`). Previously the test only read the response and discarded it. `uv run pytest -q tests/browser/test_gateway.py -k egress_sink_survives` failed 3 of 3 runs with `ConnectionResetError`.
+
+**Change.** In `src/browser/gateway.py`, after writing the refusal, the sink half-closes its side with `write_eof()`. It then reads and drops the client's remaining input until EOF, for at most 4 MiB (`_SINK_DISCARD_LIMIT`) or 1 s (`_SINK_LINGER_S`), and closes. A client that sends more, or keeps the socket open, still gets a reset after those bounds, so a slow or endless client cannot hold the sink. Gateway teardown still cancels lingering sink tasks. Nothing that the sink records or refuses has changed.
+
+**Green.** The test passed 3 of 3 runs, then 50 of 50 consecutive runs. The probe, rerun against the fixed handler with the 512 KiB input added, read the 403 on all 2,500 connections, with no resets. Ruff lint, Ruff format and mypy passed. On macOS the full suite reported 416 passed, 40 skipped, 1 strict XFAIL and 23 failed. All 23 are the known `AF_UNIX path too long` errors in `tests/control_plane/test_mock_broker.py`. Human review: none.
+
 ## Activation iteration: offline operations and mission tracker
 
 Added a foreground `./start.sh` supervisor for the three offline services and four numeric loopback ports. It reserves the ports, proves the native Chromium sandbox works, checks service health, sanitizes the process environment and shuts down the services it started. The occupied-port regression was red with no launcher, and the initial browser test was corrected to use the latest radio controls. Both launcher tests passed with real sandboxed Chromium, seeded Cart verification, duplicate refusal and port release. The five existing quickstart tests also passed.
