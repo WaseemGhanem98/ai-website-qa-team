@@ -235,6 +235,16 @@ class BudgetLedger:
                 account.run,
             ):
                 raise BudgetError("reconciliation_scope_mismatch")
+            # This write transaction serializes digest admission and settlement even
+            # when different reservations are reconciled by different processes.
+            if (
+                db.execute(
+                    "SELECT 1 FROM budget_reservations WHERE receipt_sha256=? AND id<>? LIMIT 1",
+                    (receipt_sha256, key),
+                ).fetchone()
+                is not None
+            ):
+                raise BudgetError("reconciliation_receipt_replayed")
             cost = self._settle(db, row, key, input_tokens, output_tokens)
             db.execute(
                 "UPDATE budget_reservations SET reconciled_by=?,receipt_sha256=? WHERE id=?",
