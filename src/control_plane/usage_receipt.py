@@ -9,7 +9,7 @@ from src.control_plane.policy_db import identifier, nonnegative
 
 
 @dataclass(frozen=True)
-class UsageReceipt:
+class UsageScope:
     reservation: str
     tenant: str
     job: str
@@ -20,9 +20,6 @@ class UsageReceipt:
     model: str
     rate_version: str
     project: str
-    upstream_id: str
-    input_tokens: int
-    output_tokens: int
 
     def __post_init__(self) -> None:
         for label in (
@@ -35,13 +32,24 @@ class UsageReceipt:
             self.model,
             self.rate_version,
             self.project,
-            self.upstream_id,
         ):
             identifier(label)
-        for quantity in (self.attempt, self.input_tokens, self.output_tokens):
-            nonnegative(quantity)
+        nonnegative(self.attempt)
         if self.attempt == 0:
             raise ValueError("invalid_receipt_attempt")
+
+
+@dataclass(frozen=True)
+class UsageReceipt(UsageScope):
+    upstream_id: str
+    input_tokens: int
+    output_tokens: int
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        identifier(self.upstream_id)
+        nonnegative(self.input_tokens)
+        nonnegative(self.output_tokens)
 
     def _canonical(self) -> bytes:
         payload = json.dumps(asdict(self), sort_keys=True, separators=(",", ":")).encode("ascii")

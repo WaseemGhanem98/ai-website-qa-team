@@ -34,11 +34,10 @@ def _policy(uid: int, address: IPv4Address, port: int) -> str:
     if type(uid) is not int or not 1 <= uid < 4294967295:
         raise ValueError("invalid_relay_uid")
     return (
-        "table inet qa_provider_preflight {\n"
-        "  chain output {\n"
-        "    type filter hook output priority filter; policy accept;\n"
-        f"    meta skuid {uid} ip daddr {address} tcp dport {port} counter accept\n"
-        f"    meta skuid {uid} counter reject\n"
-        "  }\n"
-        "}\n"
+        "create table inet qa_provider_preflight\n"
+        "add chain inet qa_provider_preflight output "
+        "{ type filter hook output priority filter; policy accept; }\n"
+        f"add rule inet qa_provider_preflight output meta skuid {uid} "
+        f"ip daddr {address} tcp dport {port} counter accept\n"
+        f"add rule inet qa_provider_preflight output meta skuid {uid} counter reject\n"
     )
