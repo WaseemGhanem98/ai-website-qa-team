@@ -158,3 +158,21 @@ def test_even_authentic_receipt_requires_durable_send_fence(tmp_path):
     with pytest.raises(BudgetError, match="broker_send_not_authorized"):
         accept(ledger, receipt)
     assert ledger.totals(account) == (45, 45)
+
+
+@pytest.mark.parametrize("settlement", ["ordinary", "operator"])
+def test_broker_hold_cannot_settle_through_unsigned_paths(held, settlement):
+    ledger, account, receipt, _ = held
+    with pytest.raises(BudgetError, match="authenticated_broker_usage_required"):
+        if settlement == "ordinary":
+            ledger.settle(receipt.reservation, input_tokens=0, output_tokens=0)
+        else:
+            ledger.reconcile(
+                receipt.reservation,
+                account,
+                actor="operator",
+                receipt_sha256="a" * 64,
+                input_tokens=0,
+                output_tokens=0,
+            )
+    assert ledger.totals(account) == (90, 90)

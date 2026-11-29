@@ -319,7 +319,12 @@ class BudgetLedger:
                 raise BudgetError("broker_receipt_request_mismatch")
             self._write_provider_id(db, receipt.reservation, upstream_digest)
             cost = self._settle(
-                db, row, receipt.reservation, receipt.input_tokens, receipt.output_tokens
+                db,
+                row,
+                receipt.reservation,
+                receipt.input_tokens,
+                receipt.output_tokens,
+                authenticated_broker=True,
             )
             db.execute(
                 "UPDATE budget_reservations SET reconciled_by=?,receipt_sha256=? WHERE id=?",
@@ -386,9 +391,13 @@ class BudgetLedger:
         key: str,
         input_tokens: int,
         output_tokens: int,
+        *,
+        authenticated_broker: bool = False,
     ) -> int:
         if row["state"] != "uncertain":
             raise BudgetError("invalid_reservation_transition")
+        if row["send_fenced_at"] is not None and not authenticated_broker:
+            raise BudgetError("authenticated_broker_usage_required")
         cost = cls._rate(row).price(input_tokens, output_tokens)
         if cost > 2**63 - 1:
             raise BudgetError("usage_out_of_range")
