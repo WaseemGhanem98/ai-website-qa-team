@@ -34,7 +34,7 @@ The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs f
 
 **Say:** the detector is a scripted baseline, not a model. Its claim counts only after an independent verifier reproduces it in a fresh browser.
 
-**Watch out:** `VERIFYING` lasts only about 4 seconds, so point at it as soon as it appears. If you miss it, start a second Cart check. In the `ae4decf` rehearsal the page still showed `PENDING` at about 2 s and `COMPLETED` at about 8 s, so `VERIFYING` was never on screen.
+**Watch out:** `VERIFYING` lasts only about 4 seconds, so point at it as soon as it appears. If you miss it, start a second Cart check. Keep the browser window in front: the page reloads itself every 2 seconds, and a hidden or background tab can reload less often and skip `VERIFYING`. Measured on `1707ca8` in headless Chromium, five Cart checks in a row each showed `PENDING`, then `VERIFYING` from 2.1 s, then `COMPLETED` at about 6.2 s.
 
 **If it fails:** read out the error on the page, then show the saved `demo_check` output.
 
