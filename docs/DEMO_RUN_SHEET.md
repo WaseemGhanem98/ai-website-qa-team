@@ -1,6 +1,6 @@
 # December 4 demo run sheet
 
-The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs from the repository root. Everything runs on localhost, with a scripted detector and synthetic data. Nothing calls a model. All timings come from the 2026-11-29 rehearsal on macOS at `876ccb7`.
+The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs from the repository root. Everything runs on localhost, with a scripted detector and synthetic data. Nothing calls a model. Timings come from the 2026-11-29 rehearsals on macOS at `876ccb7` and `ae4decf`.
 
 ## December 3, on the presentation laptop
 
@@ -10,7 +10,7 @@ The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs f
    - `19 passed, 1 skipped`, where the skip is the Linux-only parent-death test;
    - a seeded gate with `verified: ['cart.total_reflects_quantity']`;
    - a clean gate with `unresolved: ['not_reproduced']`.
-3. Save that output with the date. It is your fallback if a live step fails, alongside [the 2026-11-29 receipt](results/2026-11-29-demo-rehearsal-876ccb7.txt).
+3. Save that output with the date. It is your fallback if a live step fails, alongside [the latest 2026-11-29 receipt](results/2026-11-29-demo-rehearsal-ae4decf.txt).
 4. Do one full run-through of the six minutes below.
 
 ## 30 minutes before
@@ -34,7 +34,7 @@ The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs f
 
 **Say:** the detector is a scripted baseline, not a model. Its claim counts only after an independent verifier reproduces it in a fresh browser.
 
-**Watch out:** `VERIFYING` lasts only about 4 seconds, so point at it as soon as it appears. If you miss it, start a second Cart check.
+**Watch out:** `VERIFYING` lasts only about 4 seconds, so point at it as soon as it appears. If you miss it, start a second Cart check. Keep the browser window in front: the page reloads itself every 2 seconds, and a hidden or background tab can reload less often and skip `VERIFYING`. Measured on `1707ca8` in headless Chromium, five Cart checks in a row each showed `PENDING`, then `VERIFYING` from 2.1 s, then `COMPLETED` at about 6.2 s.
 
 **If it fails:** read out the error on the page, then show the saved `demo_check` output.
 
