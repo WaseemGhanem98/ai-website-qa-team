@@ -1,6 +1,6 @@
 # Proposed first model experiment
 
-**NOT READY FOR API KEY.** This is an exact candidate run profile for joint approval after the [release gates](FIRST_MODEL_LAUNCH_READINESS.md) and [credential broker boundary](CREDENTIAL_BROKER_PROPOSAL.md) are verified. No command here enables a real transport.
+**NOT READY FOR API KEY.** This is an exact candidate run profile for joint approval after the [release gates](FIRST_MODEL_LAUNCH_READINESS.md) and [credential broker boundary](CREDENTIAL_BROKER_PROPOSAL.md) are verified. No command here enables a real transport. The [synthetic Ubuntu administrator rehearsal](PROVIDER_HOST_PREFLIGHT.md) is the current host prerequisite for this profile.
 
 | Item | Proposed frozen choice |
 |---|---|
