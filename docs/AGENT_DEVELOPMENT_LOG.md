@@ -1677,3 +1677,18 @@ Review-only episode with a merge resolution; no code changed, so there is no red
 **Merge.** #89 was marked ready and merged as `826d9f3` with `--match-head-commit 2f874b1`. `main` has no required checks or approvals.
 
 **Human review.** No human reviewed the code. Elad made the ledger decision and approved the merge.
+
+## Joint decision on #55: fake-only production harness isolation
+
+**Specification.** Elad asked to finish the remaining open PRs. #55 (Issue #5 design, Waseem's draft) needed a joint approve, revise or defer on five items against design SHA `efb1422`. Its commits were already on `main` via #67, and its base branch `readiness/first-model-preflight` was too, so there was nothing to merge.
+
+**Decision.** Elad chose approve on all five items, for a fake-only transport. Credentials, provider egress, host changes and live runs stay unauthorized. The host remains subject to Waseem's confirmation and the delegated-limits evidence.
+
+**Actions.**
+- Posted the decision on #55.
+- Closed #55 without a merge.
+- Changed the status line of `docs/PRODUCTION_HARNESS_ISOLATION.md` and added a decision record to it.
+
+**Checks.** Docs only. No tests were run for this change.
+
+**Human review.** No human reviewed this text. Elad made the decision.

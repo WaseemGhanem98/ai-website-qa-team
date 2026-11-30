@@ -1,6 +1,6 @@
 # Issue #5 production harness isolation proposal
 
-**Joint decision pending.** The provider-neutral `ProductionWorker` and its trusted `BackendSession` test doubles exist. The real Codex CLI transport and the proposed fake-binary conformance transport are pending review of this boundary. The instructor record accepts the Codex CLI direction under the course defaults. It does not authorize credentials, spending, or host access.
+**Fake-only design approved on 2026-11-30; live use still gated.** See the decision record at the end. The provider-neutral `ProductionWorker` and its trusted `BackendSession` test doubles exist. The real Codex CLI transport and the proposed fake-binary conformance transport are pending review of this boundary. The instructor record accepts the Codex CLI direction under the course defaults. It does not authorize credentials, spending, or host access.
 
 ## Process and filesystem
 
@@ -82,3 +82,15 @@ Both Waseem and Elad record approve, revise, or defer on #55 against its design 
 - Agree on Cart Job/Result/evidence semantics, attempt-bound provenance, session/usage recording, and the independent replay and gate test that both harnesses must pass.
 
 Existing in-process ProductionWorker tests cover validated receipts, scope, lifecycle, timing and cancellation suppression. They establish the adapter contract only. Fake-only approval does not authorize real credentials or egress.
+
+## Decision record
+
+On 2026-11-30, Elad recorded **approve, for a fake-only transport** on all five checklist items, against design SHA `efb1422` ([#55 comment](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/55#issuecomment-7268338674)). Waseem requested this review on #55 and was away that week. Elad decided the joint questions for the demo.
+
+1. **Host and limits.** Approved: Ubuntu 24.04.3 x86_64, kernel 7.0.0-43-generic, bubblewrap 0.9.0. Waseem still has to confirm the host and show a dedicated delegated PID, CPU and memory subtree under the actual service identity.
+2. **Ingress and bridge.** Approved: the attempt-local Responses ingress, the separate broker, and the pinned gateway MCP bridge exposing only `observe` and `activate`.
+3. **Event schema.** Approved: the frozen fake schema, its bounds and refusal rules, and the five fail-closed error codes above.
+4. **Cancellation.** Approved: authority is revoked first, then the tree is terminated and its reaping confirmed. An unconfirmed kill is inconclusive and never retried.
+5. **Cart conformance.** Approved: the same Cart `Job` runs through both harnesses, with the real replay verifier and signed gate.
+
+This permits implementing the fake binary and its offline conformance tests only. It does not authorize credentials, provider egress, host changes or a live run. Each of those keeps its own gate. The candidate remains **NOT READY FOR API KEY**.
