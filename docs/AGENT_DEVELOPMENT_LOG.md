@@ -1688,6 +1688,7 @@ Review-only episode with a merge resolution; no code changed, so there is no red
 - Posted the decision on #55.
 - Closed #55 without a merge.
 - Changed the status line of `docs/PRODUCTION_HARNESS_ISOLATION.md` and added a decision record to it.
+- Updated the activation ledger's note on #55 and #57.
 
 **Checks.** Docs only. No tests were run for this change.
 
