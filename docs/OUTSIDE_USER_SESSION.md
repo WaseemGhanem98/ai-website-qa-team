@@ -1,6 +1,6 @@
 # Outside-user session
 
-Issue #9's acceptance asks for "an outside-class user" to complete the controlled workflow, and the demo plan opens with one. This is the protocol for that session. One session has been run: P1 on 2026-11-30 (see Results). Its eligibility is not yet confirmed in the record. Results go in the table at the end, including the tasks that failed.
+Issue #9's acceptance asks for "an outside-class user" to complete the controlled workflow, and the demo plan opens with one. This is the protocol for that session. One session has been run: P1 on 2026-11-30 (see Results). Results go in the table at the end, including the tasks that failed.
 
 ## What the participant is told
 
@@ -209,7 +209,7 @@ Add a dev-log episode for each session. Label it as a real outside-user session,
 
 | Session | Date | Commit | Tasks done unaided | With a hint | Not done | Notes |
 |---|---|---|---|---|---|---|
-| P1 | 2026-11-30 | `5057cbd` | 7 of 7 | 0 | 0 | Consent given. Eligibility (not in the class, didn't help build) not yet confirmed in the record. Task times, the task 5 rule, and the Q2 and Q3 answers were not recorded. Q1, in the operator's paraphrase: the purpose of the whole app was unclear, including what is checked and what the sources are. P1 also found the UI boring. Opened [#98](https://github.com/WaseemGhanem98/ai-website-qa-team/issues/98). |
+| P1 | 2026-11-30 | `5057cbd` | 7 of 7 | 0 | 0 | Consent given. Eligible: the operator confirmed P1 is not in the class and didn't help build the project. Task times, the task 5 rule, and the Q2 and Q3 answers were not recorded. Q1, in the operator's paraphrase: the purpose of the whole app was unclear, including what is checked and what the sources are. P1 also found the UI boring. Opened [#98](https://github.com/WaseemGhanem98/ai-website-qa-team/issues/98). |
 
 ## Blank session record
 

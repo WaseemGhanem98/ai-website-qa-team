@@ -58,7 +58,7 @@ The default web verifier retains journey-level credit, whose strict expected fai
 - Rehearse the final integrated SHA on the presentation host and retain dated sanitized output. Keep outside-user onboarding separate. Use the [#47 consent and task protocol](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/47) and record results only after a real consented participant completes the session.
 - Each teammate writes their own reflection using [the template](reflections/README.md). Waseem's reflection is his to write. No personal reflection has been supplied here.
 - Elad runs the outside-user session himself, following [OUTSIDE_USER_SESSION.md](OUTSIDE_USER_SESSION.md) at the commit in its blank session record.
-- Session P1 ran on 2026-11-30 at `5057cbd`. P1 completed all seven tasks unaided, but found the app's purpose unclear ([#98](https://github.com/WaseemGhanem98/ai-website-qa-team/issues/98)). Eligibility is not yet confirmed in the record. See the [results](OUTSIDE_USER_SESSION.md#results).
+- Session P1 ran on 2026-11-30 at `5057cbd`. P1 completed all seven tasks unaided, but found the app's purpose unclear ([#98](https://github.com/WaseemGhanem98/ai-website-qa-team/issues/98)). See the [results](OUTSIDE_USER_SESSION.md#results).
 - Any future paid run requires passing the [launch gates](FIRST_MODEL_LAUNCH_READINESS.md) and explicit approval for the exact run, provider, model and cap.
 
 ## Historical source integration

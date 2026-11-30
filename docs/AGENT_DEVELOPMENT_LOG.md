@@ -1737,7 +1737,7 @@ Review-only episode with a merge resolution; no code changed, so there is no red
 ```text
 Record type:        real outside-user session (not a rehearsal)
 Participant:        P1
-Eligible:           not recorded (the operator has not yet confirmed: not in the class, did not help build the project)
+Eligible:           yes (confirmed by the operator after the session: not in the class, did not help build the project)
 Consent given:      yes
 Date:               2026-11-30
 Operator:           Elad Hirsh
@@ -1758,6 +1758,6 @@ Issues opened: #98 (the job page doesn't explain what a check tests or where its
 
 **Fixed during the session.** Nothing, per the protocol.
 
-**Counts as evidence?** P1 counts as outside-user evidence only once Elad confirms P1 is not in the class and did not help build the project.
+**Counts as evidence?** Yes. Elad confirmed that P1 is not in the class and did not help build the project.
 
 **Human review.** Elad ran the session. No one else has reviewed this record.
