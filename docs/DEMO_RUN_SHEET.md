@@ -29,6 +29,8 @@ The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs f
 
 **You'll see:** the job page, titled "Cart check", with a four-stage strip: Queued, Detector exploring, Independent check, Done.
 
+Below the summary, "About this check" says what the Cart check does and where the result comes from. The Jobs page also opens with one paragraph on what the tool is for. Both were added after the outside-user session (#98).
+
 - At about 2 s, the state becomes `VERIFYING`, with "Independent verification is running".
 - At about 6 s, it becomes `COMPLETED`, with "1 confirmed problem: Subtotal does not match line items."
 

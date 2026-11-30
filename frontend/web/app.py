@@ -237,7 +237,7 @@ def create_web(
             'operator\'s test site.</p><a class="button" href="/jobs/new">Start your first check</a>'
             "</div>"
         )
-        return page("Jobs", table, session)
+        return page("Jobs", f'<p class="purpose">{_PURPOSE}</p>' + table, session)
 
     @app.get("/jobs/new")
     def new_job(request: Request) -> Response:
@@ -304,6 +304,7 @@ def create_web(
             (f'<p class="note" role="status">{notice}</p>' if notice else "")
             + _job_summary(job, session, state)
             + _verdict(job, report, state, limit=verification_timeout_seconds)
+            + _about(job)
             + _report_body(job, report)
             + _detector_body(job, report)
         )
@@ -806,6 +807,33 @@ _LOGIN = (
 
 
 # What each journey does, in the words a newcomer would use (benchmark/shop/detector.py).
+# What the tool is for, said once on the job list (issue #98).
+_PURPOSE = (
+    "This tool looks for bugs in a website you are authorized to test. Each check walks "
+    "through one journey on the site, such as signing in or using the cart. A detector "
+    "explores and reports what looks wrong. An independent verifier then replays each "
+    "report in a fresh browser, and only the problems it reproduces count as findings."
+)
+
+
+def _about(job: dict[str, Any]) -> str:
+    """What this check does and where its result comes from, at every stage (issue #98)."""
+    request = job.get("request", {})
+    journey = str(request.get("journey", ""))
+    does = _JOURNEYS.get(journey, f"Runs the {journey} journey.")
+    target = escape(str(request.get("target_url", "")))
+    return (
+        '<section class="about" aria-label="About this check"><dl>'
+        f"<dt>What this check does</dt><dd>{escape(does)}</dd>"
+        "<dt>Where the result comes from</dt>"
+        f"<dd>A scripted detector, not an AI model, explored <code>{target}</code> in a "
+        "sandboxed browser. An independent verifier replays anything it reports in a fresh "
+        "browser. Only problems the verifier reproduces are listed as verified findings, with "
+        "its expected and observed values and screenshots.</dd>"
+        "</dl></section>"
+    )
+
+
 _JOURNEYS = {
     "login": "Tries the sign-in form with a wrong and then a right password.",
     "search": "Searches the catalogue with matching, mixed-case, blank and unmatched queries.",
