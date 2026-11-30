@@ -1,4 +1,4 @@
-Demo rehearsal receipt, 2026-11-30, macOS, Python 3.12.12. Every command ran on main at 66282a13bfe8ebc0dce277a8a6a0b8983d5e6663 (after #89 and #95), in a clean worktree. Its code is identical to #89's reviewed head 2f874b1. Later main commits change only docs.
+Demo rehearsal receipt, 2026-11-29, macOS, Python 3.12.12. Every command ran on main at 66282a13bfe8ebc0dce277a8a6a0b8983d5e6663 (after #89 and #95), in a clean worktree. Its code is identical to #89's reviewed head 2f874b1. Later main commits change only docs.
 Sanitized: temporary directory paths are replaced with <tmp>. Scripted detector, synthetic data, no model calls.
 
 $ uv run --offline --no-sync python -m scripts.demo_check

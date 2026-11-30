@@ -1,6 +1,6 @@
 # December 4 demo run sheet
 
-The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs from the repository root. Everything runs on localhost, with a scripted detector and synthetic data. Nothing calls a model. Timings come from the rehearsals on macOS at `876ccb7` and `ae4decf` (2026-11-29) and `66282a1` (2026-11-30).
+The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs from the repository root. Everything runs on localhost, with a scripted detector and synthetic data. Nothing calls a model. Timings come from the 2026-11-29 rehearsals on macOS at `876ccb7`, `ae4decf` and `66282a1`.
 
 ## December 3, on the presentation laptop
 
@@ -10,7 +10,7 @@ The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs f
    - `19 passed, 1 skipped`, where the skip is the Linux-only parent-death test;
    - a seeded gate with `verified: ['cart.total_reflects_quantity']`;
    - a clean gate with `unresolved: ['not_reproduced']`.
-3. Save that output with the date. It is your fallback if a live step fails, alongside [the latest 2026-11-30 receipt](results/2026-11-30-demo-rehearsal-66282a1.txt).
+3. Save that output with the date. It is your fallback if a live step fails, alongside [the latest 2026-11-29 receipt](results/2026-11-29-demo-rehearsal-66282a1.txt).
 4. Do one full run-through of the six minutes below.
 
 ## 30 minutes before

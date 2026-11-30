@@ -16,7 +16,7 @@ uv run --offline --no-sync python -m scripts.demo_check --isolated
 
 The command prints the rehearsed Git revision and dirty status, then checks pytest JUnit evidence before running the pipeline. An unexpected skip fails the rehearsal. On macOS only, the default rehearsal may omit the named Linux parent-death test and explicitly prints that the evidence is absent. Isolated mode accepts zero skips. The quickstart test drives the documented service commands and browser session. The later #39 delta improves service-specific readiness, distinct ports and early failure reporting. The consolidated `main` carries those checks and preserves the login-throttle browser test. Rehearse the final approved presentation SHA before the demo. The namespace-dependent tests require a compatible Linux host. Read their results and treat each skip as missing evidence.
 
-Last rehearsal: macOS, 2026-11-30, main at `66282a1` (after #89). [Receipt](results/2026-11-30-demo-rehearsal-66282a1.txt). The earlier rehearsals at `ae4decf` ([receipt](results/2026-11-29-demo-rehearsal-ae4decf.txt)) and `876ccb7` gave the same demo results.
+Last rehearsal: macOS, 2026-11-29, main at `66282a1` (after #89). [Receipt](results/2026-11-29-demo-rehearsal-66282a1.txt). The earlier rehearsals at `ae4decf` ([receipt](results/2026-11-29-demo-rehearsal-ae4decf.txt)) and `876ccb7` gave the same demo results.
 
 - `scripts.demo_check` passed with 19 tests passed and only the approved Linux parent-death skip.
 - The live run-sheet walkthrough with `./start.sh --seed-cart` matched the sheet, including `VERIFYING` on screen: one verified Cart finding with the verifier's screenshot, and a clean stop on Ctrl-C.
