@@ -1761,3 +1761,47 @@ Issues opened: #98 (the job page doesn't explain what a check tests or where its
 **Counts as evidence?** Yes. Elad confirmed that P1 is not in the class and did not help build the project.
 
 **Human review.** Elad ran the session. No one else has reviewed this record.
+
+## #98: say what the tool is for, what a check does and where its result comes from
+
+**Specification.** Outside-user session P1 completed all seven tasks unaided, but couldn't say what the app was for, what a check tested, or what its result was based on (#98). Elad asked for a fix before the demo. Scope:
+- one paragraph on the Jobs page saying what the tool is for;
+- an "About this check" section on every job page, at every stage, saying what the check does and where its result comes from.
+
+The plain list of what was checked, with pass or fail for each, is left out. The report the web tier receives has no per-oracle results to list.
+
+**Test first.** New `tests/frontend/test_web_explains.py`, which runs the real web tier over a fake control-plane API:
+- the purpose paragraph appears on the empty and non-empty job list, before the list;
+- "What this check does" for Cart, Login, and an unknown journey;
+- "Where the result comes from" at PENDING, VERIFYING and COMPLETED;
+- the section sits between the summary and the verified findings;
+- the target URL is escaped.
+
+**Red** (`uv run pytest -q -p no:cacheprovider --basetemp=/tmp/qa-98 tests/frontend/test_web_explains.py`): 10 failed. The job list had no `class="purpose"` paragraph, and the job page had no "About this check" section.
+- `test_job_list_says_what_the_tool_is_for[False]` and `[True]`
+- `test_job_page_says_what_the_check_does[cart, login, checkout]`
+- `test_job_page_says_where_the_result_comes_from_at_every_stage[PENDING, VERIFYING, COMPLETED]`
+- `test_about_this_check_sits_between_the_answer_and_the_evidence`
+- `test_the_target_in_the_explanation_is_escaped`
+
+**Fix.** In `frontend/web/app.py`:
+- `_PURPOSE` is shown on `/jobs`.
+- `_about(job)` is rendered after the verdict on every job page. It reuses `_JOURNEYS` for "What this check does".
+
+Two style rules were added in `style.css`. The run sheet mentions the new text.
+
+**Green.** 10 passed. `tests/frontend`: 125 passed, including the real-Chromium layout tests.
+
+**Mutations.**
+- Rendering the target without `escape`: `test_the_target_in_the_explanation_is_escaped` fails.
+- Showing the section only on completed jobs: the PENDING and VERIFYING cases fail, as does the escaping case, which uses a PENDING job.
+
+**Checks** (macOS, Python 3.12.12).
+- Full suite (`--basetemp=/tmp/qa-98f`): 557 passed, 53 skipped, 1 xfailed.
+- ruff, ruff format (212 files) and mypy (72 files): clean.
+- `scripts.demo_check`: 19 passed, 1 skipped. The seeded run was verified, and the clean run gave `not_reproduced`.
+- Live check with `./start.sh --seed-cart` and a disposable account, at 1100 px and 390 px wide: the purpose paragraph sits above "No checks yet."; "About this check" sits between the summary tiles and "Verified findings (1)".
+
+**Not checked.** Whether the new text fixes P1's confusion. That needs another outside-user session.
+
+**Human review.** None yet.
