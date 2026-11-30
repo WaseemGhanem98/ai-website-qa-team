@@ -1,4 +1,4 @@
-"""Operator-composed mock Cart worker. No API registration or real transport is exposed."""
+"""Operator-composed isolated Cart workers. No default API registration."""
 
 import json
 import subprocess
@@ -14,14 +14,16 @@ import httpx
 
 from benchmark.shop.controls import SHOP_CONTROLS
 from src.browser.gateway import Scope
-from src.browser.tools import gateway_factory
+from src.browser.tools import GatewayTools, gateway_factory
 from src.control_plane.attempts import Attempt
 from src.control_plane.budget import Account, BudgetLedger
-from src.control_plane.mock_broker import MockAttemptBroker
+from src.control_plane.mock_broker import CartAttemptBroker, MockAttemptBroker
 from src.control_plane.model_run import ModelRunApproval
 from src.control_plane.models import Job, Result
 from src.control_plane.process_worker import ProcessWorker
 from src.control_plane.store import Store
+from src.harnesses.brokered_openai_model import BrokeredOpenAIModel
+from src.harnesses.budgeted_model import BudgetedModel
 from src.harnesses.contracts import Assignment
 from src.harnesses.detector_ipc import CART_OBJECTIVE
 from src.harnesses.team_worker import project_team_result
@@ -127,23 +129,20 @@ def detector_sandbox_available() -> bool:
         return False
 
 
-class IsolatedCartWorker(ProcessWorker):
+class _IsolatedCartWorker(ProcessWorker):
     def __init__(
         self,
+        name: str,
         *,
         store: Store,
         ledger: BudgetLedger,
         account: Account,
         origin: str,
         artifacts: Path,
-        transport: httpx.MockTransport,
-        credential: str,
-        approval_for: Callable[[Attempt], ModelRunApproval] | None = None,
+        approval_for: Callable[[Attempt], ModelRunApproval] | None,
     ):
-        if not isinstance(transport, httpx.MockTransport):
-            raise ValueError("mock_transport_required")
         super().__init__(
-            "isolated-mock-cart",
+            name,
             factory="src.harnesses.detector_entry:main",
             config={},
             artifacts=artifacts,
@@ -152,9 +151,17 @@ class IsolatedCartWorker(ProcessWorker):
         self.ledger = ledger
         self.account = account
         self.scope = Scope(origin=origin)
-        self._transport = transport
-        self._credential = credential
         self._approval_for = approval_for
+        self._controls = SHOP_CONTROLS["cart"]
+
+    def _make_broker(
+        self,
+        attempt: Attempt,
+        browser: GatewayTools,
+        seconds: float,
+        approval: ModelRunApproval | None,
+    ) -> CartAttemptBroker:
+        raise NotImplementedError
 
     async def _start_attempt(self, task: Job) -> Result:
         if (
@@ -169,7 +176,7 @@ class IsolatedCartWorker(ProcessWorker):
         if attempt.worker != self.name:
             raise ValueError("isolated_cart_scope_denied")
         approval = self._approval_for(attempt) if self._approval_for else None
-        controls = SHOP_CONTROLS["cart"]
+        controls = self._controls
         browser_factory = gateway_factory(
             scope=self.scope,
             artifacts=self.artifacts,
@@ -194,18 +201,7 @@ class IsolatedCartWorker(ProcessWorker):
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 copyfile(checkout / source, destination)
             async with browser_factory(assignment) as browser:
-                broker = MockAttemptBroker(
-                    store=self.store,
-                    ledger=self.ledger,
-                    account=self.account,
-                    attempt=attempt,
-                    controls=tuple(controls),
-                    browser=browser,
-                    transport=self._transport,
-                    credential=self._credential,
-                    seconds=assignment.timeout_seconds,
-                    approval=approval,
-                )
+                broker = self._make_broker(attempt, browser, assignment.timeout_seconds, approval)
                 async with broker.listen(scratch / "socket") as endpoint:
                     config = scratch / "config"
                     config.write_text(
@@ -242,3 +238,110 @@ class IsolatedCartWorker(ProcessWorker):
 
     async def resume(self, job_id: str) -> None:
         raise ValueError("isolated_mock_retry_disabled")
+
+
+class IsolatedCartWorker(_IsolatedCartWorker):
+    def __init__(
+        self,
+        *,
+        store: Store,
+        ledger: BudgetLedger,
+        account: Account,
+        origin: str,
+        artifacts: Path,
+        transport: httpx.MockTransport,
+        credential: str,
+        approval_for: Callable[[Attempt], ModelRunApproval] | None = None,
+    ):
+        if not isinstance(transport, httpx.MockTransport):
+            raise ValueError("mock_transport_required")
+        super().__init__(
+            "isolated-mock-cart",
+            store=store,
+            ledger=ledger,
+            account=account,
+            origin=origin,
+            artifacts=artifacts,
+            approval_for=approval_for,
+        )
+        self._transport = transport
+        self._credential = credential
+
+    def _make_broker(
+        self,
+        attempt: Attempt,
+        browser: GatewayTools,
+        seconds: float,
+        approval: ModelRunApproval | None,
+    ) -> MockAttemptBroker:
+        return MockAttemptBroker(
+            store=self.store,
+            ledger=self.ledger,
+            account=self.account,
+            attempt=attempt,
+            controls=tuple(self._controls),
+            browser=browser,
+            transport=self._transport,
+            credential=self._credential,
+            seconds=seconds,
+            approval=approval,
+        )
+
+
+class BrokeredCartWorker(_IsolatedCartWorker):
+    """Explicit trusted composition with an external, receipt-gated broker."""
+
+    def __init__(
+        self,
+        *,
+        store: Store,
+        ledger: BudgetLedger,
+        account: Account,
+        origin: str,
+        artifacts: Path,
+        model: BrokeredOpenAIModel,
+        approval_for: Callable[[Attempt], ModelRunApproval],
+    ):
+        super().__init__(
+            "isolated-brokered-cart",
+            store=store,
+            ledger=ledger,
+            account=account,
+            origin=origin,
+            artifacts=artifacts,
+            approval_for=approval_for,
+        )
+        self._model = model
+        self._controls = {
+            name: self._controls[name]
+            for name in ("find_ceramic_mug", "add_ceramic_mug", "set_mug_quantity_two")
+        }
+
+    def _make_broker(
+        self,
+        attempt: Attempt,
+        browser: GatewayTools,
+        seconds: float,
+        approval: ModelRunApproval | None,
+    ) -> CartAttemptBroker:
+        if approval is None:
+            raise ValueError("brokered_cart_approval_required")
+        return CartAttemptBroker(
+            store=self.store,
+            ledger=self.ledger,
+            account=self.account,
+            attempt=attempt,
+            controls=tuple(self._controls),
+            browser=browser,
+            seconds=seconds,
+            approval=approval,
+            model=BudgetedModel(
+                self._model,
+                self.ledger,
+                self.account,
+                self._model.rate_card,
+                attempt=attempt,
+                approval=approval,
+                broker_receipts=self._model.receipts,
+            ),
+        )

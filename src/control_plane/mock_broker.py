@@ -1,4 +1,4 @@
-"""One localhost Cart attempt, one restricted IPC endpoint, mock transport only."""
+"""One localhost Cart attempt and one restricted detector IPC endpoint."""
 
 import asyncio
 import hmac
@@ -51,7 +51,7 @@ class _Request(BaseModel):
     control: str | None = None
 
 
-class MockAttemptBroker:
+class CartAttemptBroker:
     def __init__(
         self,
         *,
@@ -61,24 +61,19 @@ class MockAttemptBroker:
         attempt: Attempt,
         controls: tuple[str, ...],
         browser: GatewayTools | None,
-        transport: httpx.MockTransport,
-        credential: str,
+        model: BudgetedModel,
         seconds: float,
         approval: ModelRunApproval | None = None,
+        blocked_value: str | None = None,
     ):
         if (
-            not isinstance(transport, httpx.MockTransport)
-            or not credential
-            or account.run is None
+            account.run is None
             or account.job != attempt.job_id
             or not 0 < seconds <= 60
             or Path(store.path).resolve() != Path(ledger.path).resolve()
         ):
-            raise ValueError("invalid_mock_broker")
-        adapter = OpenAIModel(transport=transport, mock_credential=credential)
-        self.model = BudgetedModel(
-            adapter, ledger, account, adapter.rate_card, attempt=attempt, approval=approval
-        )
+            raise ValueError("invalid_cart_broker")
+        self.model = model
         self.max_turns = approval.policy.max_requests if approval else MAX_TURNS
         self.call_timeout = approval.policy.timeout_seconds if approval else 16
         self.store = store
@@ -86,7 +81,7 @@ class MockAttemptBroker:
         self.attempt = attempt
         self.controls = controls
         self.browser = browser
-        self._credential = credential
+        self._blocked_value = blocked_value
         self.deadline = asyncio.get_running_loop().time() + seconds
         self.history: list[JsonObject] = [{"role": "user", "content": CART_OBJECTIVE}]
         self.lock = asyncio.Lock()
@@ -209,7 +204,7 @@ class MockAttemptBroker:
             reply = await self.model.call(SYSTEM, self.history, tools)
         if (
             not self._live()
-            or self._credential in reply.model_dump_json()
+            or self._contains_private_value(reply.model_dump_json())
             or self.token in reply.model_dump_json()
             or reply.input_tokens > self.model.pricing.max_input_tokens
             or reply.output_tokens > self.model.pricing.max_output_tokens
@@ -220,6 +215,9 @@ class MockAttemptBroker:
         self.pending = reply
         self.replies.append(reply)
         return {"result": reply.model_dump(mode="json")}
+
+    def _contains_private_value(self, text: str) -> bool:
+        return self._blocked_value is not None and self._blocked_value in text
 
     def _validated_reply(self, reply: ModelCall) -> ModelCall:
         arguments = json.loads(reply.arguments, object_pairs_hook=_unique_keys)
@@ -273,7 +271,7 @@ class MockAttemptBroker:
         observed = Observation.model_validate(raw)
         self.observations.append(observed)
         self.steps.append(step)
-        if self._credential in observed.text or self.token in observed.text:
+        if self._contains_private_value(observed.text) or self.token in observed.text:
             raise HarnessError("invalid_observation")
         call_id = f"call_{self.turn}"
         self.history.extend(
@@ -359,4 +357,38 @@ class MockAttemptBroker:
             input_tokens=inputs,
             output_tokens=outputs,
             assertion=assertion,
+        )
+
+
+class MockAttemptBroker(CartAttemptBroker):
+    def __init__(
+        self,
+        *,
+        store: Store,
+        ledger: BudgetLedger,
+        account: Account,
+        attempt: Attempt,
+        controls: tuple[str, ...],
+        browser: GatewayTools | None,
+        transport: httpx.MockTransport,
+        credential: str,
+        seconds: float,
+        approval: ModelRunApproval | None = None,
+    ):
+        if not isinstance(transport, httpx.MockTransport) or not credential:
+            raise ValueError("invalid_mock_broker")
+        adapter = OpenAIModel(transport=transport, mock_credential=credential)
+        super().__init__(
+            store=store,
+            ledger=ledger,
+            account=account,
+            attempt=attempt,
+            controls=controls,
+            browser=browser,
+            seconds=seconds,
+            approval=approval,
+            model=BudgetedModel(
+                adapter, ledger, account, adapter.rate_card, attempt=attempt, approval=approval
+            ),
+            blocked_value=credential,
         )
