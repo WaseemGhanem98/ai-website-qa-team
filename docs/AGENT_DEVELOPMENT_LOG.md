@@ -1650,3 +1650,30 @@ Review-only episode with a merge resolution; no code changed, so there is no red
 **Outside this PR.** #89 itself still conflicts with `main` and needs a merge of `main` before it can land. That is Waseem's branch, so this review didn't touch it.
 
 **Human review.** No human reviewed the code. Elad approved the merge.
+
+## Review and merge of #89 at `2f874b1`
+
+**Specification.** Elad asked to review #89 and merge it into `main`. The branch carries Waseem's broker wiring (`9ef34f0`, `8bb906f`), Elad's fixes from #92, the #93 review log and `main` through #94. Its diff against `main` equals its diff from the merge base, so it adds only #89's changes.
+
+**Reviewed.**
+- `IsolatedCartWorker` keeps the mock-only behaviour. `BrokeredCartWorker` requires an approval and exposes only the three public Cart controls.
+- `CartAttemptBroker` takes a `BudgetedModel` with the broker's receipt policy. The supervisor-side credential filter is unused in the brokered path, because the supervisor never holds the credential. The broker drops any reply that contains it.
+- The broker refuses non-synthetic credentials (`qa-synthetic-` prefix), supervisor UID 0, scope mismatches, attempts other than 1, and bodies over 64 KiB. Any failure closes the channel and leaves the hold uncertain.
+- `chat_payload` and `decode_model_reply` are a pure extraction from `OpenAIModel`.
+- #92's fixes were already reviewed on `d90c450`.
+
+**Checks** (macOS, Python 3.12.12, detached worktree at `2f874b1`, `--basetemp=/tmp/qa-r89`).
+- `uv run pytest -q`: 547 passed, 53 skipped, 1 xfailed.
+- `uv run ruff check .`, `uv run ruff format --check .` (211 files) and `uv run mypy` (72 files): clean.
+- GitHub CI on Ubuntu at `2f874b1`: 551 passed, 49 skipped, 1 xfailed.
+- *Not verified here.* `tests/integration/test_brokered_cart_transport.py` skips itself when the fixture relay or detector namespaces are missing. CI's `pytest -q` output doesn't say whether it ran there. The 78-case zero-skip Ubuntu run is Waseem's report, not reproduced in this review.
+
+**Non-blocking findings** (unconfirmed, no failing test).
+1. The supervisor's outer limit on each model call is the approval's `timeout_seconds` (1–15 s, `mock_broker.py:203`), but the broker always allows 12 s. If an approval sets less than 12 s, the supervisor can stop waiting while the broker still gets a charged reply. That leaves an uncertain hold. It fails closed but strands budget. Sending the approved timeout in the signed scope would close the gap.
+2. Note 2 from the first #89 review still stands: the broker applies no request limit of its own. That matches the design.
+
+**Joint decision.** The activation ledger's "Temporary administrator rehearsal approved for d3161c0" (note 4) needed Elad's agreement. Elad agreed on 2026-11-30 before the merge.
+
+**Merge.** #89 was marked ready and merged as `826d9f3` with `--match-head-commit 2f874b1`. `main` has no required checks or approvals.
+
+**Human review.** No human reviewed the code. Elad made the ledger decision and approved the merge.
