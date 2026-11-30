@@ -1719,3 +1719,45 @@ Review-only episode with a merge resolution; no code changed, so there is no red
 **Human review.** None yet.
 
 **Date correction.** Earlier entries from this session, and the #55 decision record, used the UTC date 2026-11-30. Locally (EST) it was still 2026-11-29. They now say 2026-11-29, and the receipt is renamed to match.
+
+## Outside-user session P1 (real session, 2026-11-30)
+
+**Record type.** This is a real outside-user session, not a rehearsal. Elad ran it as operator. The agent did the operator setup and wrote up what Elad reported. It did not take part, and it filled in no answers.
+
+**Setup** (Elad's agent, following OUTSIDE_USER_SESSION.md):
+- A fresh worktree of `main` at `5057cbd`.
+- `uv run pytest -q tests/integration/test_documented_quickstart.py`: 5 passed.
+- An empty `var/`.
+- `p1` added to tenant `outside` with the documented `frontend.web.users` command, using a throwaway password piped in.
+- `./start.sh --seed-cart`, started in Elad's terminal tab.
+- The login page opened in Google Chrome.
+
+**Session record**, as reported by the operator. Fields that weren't reported are marked "not recorded" rather than guessed.
+
+```text
+Record type:        real outside-user session (not a rehearsal)
+Participant:        P1
+Eligible:           yes (confirmed by the operator after the session: not in the class, did not help build the project)
+Consent given:      yes
+Date:               2026-11-30
+Operator:           Elad Hirsh
+Commit run:         5057cbde7027a09500830b68d8dbd71bf8c7a6ce
+Quickstart check:   uv run pytest -q tests/integration/test_documented_quickstart.py -> 5 passed
+Task 5 rule:        not recorded
+
+Task | Outcome  | Time
+1-7  | unaided  | not recorded
+
+Q1 What was confusing?  Operator's paraphrase: the purpose of the whole app; what the tool is checking, and what its sources are.
+Q2 Would you trust the problem it reported?  not recorded
+Q3 What would you need before using this on your own website?  not recorded
+Other feedback (operator's paraphrase): P1 thinks the UI is boring.
+
+Issues opened: #98 (the job page doesn't explain what a check tests or where its result comes from; the comment adds the app's overall purpose and the UI feedback)
+```
+
+**Fixed during the session.** Nothing, per the protocol.
+
+**Counts as evidence?** Yes. Elad confirmed that P1 is not in the class and did not help build the project.
+
+**Human review.** Elad ran the session. No one else has reviewed this record.
