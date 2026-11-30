@@ -16,14 +16,14 @@ uv run --offline --no-sync python -m scripts.demo_check --isolated
 
 The command prints the rehearsed Git revision and dirty status, then checks pytest JUnit evidence before running the pipeline. An unexpected skip fails the rehearsal. On macOS only, the default rehearsal may omit the named Linux parent-death test and explicitly prints that the evidence is absent. Isolated mode accepts zero skips. The quickstart test drives the documented service commands and browser session. The later #39 delta improves service-specific readiness, distinct ports and early failure reporting. The consolidated `main` carries those checks and preserves the login-throttle browser test. Rehearse the final approved presentation SHA before the demo. The namespace-dependent tests require a compatible Linux host. Read their results and treat each skip as missing evidence.
 
-Last rehearsal: macOS, 2026-11-29, main at `ae4decf` (after #87 and #88). [Receipt](results/2026-11-29-demo-rehearsal-ae4decf.txt). The earlier rehearsal at `876ccb7` gave the same demo results.
+Last rehearsal: macOS, 2026-11-30, main at `66282a1` (after #89). [Receipt](results/2026-11-30-demo-rehearsal-66282a1.txt). The earlier rehearsals at `ae4decf` ([receipt](results/2026-11-29-demo-rehearsal-ae4decf.txt)) and `876ccb7` gave the same demo results.
 
 - `scripts.demo_check` passed with 19 tests passed and only the approved Linux parent-death skip.
-- The live run-sheet walkthrough with `./start.sh --seed-cart` matched the sheet: one verified Cart finding with the verifier's screenshot, and a clean stop on Ctrl-C.
+- The live run-sheet walkthrough with `./start.sh --seed-cart` matched the sheet, including `VERIFYING` on screen: one verified Cart finding with the verifier's screenshot, and a clean stop on Ctrl-C.
 - In the pipeline, the seeded scenario was verified (`cart.total_reflects_quantity`), and the clean scenario stayed `not_reproduced`.
 - `scripts.demo_escalation` showed an approved action run once with the job `COMPLETED`. A denied or expired approval blocked the action, and the job `FAILED`.
 - `demo_check --isolated` was not run. It needs the Ubuntu host.
-- On macOS, run the full suite with a short `--basetemp`, for example `uv run pytest -q --basetemp=/tmp/qa-t`. On `ae4decf` that reported 488 passed, 45 skipped, 1 strict XFAIL and no failures. pytest's default temporary path is longer than the Unix-socket path limit, so the mock-broker tests fail on it with `AF_UNIX path too long`.
+- On macOS, run the full suite with a short `--basetemp`, for example `uv run pytest -q --basetemp=/tmp/qa-t`. On `66282a1` that reported 547 passed, 53 skipped, 1 strict XFAIL and no failures. pytest's default temporary path is longer than the Unix-socket path limit, so the mock-broker tests fail on it with `AF_UNIX path too long`.
 
 For the live UI, move any existing `var/` aside, create a disposable account with `uv run --offline --no-sync python -m frontend.web.users demo --tenant team-a`, and run `./start.sh --seed-cart`. Wait for "Web application ready at http://127.0.0.1:8003", which the launcher prints after its health checks. Press Ctrl-C afterwards to stop all services. [The web quickstart](WEB_FRONTEND.md#run-it) remains the fallback; with it, confirm the three service ports identify the right processes before opening the browser. If any step fails, show the actual failure and, where useful, a dated sanitized receipt from an earlier passing run. Preserve browser sandboxing.
 

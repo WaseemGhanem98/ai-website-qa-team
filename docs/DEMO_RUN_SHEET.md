@@ -1,6 +1,6 @@
 # December 4 demo run sheet
 
-The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs from the repository root. Everything runs on localhost, with a scripted detector and synthetic data. Nothing calls a model. Timings come from the 2026-11-29 rehearsals on macOS at `876ccb7` and `ae4decf`.
+The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs from the repository root. Everything runs on localhost, with a scripted detector and synthetic data. Nothing calls a model. Timings come from the rehearsals on macOS at `876ccb7` and `ae4decf` (2026-11-29) and `66282a1` (2026-11-30).
 
 ## December 3, on the presentation laptop
 
@@ -10,7 +10,7 @@ The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs f
    - `19 passed, 1 skipped`, where the skip is the Linux-only parent-death test;
    - a seeded gate with `verified: ['cart.total_reflects_quantity']`;
    - a clean gate with `unresolved: ['not_reproduced']`.
-3. Save that output with the date. It is your fallback if a live step fails, alongside [the latest 2026-11-29 receipt](results/2026-11-29-demo-rehearsal-ae4decf.txt).
+3. Save that output with the date. It is your fallback if a live step fails, alongside [the latest 2026-11-30 receipt](results/2026-11-30-demo-rehearsal-66282a1.txt).
 4. Do one full run-through of the six minutes below.
 
 ## 30 minutes before
@@ -42,7 +42,7 @@ The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs f
 
 **Do:** scroll to **Verified finding 1**.
 
-**You'll see:** a HIGH badge, then "Expected: Total: $24.00" next to "Observed: Total: $12.00", then the four steps the verifier replayed. The first screenshot is captioned "Verifier screenshot" and shows quantity 2 and `Total: $12.00`. Select it to open the full image.
+**You'll see:** a HIGH badge, then "Expected: Total: $24.00" next to "Observed: Total: $12.00", then the four steps the verifier replayed. The first screenshot is captioned "Verifier screenshot". Its crop shows quantity 2. Select it to open the full image, which also shows `Total: $12.00`.
 
 **Do:** in terminal 2, run `uv run --offline --no-sync python -m scripts.demo_pipeline`. It takes about 9 s. Open the `clean-report.md` path it prints.
 
