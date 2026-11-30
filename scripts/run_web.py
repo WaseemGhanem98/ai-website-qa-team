@@ -5,6 +5,13 @@
     QA_BENCHMARK_KIND=shop uv run python -m scripts.run_web    # offers Login, Search and Cart
 
 Bind to loopback only: there is no TLS here. Use --secure-cookies behind an HTTPS proxy.
+
+Operator approvals (#7) are opt-in. `--operators PATH` names a JSON file mapping each
+operator's web username to their own API bearer token:
+`{"alice": "<the token the API maps to tenant team-a, actor alice>"}`. The file must be an
+absolute path outside the repository, owned by you, mode 0600. `--api` must then be a loopback
+origin such as `http://127.0.0.1:8000`. Only those users see the Approvals page, and the tokens
+never reach the browser.
 """
 
 import argparse
@@ -17,6 +24,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from frontend.web.app import create_web
+from frontend.web.operators import load_operator_file
 from frontend.web.users import UserStore
 from src.control_plane.models import Journey
 
@@ -59,6 +67,7 @@ def _parse(argv: Sequence[str] | None, environ: Mapping[str, str]) -> argparse.N
         help="comma-separated; defaults to every journey QA_BENCHMARK_KIND runs",
     )
     parser.add_argument("--secure-cookies", action="store_true")
+    parser.add_argument("--operators", type=Path, help="JSON file: username -> API bearer token")
     return parser.parse_args(argv)
 
 
@@ -84,7 +93,12 @@ def _create(args: argparse.Namespace) -> FastAPI:
         artifacts=Path(args.artifacts),
         secure_cookies=args.secure_cookies,
         journeys=args.journeys,
+        operator_tokens=_operators(args.operators),
     )
+
+
+def _operators(path: Path | None) -> dict[str, str] | None:
+    return None if path is None else load_operator_file(path)
 
 
 if __name__ == "__main__":
