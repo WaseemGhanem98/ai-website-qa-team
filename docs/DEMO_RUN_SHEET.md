@@ -91,7 +91,7 @@ The skipped test needs Linux.
 - the matched real-model comparison;
 - live provider execution, which is **not ready for an API key**;
 - the outside-user session, unless you have run it;
-- the joint decisions on #55 and #57.
+- the production harness transport: #55's isolation design is approved for a fake-only transport, which isn't built yet.
 
 ## After
 

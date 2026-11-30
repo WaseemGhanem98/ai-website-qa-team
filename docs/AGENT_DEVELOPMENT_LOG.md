@@ -1714,6 +1714,6 @@ Review-only episode with a merge resolution; no code changed, so there is no red
 **Changes.**
 - New `docs/results/2026-11-30-demo-rehearsal-66282a1.txt`, with temporary paths replaced by `<tmp>`.
 - `DEMO_PLAN.md`: the last-rehearsal line and suite counts.
-- `DEMO_RUN_SHEET.md`: the receipt link, the timing source, and the screenshot note.
+- `DEMO_RUN_SHEET.md`: the receipt link, the timing source, the screenshot note, and the "not done" list, which still named the #55 and #57 decisions (both settled).
 
 **Human review.** None yet.
