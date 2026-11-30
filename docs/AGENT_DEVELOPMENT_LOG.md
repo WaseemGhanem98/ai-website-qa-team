@@ -1672,7 +1672,7 @@ Review-only episode with a merge resolution; no code changed, so there is no red
 1. The supervisor's outer limit on each model call is the approval's `timeout_seconds` (1–15 s, `mock_broker.py:203`), but the broker always allows 12 s. If an approval sets less than 12 s, the supervisor can stop waiting while the broker still gets a charged reply. That leaves an uncertain hold. It fails closed but strands budget. Sending the approved timeout in the signed scope would close the gap.
 2. Note 2 from the first #89 review still stands: the broker applies no request limit of its own. That matches the design.
 
-**Joint decision.** The activation ledger's "Temporary administrator rehearsal approved for d3161c0" (note 4) needed Elad's agreement. Elad agreed on 2026-11-30 before the merge.
+**Joint decision.** The activation ledger's "Temporary administrator rehearsal approved for d3161c0" (note 4) needed Elad's agreement. Elad agreed on 2026-11-29 before the merge.
 
 **Merge.** #89 was marked ready and merged as `826d9f3` with `--match-head-commit 2f874b1`. `main` has no required checks or approvals.
 
@@ -1693,3 +1693,29 @@ Review-only episode with a merge resolution; no code changed, so there is no red
 **Checks.** Docs only. No tests were run for this change.
 
 **Human review.** No human reviewed this text. Elad made the decision.
+
+## Demo rehearsal on main at `66282a1`
+
+**Specification.** Elad asked to rerun the scripted parts of the rehearsal on `main` after #89, save a receipt, and then run the live walkthrough here.
+
+**Ran** (macOS, Python 3.12.12, clean worktree at `66282a1`; its code is identical to #89's reviewed head `2f874b1`).
+- `scripts.demo_check`: 19 passed, 1 skipped (the Linux parent-death test). The seeded gate verified `cart.total_reflects_quantity`, and the clean gate gave `not_reproduced`.
+- `scripts.demo_escalation`: approve, deny and expire each behaved as the run sheet says.
+- `scripts.demo_pipeline` (8.5 s): the clean report lists the detector's claim under "Rejected by the verifier".
+- `tests/control_plane/test_lifecycle.py`: 14 passed, 1 skipped.
+- Full suite (`--basetemp=/tmp/qa-reh`): 547 passed, 53 skipped, 1 xfailed.
+- ruff, ruff format (211 files) and mypy (72 files): clean.
+- Live walkthrough with `./start.sh --seed-cart`, a disposable account in `team-a` and the in-app browser:
+  - the Cart check showed `PENDING`, then `VERIFYING`, then `COMPLETED` with one verified finding ($24.00 expected, $12.00 observed);
+  - SIGINT to the launcher stopped every service and freed the ports.
+
+**One difference from the run sheet.** The in-page verifier screenshot crop shows quantity 2, but not the total. `Total: $12.00` appears only once the full image is opened. The sheet now says so.
+
+**Changes.**
+- New `docs/results/2026-11-29-demo-rehearsal-66282a1.txt`, with temporary paths replaced by `<tmp>`.
+- `DEMO_PLAN.md`: the last-rehearsal line and suite counts.
+- `DEMO_RUN_SHEET.md`: the receipt link, the timing source, the screenshot note, and the "not done" list, which still named the #55 and #57 decisions (both settled).
+
+**Human review.** None yet.
+
+**Date correction.** Earlier entries from this session, and the #55 decision record, used the UTC date 2026-11-30. Locally (EST) it was still 2026-11-29. They now say 2026-11-29, and the receipt is renamed to match.
