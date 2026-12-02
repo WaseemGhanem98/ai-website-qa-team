@@ -840,6 +840,15 @@ _JOURNEYS = {
     "cart": "Adds items, changes quantities, removes an item and applies a discount code.",
 }
 _SEVERITIES = ("critical", "high", "medium", "low")
+# The summary's outcome, named in words so colour is never the only signal.
+_OUTCOMES = {
+    "found": "Problem found",
+    "clear": "No problem confirmed",
+    "waiting": "In progress",
+    "unverified": "Not verified",
+    "none": "No result",
+}
+
 _STAGES = (
     ("PENDING", "Queued"),
     ("RUNNING", "Detector exploring"),
@@ -916,6 +925,15 @@ def _verdict(
     """The page's answer in one plain sentence, then the numbers behind it."""
     journey = escape(str(job.get("request", {}).get("journey", "")).title())
     tiles = ""
+    outcome = "none"
+    if state in _ACTIVE or state == "VERIFYING":
+        outcome = "waiting"
+    elif state == "UNVERIFIED" or (
+        state == "COMPLETED" and report is not None and report.get("configured") is False
+    ):
+        outcome = "unverified"
+    elif state == "COMPLETED" and report is not None:
+        outcome = "found" if report.get("verified") else "clear"
     if state == "PENDING":
         text = f"The {journey} check is queued and starts in a moment. This page updates by itself."
     elif state in _ACTIVE:
@@ -979,9 +997,12 @@ def _verdict(
             )
             + "</div>"
         )
+    label = _OUTCOMES[outcome]
+    if outcome == "found" and report is not None and len(report.get("verified", [])) > 1:
+        label = "Problems found"
     return (
-        '<section class="summary" aria-label="Summary"><p class="eyebrow">Summary</p>'
-        f'<p class="verdict">{text}</p>{tiles}</section>'
+        f'<section class="summary" data-outcome="{outcome}" aria-label="Summary">'
+        f'<p class="eyebrow">{label}</p><p class="verdict">{text}</p>{tiles}</section>'
     )
 
 
