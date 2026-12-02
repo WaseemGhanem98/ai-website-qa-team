@@ -1,0 +1,98 @@
+- navigation:
+  - list:
+    - listitem:
+      - link "Login or register":
+        - /url: /accounts/login/
+- banner:
+  - link "Oscar test shop":
+    - /url: /catalogue/
+  - navigation:
+    - list:
+      - listitem:
+        - button "Browse store"
+    - textbox "Search"
+    - button "Search"
+- navigation "breadcrumb":
+  - list:
+    - listitem:
+      - link "Home":
+        - /url: /catalogue/
+    - listitem: / Cart
+- heading "Cart" [level=1]
+- link "×":
+  - /url: "#"
+- text: Coupon 'SAVE10' added to cart
+- heading "Items to buy now" [level=4]
+- heading "Quantity" [level=4]
+- heading "Price" [level=4]
+- heading "Total" [level=4]
+- link "Enamel Mug":
+  - /url: /catalogue/enamel-mug_1/
+  - img "Enamel Mug"
+- heading "Enamel Mug" [level=3]:
+  - link "Enamel Mug":
+    - /url: /catalogue/enamel-mug_1/
+- paragraph: In stock (100 available)
+- spinbutton: "2"
+- button "Update"
+- link "Remove":
+  - /url: "#"
+- paragraph: $12.00
+- paragraph: $24.00
+- link "Brass Desk Lamp":
+  - /url: /catalogue/brass-desk-lamp_3/
+  - img "Brass Desk Lamp"
+- heading "Brass Desk Lamp" [level=3]:
+  - link "Brass Desk Lamp":
+    - /url: /catalogue/brass-desk-lamp_3/
+- paragraph: In stock (100 available)
+- spinbutton: "1"
+- button "Update"
+- link "Remove":
+  - /url: "#"
+- paragraph: $34.00
+- paragraph: $34.00
+- heading "Coupon/promo code" [level=2]
+- paragraph:
+  - link "I have a coupon code...":
+    - /url: "#voucher"
+- heading "Totals" [level=2]
+- table:
+  - rowgroup:
+    - row "Cart":
+      - columnheader "Cart":
+        - heading "Cart" [level=3]
+    - row "Cart total (before discounts) $58.00":
+      - cell "Cart total (before discounts)"
+      - cell "$58.00"
+    - row "Coupons":
+      - columnheader "Coupons":
+        - heading "Coupons" [level=3]
+    - row "Save ten percent (SAVE10) Remove -$5.80":
+      - cell "Save ten percent (SAVE10) Remove":
+        - text: Save ten percent (SAVE10)
+        - button "Remove"
+      - cell "-$5.80"
+    - row "Cart total (after discounts) $52.20":
+      - columnheader "Cart total (after discounts)"
+      - columnheader "$52.20"
+    - row:
+      - columnheader
+      - cell
+    - row "Shipping":
+      - columnheader "Shipping":
+        - heading "Shipping" [level=3]
+    - row "Free shipping $0.00":
+      - columnheader "Free shipping"
+      - columnheader "$0.00"
+    - row:
+      - columnheader
+      - cell
+    - row "Order total $52.20":
+      - rowheader "Order total":
+        - heading "Order total" [level=3]
+      - cell "$52.20":
+        - heading "$52.20" [level=3]
+- link "Proceed to checkout":
+  - /url: /checkout/
+- contentinfo

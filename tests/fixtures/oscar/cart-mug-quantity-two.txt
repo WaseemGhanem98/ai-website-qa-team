@@ -1,0 +1,75 @@
+- navigation:
+  - list:
+    - listitem:
+      - link "Login or register":
+        - /url: /accounts/login/
+- banner:
+  - link "Oscar test shop":
+    - /url: /catalogue/
+  - navigation:
+    - list:
+      - listitem:
+        - button "Browse store"
+    - textbox "Search"
+    - button "Search"
+- navigation "breadcrumb":
+  - list:
+    - listitem:
+      - link "Home":
+        - /url: /catalogue/
+    - listitem: / Cart
+- heading "Cart" [level=1]
+- link "×":
+  - /url: "#"
+- text: Your cart total is now
+- strong: $24.00
+- heading "Items to buy now" [level=4]
+- heading "Quantity" [level=4]
+- heading "Price" [level=4]
+- heading "Total" [level=4]
+- link "Enamel Mug":
+  - /url: /catalogue/enamel-mug_1/
+  - img "Enamel Mug"
+- heading "Enamel Mug" [level=3]:
+  - link "Enamel Mug":
+    - /url: /catalogue/enamel-mug_1/
+- paragraph: In stock (100 available)
+- spinbutton: "2"
+- button "Update"
+- link "Remove":
+  - /url: "#"
+- paragraph: $12.00
+- paragraph: $24.00
+- heading "Coupon/promo code" [level=2]
+- paragraph:
+  - link "I have a coupon code...":
+    - /url: "#voucher"
+- heading "Totals" [level=2]
+- table:
+  - rowgroup:
+    - row "Cart":
+      - columnheader "Cart":
+        - heading "Cart" [level=3]
+    - row "Cart total $24.00":
+      - columnheader "Cart total"
+      - columnheader "$24.00"
+    - row:
+      - columnheader
+      - cell
+    - row "Shipping":
+      - columnheader "Shipping":
+        - heading "Shipping" [level=3]
+    - row "Free shipping $0.00":
+      - columnheader "Free shipping"
+      - columnheader "$0.00"
+    - row:
+      - columnheader
+      - cell
+    - row "Order total $24.00":
+      - rowheader "Order total":
+        - heading "Order total" [level=3]
+      - cell "$24.00":
+        - heading "$24.00" [level=3]
+- link "Proceed to checkout":
+  - /url: /checkout/
+- contentinfo

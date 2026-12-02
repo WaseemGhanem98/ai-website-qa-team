@@ -1,0 +1,26 @@
+- navigation:
+  - list:
+    - listitem:
+      - link "Login or register":
+        - /url: /accounts/login/
+- banner:
+  - link "Oscar test shop":
+    - /url: /catalogue/
+  - navigation:
+    - list:
+      - listitem:
+        - button "Browse store"
+    - textbox "Search"
+    - button "Search"
+- navigation "breadcrumb":
+  - list:
+    - listitem:
+      - link "Home":
+        - /url: /catalogue/
+    - listitem: / Cart
+- heading "Cart" [level=1]
+- paragraph:
+  - text: Your cart is empty.
+  - link "Continue shopping":
+    - /url: /catalogue/
+- contentinfo

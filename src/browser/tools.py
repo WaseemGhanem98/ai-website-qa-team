@@ -12,7 +12,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from src.browser.gateway import OBSERVATION_LIMIT, ActionRequest, Gateway, Scope
+from src.browser.gateway import ActionRequest, Gateway, Scope
 
 _CONTROL = re.compile(r"[a-z][a-z0-9_]{0,39}")
 Observation = dict[str, str | None]
@@ -29,7 +29,7 @@ class GatewayTools:
 
     async def observe(self) -> Observation:
         result = await self.gateway.perform(ActionRequest(kind="observe"))
-        return {"text": _bounded(f"Page {result.url}", result.text), "evidence_ref": None}
+        return {"text": self._bounded(f"Page {result.url}", result.text), "evidence_ref": None}
 
     async def activate(self, control: str) -> Observation:
         actions = self.controls.get(control)
@@ -46,14 +46,13 @@ class GatewayTools:
         seen = await self.gateway.perform(ActionRequest(kind="observe"))
         shot = await self.gateway.perform(ActionRequest(kind="screenshot", label=control[:40]))
         if shot.evidence is None:
-            return {"text": _bounded(f"Page {seen.url}", seen.text), "evidence_ref": None}
+            return {"text": self._bounded(f"Page {seen.url}", seen.text), "evidence_ref": None}
         reference = f"{shot.evidence.path}#actions={first}-{shot.action_id}"
-        return {"text": _bounded(f"Page {seen.url}", seen.text), "evidence_ref": reference}
+        return {"text": self._bounded(f"Page {seen.url}", seen.text), "evidence_ref": reference}
 
-
-def _bounded(header: str, text: str) -> str:
-    body = text[: max(OBSERVATION_LIMIT - len(header) - 1, 0)]
-    return f"{header}\n{body}" if body else header
+    def _bounded(self, header: str, text: str) -> str:
+        body = text[: max(self.gateway.scope.observation_limit - len(header) - 1, 0)]
+        return f"{header}\n{body}" if body else header
 
 
 def gateway_factory(

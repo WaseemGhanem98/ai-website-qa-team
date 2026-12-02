@@ -1,9 +1,9 @@
 import asyncio
 import os
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import FastAPI, HTTPException
 
@@ -16,6 +16,10 @@ from src.control_plane.process_worker import ProcessWorker
 from src.control_plane.store import Store
 from src.verification.service import ReportStore, VerificationService
 
+if TYPE_CHECKING:
+    from src.browser.gateway import Scope
+    from src.verification.models import OracleSuite
+
 
 def create_app(
     db_path: str | None = None,
@@ -24,26 +28,30 @@ def create_app(
     benchmark_url: str | None = None,
     artifacts: Path | None = None,
     concurrency: int | None = None,
-    benchmark: Literal["login-fixture", "shop"] | None = None,
+    benchmark: Literal["login-fixture", "shop", "oscar"] | None = None,
     operator_tokens: Mapping[str, OperatorIdentity] | None = None,
     shop_detector: Literal["baseline", "scripted-team"] | None = None,
 ) -> FastAPI:
     if operator_tokens is None:
         operator_tokens = load_operator_tokens()
     kind = benchmark or os.environ.get("QA_BENCHMARK_KIND", "login-fixture")
-    if kind not in ("login-fixture", "shop"):
-        raise ValueError("QA_BENCHMARK_KIND must be login-fixture or shop")
+    if kind not in ("login-fixture", "shop", "oscar"):
+        raise ValueError("QA_BENCHMARK_KIND must be login-fixture, shop or oscar")
     detector = shop_detector or os.getenv("QA_SHOP_DETECTOR", "baseline")
     if detector not in {"baseline", "scripted-team"} or (
         detector == "scripted-team" and kind != "shop"
     ):
         raise ValueError("invalid_shop_detector")
-    # Shop mode runs the no-cost baseline detector for every journey.
-    factory, label = (
-        ("benchmark.shop.detector:baseline_factory", "baseline-detector")
-        if kind == "shop"
-        else ("src.control_plane.process_entry:login_factory", "deterministic-playwright-login")
-    )
+    # Shop mode runs the no-cost baseline detector for every journey. Oscar mode runs the
+    # same detector with the local Django Oscar shop's controls and checks (Cart only).
+    factory, label = {
+        "shop": ("benchmark.shop.detector:baseline_factory", "baseline-detector"),
+        "oscar": ("benchmark.oscar.detector:baseline_factory", "baseline-detector"),
+        "login-fixture": (
+            "src.control_plane.process_entry:login_factory",
+            "deterministic-playwright-login",
+        ),
+    }[kind]
     if detector == "scripted-team":
         factory, label = "src.harnesses.scripted_shop:scripted_factory", "scripted-team"
     origin = benchmark_url or os.environ.get("QA_BENCHMARK_URL") or "http://127.0.0.1:8001"
@@ -63,7 +71,13 @@ def create_app(
                 artifacts=root,
             )
         )
-    verification = _shop_verification(origin, root, reports) if kind == "shop" else None
+    verification = (
+        _shop_verification(origin, root, reports)
+        if kind == "shop"
+        else _oscar_verification(origin, root, reports)
+        if kind == "oscar"
+        else None
+    )
     dispatcher: asyncio.Task[None] | None = None
     verifier_task: asyncio.Task[None] | None = None
 
@@ -99,6 +113,8 @@ def create_app(
             raise HTTPException(422, "Target differs from configured benchmark")
         if kind == "login-fixture" and request.journey != "login":
             raise HTTPException(422, "The login fixture only supports the login journey")
+        if kind == "oscar" and request.journey != "cart":
+            raise HTTPException(422, "The Oscar shop only supports the cart journey")
         return store.create(request, retry_safe=detector == "baseline")
 
     @app.get("/jobs/{identifier}", response_model=Job)
@@ -153,8 +169,6 @@ def _shop_verification(origin: str, root: Path, reports: ReportStore) -> Verific
     from benchmark.shop.detector import SECRETS
     from benchmark.shop.oracles import SHOP_ORACLES
     from src.browser.gateway import Scope
-    from src.verification.gate import Gate
-    from src.verification.verifier import VerdictSigner, Verifier
 
     async def no_reset() -> None:
         # The shop's admin reset clears every session, including a detector job that the
@@ -163,14 +177,41 @@ def _shop_verification(origin: str, root: Path, reports: ReportStore) -> Verific
         # one at a time, resets through the admin port.
         return None
 
+    return _verification(Scope(origin=origin), SECRETS, SHOP_ORACLES, no_reset, root, reports)
+
+
+def _oscar_verification(origin: str, root: Path, reports: ReportStore) -> VerificationService:
+    """Verifier for the local Django Oscar shop: its own oracles, scope and no secrets."""
+    from benchmark.oscar.controls import oscar_scope
+    from benchmark.oscar.oracles import OSCAR_ORACLES
+
+    async def no_reset() -> None:
+        # Oscar keeps each cart in its own session, and every oracle runs in a fresh browser
+        # context, so nothing needs resetting between oracles.
+        return None
+
+    return _verification(oscar_scope(origin), {}, OSCAR_ORACLES, no_reset, root, reports)
+
+
+def _verification(
+    scope: "Scope",
+    secrets: Mapping[str, str],
+    oracles: "OracleSuite",
+    reset: Callable[[], Awaitable[None]],
+    root: Path,
+    reports: ReportStore,
+) -> VerificationService:
+    from src.verification.gate import Gate
+    from src.verification.verifier import VerdictSigner, Verifier
+
     signer = VerdictSigner.generate()
     verifier = Verifier(
-        scope=Scope(origin=origin),
+        scope=scope,
         detector_artifacts=root,
         verifier_artifacts=root / "verification",
-        secrets=SECRETS,
-        oracles=SHOP_ORACLES,
-        reset=no_reset,
+        secrets=secrets,
+        oracles=oracles,
+        reset=reset,
         signer=signer,
     )
     return VerificationService(

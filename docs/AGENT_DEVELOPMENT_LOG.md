@@ -1859,3 +1859,50 @@ The completed-job case was added before the stylesheet was written.
 **Not checked.** Whether outside users find it less boring.
 
 **Human review.** None yet.
+
+## Check the Cart of a real open-source shop (Django Oscar 4.2.1)
+
+**Ask.** Elad asked the tool to test a real site before the demo. The agent declined external sites: AGENTS.md forbids arbitrary URLs without egress isolation, redirect and DNS defences, and adversarial tests. Elad chose a local open-source shop instead. He then approved downloading django-oscar 4.2.1 and its dependencies from PyPI into the git-ignored `var/oscar` only, served on 127.0.0.1 only, with the Cart journey only.
+
+**What it is.**
+- `benchmark/oscar_site/`: Django settings, URLs, a seed script (three products, the SAVE10 percentage voucher), a thumbnailer that needs no image library, and a runner that serves the shop on the socket the launcher reserved. Oscar itself is unmodified and no defect is planted.
+- `benchmark/oscar/`: Oscar Cart controls, the detector's generic cart checks for Oscar's totals table, and three oracles (quantity, coupon, persistence). The detector never imports the oracles; a test enforces it.
+- `BaselineDetector` takes a `Site` (controls, scripts, checks, scope). The benchmark shop is the default, unchanged.
+- Gateway `Scope` gains two options, both defaulting to the old behaviour: `observation_limit` (500 to 8,000) and `wait_for_network_idle`. Oscar updates its cart in place with JavaScript. Playwright's `networkidle` returns at once when it was already reached, so the gateway counts in-flight requests itself and waits for 0.5 s of quiet.
+- `QA_BENCHMARK_KIND=oscar` in the API (Cart only, Oscar's verifier), `./start.sh --site oscar` (no admin port, Oscar in its own interpreter on a fresh copy of the seeded database), `scripts/setup_oscar.py`, and web pages that write out Oscar's steps and name the site.
+- Joint-review areas (API wiring, launcher) changed. Waseem is unreachable this week, so Elad decides; the PR says so.
+
+**Test first.**
+- `tests/browser/test_gateway_page_options.py` red: 3 failed (`test_a_scope_can_raise_the_observation_limit`, `test_a_scope_can_wait_for_in_page_updates_after_an_action`, `test_page_options_default_to_the_shop_behaviour`). `test_the_observation_limit_stays_within_bounds` passed before the field existed (extra fields were already rejected). Green: 5 passed.
+- `tests/benchmark/test_oscar.py` red: collection error, `benchmark.oscar` missing. Green: 22 passed. Its fixtures are accessibility snapshots captured from the real shop; altered copies stand in for a broken shop.
+- `tests/benchmark/test_oscar_wiring.py` and `tests/integration/test_oscar_launcher.py` red (`uv run pytest -q --basetemp=/tmp/qa-red ...`): 7 failed.
+  - API: `QA_BENCHMARK_KIND must be login-fixture or shop`, in `test_the_api_runs_the_oscar_detector_on_the_cart_only` and `test_the_scripted_team_is_not_offered_for_oscar`.
+  - Web: `test_the_web_offers_the_cart_for_oscar` (`('login',) == ('cart',)`) and `test_steps_are_written_out_with_the_site_s_own_controls` (TypeError).
+  - Launcher: `test_the_launcher_serves_oscar_without_the_admin_port`, `test_the_launcher_refuses_to_seed_a_defect_into_oscar`, and the live launcher test.
+  - The seed-refusal test first passed for the wrong reason (argparse rejected the unknown `--site`). It was tightened to expect the refusal message, and then failed.
+  - Later additions, each red first: `test_setup_installs_only_pinned_packages_into_var_oscar` (ImportError) and `test_job_pages_name_the_oscar_shop_instead_of_the_benchmark` (AttributeError).
+  - Green: 8 and 1 passed.
+- `tests/integration/test_oscar_live.py` (detector and each oracle against real Oscar) was written after the code, so it has no red run. Both live modules are skipped unless `var/oscar` is installed, so CI does not run them.
+
+**Failures found on the way.**
+- Running `scripts.setup_oscar` on an empty directory failed in the seed. An earlier change to `Category.objects.add_root(name=...)` had only run against an already-seeded database, and treebeard 7 takes a dict. Fixed. Setup then succeeded twice in a row, and `var/oscar`'s database was rebuilt with it before the live runs.
+- Oscar's placeholder image was a 404 in every product screenshot. The thumbnailer now points at Oscar's own static copy. The launcher test's shop log then had no 404.
+- Earlier, while probing: duplicate "Add to cart" buttons came from recently viewed products (turned off), and the language picker took 2,500 characters of every page (one language).
+
+**Mutations.**
+- `wait_for_network_idle=False` in `oscar_scope`: the live detector test fails with `bug_candidate` (false alarms on a stale cart), and the quantity oracle fails.
+- Launcher serving the installed database instead of a copy: the launcher test's unchanged-database assertion fails.
+
+**Live check.** `./start.sh --site oscar` on ports 8100 to 8103 with a disposable state directory, then a Cart job through the web UI in Chromium:
+- "No problem confirmed", 0 detector claims, 8.4 s end to end;
+- the page names "Local Django Oscar shop (open source, unmodified)";
+- the detector's steps read as Oscar actions (add the mug, set the quantity to 2, apply SAVE10).
+
+**Checks** (macOS, Python 3.12).
+- Full suite: 611 passed, 53 skipped, 1 xfailed. The two Oscar live modules ran, because `var/oscar` is installed here.
+- ruff, ruff format (230 files) and mypy (83 files, now including `benchmark/oscar_site` with Django and Oscar untyped): clean.
+- `scripts.demo_check`: 19 passed, 1 skipped. The seeded gate verified `cart.total_reflects_quantity`; the clean gate left `not_reproduced` unresolved.
+
+**What this does not show.** It is not arbitrary-URL support. The controls and checks were written for Oscar's pages. Oscar has no planted defect, so this run shows no false alarm on real code, not detection on real code.
+
+**Human review.** None yet.

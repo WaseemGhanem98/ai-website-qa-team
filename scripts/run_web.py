@@ -3,6 +3,7 @@
     uv run python -m frontend.web.users alice --tenant team-a     # once, prompts for a password
     uv run python -m scripts.run_web --port 8003 --api http://127.0.0.1:8000
     QA_BENCHMARK_KIND=shop uv run python -m scripts.run_web    # offers Login, Search and Cart
+    QA_BENCHMARK_KIND=oscar uv run python -m scripts.run_web   # local Oscar shop: Cart only
 
 Bind to loopback only: there is no TLS here. Use --secure-cookies behind an HTTPS proxy.
 
@@ -23,6 +24,8 @@ from typing import get_args
 import uvicorn
 from fastapi import FastAPI
 
+from benchmark.oscar.controls import OSCAR_CONTROLS
+from benchmark.shop.controls import SHOP_CONTROLS, Control
 from frontend.web.app import create_web
 from frontend.web.operators import load_operator_file
 from frontend.web.users import UserStore
@@ -30,7 +33,7 @@ from src.control_plane.models import Journey
 
 _JOURNEYS = frozenset(get_args(Journey))
 # Match the API: shop mode runs every journey, the login fixture only Login.
-_DEFAULT_JOURNEYS = {"shop": "login,search,cart", "login-fixture": "login"}
+_DEFAULT_JOURNEYS = {"shop": "login,search,cart", "oscar": "cart", "login-fixture": "login"}
 
 
 def build_web(
@@ -67,6 +70,7 @@ def _parse(argv: Sequence[str] | None, environ: Mapping[str, str]) -> argparse.N
         help="comma-separated; defaults to every journey QA_BENCHMARK_KIND runs",
     )
     parser.add_argument("--secure-cookies", action="store_true")
+    parser.set_defaults(kind=kind)
     parser.add_argument("--operators", type=Path, help="JSON file: username -> API bearer token")
     return parser.parse_args(argv)
 
@@ -85,6 +89,20 @@ def main() -> None:
     uvicorn.Server(server_config(_create(args), args.port)).run()
 
 
+def site_controls(kind: str) -> Mapping[str, Mapping[str, Control]]:
+    """The named controls of the site QA_BENCHMARK_KIND selects, to write out detector steps."""
+    return OSCAR_CONTROLS if kind == "oscar" else SHOP_CONTROLS
+
+
+def site_name(kind: str) -> str:
+    """What job pages call the target, so a run on Oscar is not presented as the benchmark."""
+    return (
+        "Local Django Oscar shop (open source, unmodified)"
+        if kind == "oscar"
+        else "Offline benchmark"
+    )
+
+
 def _create(args: argparse.Namespace) -> FastAPI:
     return create_web(
         users=UserStore(args.db),
@@ -94,6 +112,8 @@ def _create(args: argparse.Namespace) -> FastAPI:
         secure_cookies=args.secure_cookies,
         journeys=args.journeys,
         operator_tokens=_operators(args.operators),
+        controls=site_controls(args.kind),
+        site_name=site_name(args.kind),
     )
 
 

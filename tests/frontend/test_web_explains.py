@@ -60,7 +60,7 @@ def test_job_list_says_what_the_tool_is_for(tmp_path, with_jobs):
 @pytest.mark.parametrize(
     ("journey", "does"),
     [
-        ("cart", "Adds items, changes quantities, removes an item and applies a discount code."),
+        ("cart", "Adds items to the cart, changes a quantity and applies a discount code."),
         ("login", "Tries the sign-in form with a wrong and then a right password."),
         ("checkout", "Runs the checkout journey."),
     ],

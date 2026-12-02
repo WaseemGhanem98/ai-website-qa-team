@@ -38,6 +38,8 @@ from pydantic import Field, field_validator, model_validator
 from src.control_plane.models import JobRequest, StrictModel
 
 OBSERVATION_LIMIT = 1500
+# How long a page must go without network activity to count as settled, when a scope asks.
+_QUIET_SECONDS = 0.5
 _TRUNCATED = "\n[observation truncated]"
 _NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")
 _LABEL = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
@@ -126,6 +128,10 @@ class Scope(StrictModel):
     max_redirects: int = Field(default=5, ge=0, le=10)
     action_timeout_ms: int = Field(default=5000, ge=100, le=30000)
     record_trace: bool = False
+    # Page options for targets other than the benchmark shop. A real shop's pages run longer
+    # than the default observation, and some update in place with JavaScript after a click.
+    observation_limit: int = Field(default=OBSERVATION_LIMIT, ge=500, le=8000)
+    wait_for_network_idle: bool = False
 
     @field_validator("origin")
     @classmethod
@@ -261,6 +267,8 @@ class Gateway:
         self._landing: str | None = None
         self._secret_fields: list[PageLocator] = []
         self._background: set[asyncio.Task[None]] = set()
+        self._in_flight = 0
+        self._last_network = 0.0
         self._playwright: Playwright | None = None
         self._browser: Browser | None = None
         self._context: BrowserContext | None = None
@@ -326,6 +334,10 @@ class Gateway:
             self._page = await context.new_page()
             self._page.set_default_timeout(self.scope.action_timeout_ms)
             self._page.set_default_navigation_timeout(self.scope.action_timeout_ms)
+            if self.scope.wait_for_network_idle:
+                self._page.on("request", self._request_started)
+                self._page.on("requestfinished", self._request_ended)
+                self._page.on("requestfailed", self._request_ended)
             # Registered after the main page so only later pages count as popups.
             context.on("page", self._popup)
         except BaseException:
@@ -477,12 +489,21 @@ class Gateway:
         await self._settle(page)
         return self._after_navigation(request)
 
+    def _request_started(self, _request: object) -> None:
+        self._in_flight += 1
+        self._last_network = asyncio.get_running_loop().time()
+
+    def _request_ended(self, _request: object) -> None:
+        self._in_flight = max(self._in_flight - 1, 0)
+        self._last_network = asyncio.get_running_loop().time()
+
     async def _observe(self, page: Page, request: ActionRequest) -> ActionResult:
         await self._settle(page)
         text = self._redact(await page.locator("body").aria_snapshot())
-        truncated = len(text) > OBSERVATION_LIMIT
+        limit = self.scope.observation_limit
+        truncated = len(text) > limit
         if truncated:
-            text = text[: OBSERVATION_LIMIT - len(_TRUNCATED)] + _TRUNCATED
+            text = text[: limit - len(_TRUNCATED)] + _TRUNCATED
         return self._result(request, "ok", text=text, truncated=truncated)
 
     async def _screenshot(self, page: Page, request: ActionRequest) -> ActionResult:
@@ -521,6 +542,14 @@ class Gateway:
                     self._landing = None
             else:
                 await page.wait_for_load_state("domcontentloaded", timeout=remaining_ms)
+            if self.scope.wait_for_network_idle:
+                # The page may still be fetching, then rewriting itself (an in-place cart
+                # update). Wait until no request has been open for a moment, within the same
+                # deadline. Playwright's own "networkidle" state cannot be waited for twice.
+                while loop.time() < deadline and (
+                    self._in_flight or loop.time() - self._last_network < _QUIET_SECONDS
+                ):
+                    await asyncio.sleep(0.02)
         except PlaywrightError:
             pass  # best effort; the next action reports its own outcome
         if self._background:
