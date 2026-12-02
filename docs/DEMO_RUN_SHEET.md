@@ -27,7 +27,9 @@ The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs f
 
 **Do:** on the Jobs page ("No checks yet."), select **Start your first check**. Choose **Cart**, tick "I own this target or am authorized to test it." and select **Start testing**.
 
-**You'll see:** the job page, titled "Cart check", with a four-stage strip: Queued, Detector exploring, Independent check, Done.
+**You'll see:** the job page, titled "Cart check", with a four-stage track: Queued, Detector exploring, Independent check, Done. The current stage pulses. Finished stages show a tick.
+
+The summary panel is coloured by outcome, and its label says the same thing in words. It is blue with "In progress" while the check runs. It turns red with "Problem found" when the verifier confirms the bug. A green panel with "No problem confirmed" means the verifier confirmed nothing; it does not mean the site is clear.
 
 Below the summary, "About this check" says what the Cart check does and where the result comes from. The Jobs page also opens with one paragraph on what the tool is for. Both were added after the outside-user session (#98).
 

@@ -1805,3 +1805,57 @@ Two style rules were added in `style.css`. The run sheet mentions the new text.
 **Not checked.** Whether the new text fixes P1's confusion. That needs another outside-user session.
 
 **Human review.** None yet.
+
+## Make the web UI less boring (outside-user feedback)
+
+**Specification.** Outside-user session P1 said the UI was boring. Elad asked for a livelier look before the Dec 4 demo, with nothing else changed. The design has one loud element: the job summary, coloured by outcome. The rest stays quiet.
+- **Shell:** a full-width navy header band.
+- **Type:** headings and numbers use Avenir Next, which ships with macOS; other systems fall back to their system font.
+- **Labels:** sentence case instead of all-caps monospace.
+- **Progress:** the four stages are joined into a track. Finished stages show a tick, and only the current stage pulses.
+- **Findings:** each verified finding has a red edge.
+- **Constraints kept:** no fonts or scripts load, and the CSP still allows inline styles only.
+
+Colour is never the only signal. The summary's label names the outcome in words:
+- "Problem found" or "Problems found";
+- "No problem confirmed";
+- "In progress";
+- "Not verified";
+- "No result".
+
+The labels never call a site clear. The pulse stops for people who ask for reduced motion, and a finished job's last stage is still.
+
+**Test first.** New `tests/frontend/test_web_outcome.py`:
+- `test_the_summary_names_its_outcome_in_words`, 11 cases covering found (one and many), clear (rejected and empty), each waiting state, unverified (timed out and not configured), and failed or timed out.
+- `test_only_the_current_stage_moves_and_it_stops_for_reduced_motion`, 3 cases in real Chromium. It lists every element and pseudo-element with an animation: only `.progress li.now` while verifying, nothing with reduced motion, and nothing on a completed job.
+
+**Red** (`uv run pytest -q -p no:cacheprovider --basetemp=/tmp/qa-ui tests/frontend/test_web_outcome.py`): 12 failed, 1 passed.
+- The summary had no outcome: all 11 `test_the_summary_names_its_outcome_in_words` cases failed.
+- Nothing animated: `test_only_the_current_stage_moves_and_it_stops_for_reduced_motion[False]` failed.
+- The reduced-motion case passed, because nothing moved yet.
+
+The completed-job case was added before the stylesheet was written.
+
+**Fix.**
+- `_verdict` sets `data-outcome` and an outcome label on the summary.
+- `style.css` is rewritten. Every existing selector is kept.
+
+**Green.** 14 passed. `tests/frontend`: 139 passed, including the phone-width and dark-mode layout tests.
+
+**Mutations.** Each was caught by exactly one test.
+- Removing the reduced-motion rule: `[VERIFYING-True-expected1]` fails.
+- Letting the Done stage pulse: `[COMPLETED-False-expected2]` fails.
+- Treating an unconfigured verifier as clear: `[COMPLETED-report8-unverified-Not verified]` fails.
+
+**Live check.** With `./start.sh --seed-cart` and a disposable account, the following pages were screenshotted in light and dark at 1280 px wide, and the job page and job list at 390 px: login, empty and filled job list, new job, a job while verifying, and a completed job.
+- At 390 px, `scrollWidth` was 390.
+- The first header band used a box shadow and clip, which left a 1 px step at its edge. It was replaced with a border image, and the step was gone on re-check.
+
+**Checks** (macOS, Python 3.12).
+- Full suite: 571 passed, 53 skipped, 1 xfailed.
+- ruff, ruff format (213 files) and mypy (72 files): clean.
+- `scripts.demo_check`: 19 passed, 1 skipped.
+
+**Not checked.** Whether outside users find it less boring.
+
+**Human review.** None yet.
