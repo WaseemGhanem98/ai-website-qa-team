@@ -25,3 +25,9 @@ ignore = ["E501"]
 python_version = "3.12"
 check_untyped_defs = true
 files = ["src", "benchmark", "frontend"]
+
+# benchmark/oscar_site runs in the Oscar shop's own environment (var/oscar/.venv), which the
+# project environment does not include. Its code is still checked; Django and Oscar are untyped.
+[[tool.mypy.overrides]]
+module = ["django.*", "oscar.*"]
+ignore_missing_imports = true

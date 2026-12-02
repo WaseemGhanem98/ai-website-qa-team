@@ -5,6 +5,7 @@ import asyncio
 import fcntl
 import importlib.util
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -24,6 +25,17 @@ _HEALTH = {
     "admin": ("/health", b'"defects"'),
     "web": ("/login", b'name="username"'),
 }
+# The local Django Oscar shop (benchmark/oscar_site) has no admin service on its own port.
+_OSCAR_HEALTH = {
+    **{name: check for name, check in _HEALTH.items() if name != "admin"},
+    "shop": ("/basket/", b"Oscar test shop"),
+}
+
+
+def _health(site: str) -> dict[str, tuple[str, bytes]]:
+    return dict(_OSCAR_HEALTH if site == "oscar" else _HEALTH)
+
+
 _ENV_NAMES = (
     "PATH",
     "HOME",
@@ -52,7 +64,15 @@ def _args(argv: Sequence[str]) -> argparse.Namespace:
         parser.add_argument(f"--{service}-port", type=int, default=port)
     parser.add_argument("--state-dir", type=Path, default=Path("var"))
     parser.add_argument("--seed-cart", action="store_true", help="seed the Cart total defect")
+    parser.add_argument(
+        "--site",
+        choices=("shop", "oscar"),
+        default="shop",
+        help="the benchmark shop, or the local Django Oscar shop (scripts/setup_oscar.py)",
+    )
     args = parser.parse_args(argv)
+    if args.site == "oscar" and args.seed_cart:
+        parser.error("--seed-cart only applies to the benchmark shop; Oscar is run unchanged")
     ports = [getattr(args, f"{name}_port") for name in _PORTS]
     if len(set(ports)) != len(ports) or not all(1 <= port <= 65535 for port in ports):
         parser.error("API, shop, admin and web ports must be distinct and between 1 and 65535")
@@ -69,11 +89,12 @@ def _spawn(
     env: Mapping[str, str],
     log_dir: Path,
     sockets: Sequence[socket.socket] = (),
+    python: str = sys.executable,
 ) -> Child:
     log = log_dir / f"{name}.log"
     with log.open("ab") as output:
         process = subprocess.Popen(
-            [sys.executable, *command],
+            [python, *command],
             env=env,
             stdin=subprocess.DEVNULL,
             stdout=output,
@@ -166,12 +187,31 @@ def _serve(argv: list[str]) -> None:
             _serve_single(name, sockets, args[count:])
 
 
+def _spawn_oscar(state: Path, env: Mapping[str, str], logs: Path, listener: socket.socket) -> Child:
+    """Oscar in its own interpreter, on a fresh copy of the seeded database in `state`."""
+    from benchmark.oscar import serve as oscar
+
+    data = state / "oscar"
+    data.mkdir(exist_ok=True)
+    shutil.copyfile(oscar.STATE / "db.sqlite3", data / "db.sqlite3")
+    command = ["-m", "benchmark.oscar_site.serve_socket", str(listener.fileno())]
+    return _spawn(
+        "shop", command, oscar.environment(data, env), logs, [listener], str(oscar.python())
+    )
+
+
 def _supervise(args: argparse.Namespace, stopping: Callable[[], bool]) -> None:
     if sys.version_info[:2] != (3, 12) or any(
         importlib.util.find_spec(name) is None
         for name in ("fastapi", "uvicorn", "playwright", "httpx")
     ):
         raise RuntimeError("Set up the Python 3.12 dependencies first. See README.md.")
+    from benchmark.oscar import serve as oscar
+
+    if args.site == "oscar" and not oscar.installed():
+        raise RuntimeError(
+            "The Oscar shop is not installed. Run: uv run python -m scripts.setup_oscar"
+        )
     state = args.state_dir.resolve()
     state.mkdir(parents=True, exist_ok=True)
     children: list[Child] = []
@@ -180,7 +220,7 @@ def _supervise(args: argparse.Namespace, stopping: Callable[[], bool]) -> None:
     env.update(
         QA_DB=str(state / "qa.sqlite3"),
         QA_ARTIFACTS=str(state / "artifacts"),
-        QA_BENCHMARK_KIND="shop",
+        QA_BENCHMARK_KIND=args.site,
         QA_BENCHMARK_URL=_origin(ports["shop"]),
         BENCHMARK_DEFECTS="cart.total_ignores_quantity" if args.seed_cart else "",
     )
@@ -193,7 +233,10 @@ def _supervise(args: argparse.Namespace, stopping: Callable[[], bool]) -> None:
             raise RuntimeError(f"A launcher already uses this state directory: {state}") from error
         stack.callback(_shutdown, children)
         with ExitStack() as reserved:
-            listeners = {name: _port(reserved, name, port) for name, port in ports.items()}
+            health = _health(args.site)
+            listeners = {
+                name: _port(reserved, name, port) for name, port in ports.items() if name in health
+            }
             logs.mkdir(exist_ok=True)
             browser = _spawn("chromium", ["-m", "scripts.check_browser"], env, logs)
             children.append(browser)
@@ -209,11 +252,15 @@ def _supervise(args: argparse.Namespace, stopping: Callable[[], bool]) -> None:
             if browser.process.returncode != 0:
                 raise RuntimeError(f"Sandboxed Chromium could not launch. See {browser.log}.")
 
+            if args.site == "oscar":
+                children.append(_spawn_oscar(state, env, logs, listeners["shop"]))
             for name, names in (
                 ("shop", ("shop", "admin")),
                 ("api", ("api",)),
                 ("web", ("web",)),
             ):
+                if name == "shop" and args.site == "oscar":
+                    continue
                 sockets = [listeners[item] for item in names]
                 command = ["-m", "scripts.start_local", "_serve", name]
                 command.extend(str(sock.fileno()) for sock in sockets)
@@ -223,7 +270,7 @@ def _supervise(args: argparse.Namespace, stopping: Callable[[], bool]) -> None:
                     )
                 children.append(_spawn(name, command, env, logs, sockets))
         services = children[1:]
-        pending = dict(_HEALTH)
+        pending = health
         deadline = time.monotonic() + 20
         while pending and not stopping():
             for child in services:
@@ -239,7 +286,8 @@ def _supervise(args: argparse.Namespace, stopping: Callable[[], bool]) -> None:
         for child in services:
             child.check()
         print(f"Web application ready at {_origin(ports['web'])}", flush=True)
-        print(f"Mode: scripted offline • Logs: {logs} • Stop with Ctrl-C.", flush=True)
+        mode = "scripted offline" if args.site == "shop" else "scripted, local Django Oscar shop"
+        print(f"Mode: {mode} • Logs: {logs} • Stop with Ctrl-C.", flush=True)
         while not stopping():
             for child in services:
                 child.check()

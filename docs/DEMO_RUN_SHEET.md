@@ -12,10 +12,11 @@ The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs f
    - a clean gate with `unresolved: ['not_reproduced']`.
 3. Save that output with the date. It is your fallback if a live step fails, alongside [the latest 2026-11-29 receipt](results/2026-11-29-demo-rehearsal-66282a1.txt).
 4. Do one full run-through of the six minutes below.
+5. Optional, for the real-shop segment: run `uv run python -m scripts.setup_oscar` once. It needs network access to PyPI, so do it the day before. It installs into `var/oscar`.
 
 ## 30 minutes before
 
-1. Move `var/` aside if it exists (`mv var var-old`), so the job list starts empty. Don't delete it.
+1. Move `var/` aside if it exists (`mv var var-old`), so the job list starts empty. Don't delete it. If you will show the real shop, bring its install back: `mkdir var && mv var-old/oscar var/oscar`.
 2. Create the demo account: `uv run --offline --no-sync python -m frontend.web.users demo --tenant team-a`. Type a throwaway password of at least 12 characters, never a real one.
 3. In terminal 1, run `./start.sh --seed-cart`. Wait for "Web application ready at http://127.0.0.1:8003".
 4. In the browser, open http://127.0.0.1:8003 and sign in. Keep a second tab on [EXACT_HOST_LIVE_PREFLIGHT.md](EXACT_HOST_LIVE_PREFLIGHT.md) and a third on the evidence table in [DEMO_PLAN.md](DEMO_PLAN.md#evidence-and-remaining-work).
@@ -97,9 +98,21 @@ The skipped test needs Linux.
 - the outside-user session, unless you have run it;
 - the production harness transport: #55's isolation design is approved for a fake-only transport, which isn't built yet.
 
+### Optional: a real open-source shop (1 minute)
+
+Only if step 5 of December 3 was done and time allows.
+
+**Before the talk:** create the account for this run with `uv run --offline --no-sync python -m frontend.web.users demo --tenant team-a --db var/oscar-run/web.sqlite3`. In terminal 3, run `./start.sh --site oscar --state-dir var/oscar-run --api-port 8010 --shop-port 8011 --admin-port 8012 --web-port 8013`. Wait for "Mode: scripted, local Django Oscar shop".
+
+**Do:** show http://127.0.0.1:8011/catalogue/enamel-mug_1/ (the Oscar shop). Then sign in at http://127.0.0.1:8013, choose **Cart** and start the check.
+
+**You'll see:** after about 10 s, "No problem confirmed", 0 detector claims, and the page line "Local Django Oscar shop (open source, unmodified)". Under "Detector's raw output", the steps are Oscar's own: add the mug, set the quantity to 2, add the lamp, apply SAVE10, add the notebook.
+
+**Say:** this is real third-party shop code, unchanged. The detector's arithmetic checks and the verifier's oracles hold on it without a false alarm. The controls were written for Oscar's pages, so this does not mean the tool tests any URL.
+
 ## After
 
-Press Ctrl-C in terminal 1. It prints "Stopped local QA services." and frees ports 8000 to 8003.
+Press Ctrl-C in terminal 1, and in terminal 3 if you started Oscar. Each prints "Stopped local QA services." and frees its ports.
 
 ## If the launcher won't start
 

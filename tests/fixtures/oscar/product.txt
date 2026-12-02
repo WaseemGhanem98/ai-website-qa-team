@@ -1,0 +1,67 @@
+- navigation:
+  - list:
+    - listitem:
+      - link "Login or register":
+        - /url: /accounts/login/
+- banner:
+  - link "Oscar test shop":
+    - /url: /catalogue/
+  - strong: "Cart total:"
+  - text: $0.00
+  - button "View cart"
+  - button "Toggle Dropdown"
+  - navigation:
+    - list:
+      - listitem:
+        - button "Browse store"
+    - textbox "Search"
+    - button "Search"
+- navigation "breadcrumb":
+  - list:
+    - listitem:
+      - link "Home":
+        - /url: /catalogue/
+    - listitem:
+      - text: /
+      - link "Desk":
+        - /url: /catalogue/category/desk_1/
+    - listitem: / Enamel Mug
+- article:
+  - img "Enamel Mug"
+  - heading "Enamel Mug" [level=1]
+  - paragraph: $12.00
+  - paragraph: In stock (100 available)
+  - paragraph:
+    - link "Write a review":
+      - /url: /catalogue/enamel-mug_1/reviews/add/#addreview
+  - separator
+  - button "Add to cart"
+  - button "Add to wish list" [disabled]
+  - heading "Product Information" [level=2]
+  - table:
+    - rowgroup:
+      - row "Product Type Goods":
+        - rowheader "Product Type"
+        - cell "Goods"
+      - row "Price (excl. tax) $12.00":
+        - rowheader "Price (excl. tax)"
+        - cell "$12.00"
+      - row "Price (incl. tax) $12.00":
+        - rowheader "Price (incl. tax)"
+        - cell "$12.00"
+      - row "Tax $0.00":
+        - rowheader "Tax"
+        - cell "$0.00"
+      - row "Availability In stock (100 available)":
+        - rowheader "Availability"
+        - cell "In stock (100 available)"
+      - row "Number of reviews 0":
+        - rowheader "Number of reviews"
+        - cell "0"
+  - heading "Customer Reviews" [level=2]
+  - paragraph:
+    - text: This product does not have any reviews yet -
+    - link "be the first to write one":
+      - /url: /catalogue/enamel-mug_1/reviews/add/#addreview
+    - text: .
+- contentinfo

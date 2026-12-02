@@ -27,7 +27,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from starlette.responses import Response
 
-from benchmark.shop.controls import SHOP_CONTROLS
+from benchmark.shop.controls import SHOP_CONTROLS, Control
 from frontend.web.client import ApiError, ControlPlaneClient
 from frontend.web.operators import valid_token
 from frontend.web.users import LoginLimits, Session, UserStore
@@ -73,6 +73,8 @@ def create_web(
     login_limits: LoginLimits = _DEFAULT_LIMITS,
     verification_timeout_seconds: float = _VERIFICATION_LIMIT_SECONDS,
     operator_tokens: Mapping[str, str] | None = None,
+    controls: Mapping[str, Mapping[str, Control]] = SHOP_CONTROLS,
+    site_name: str = "Offline benchmark",
 ) -> FastAPI:
     api = ControlPlaneClient(api_url)
     operators = _operator_tokens(operator_tokens or {})
@@ -302,11 +304,11 @@ def create_web(
         notice = _NOTICES.get(request.query_params.get("notice", ""))
         body = (
             (f'<p class="note" role="status">{notice}</p>' if notice else "")
-            + _job_summary(job, session, state)
+            + _job_summary(job, session, state, site_name)
             + _verdict(job, report, state, limit=verification_timeout_seconds)
             + _about(job)
             + _report_body(job, report)
-            + _detector_body(job, report)
+            + _detector_body(job, report, controls)
         )
         return page(
             f"Job {job_id[:12]}",
@@ -719,11 +721,13 @@ def _completed_at(job: dict[str, Any]) -> float | None:
     return None
 
 
-def _job_summary(job: dict[str, Any], session: Session, state: str) -> str:
+def _job_summary(
+    job: dict[str, Any], session: Session, state: str, site_name: str = "Offline benchmark"
+) -> str:
     parts = [
         f'<p class="meta"><span>State: {_badge(state)}</span>'
         f"<span>Target: <code>{escape(job['request']['target_url'])}</code></span></p>",
-        '<p class="mode">Offline benchmark · scripted detector (no model calls).</p>',
+        f'<p class="mode">{escape(site_name)} · scripted detector (no model calls).</p>',
         _progress(state),
     ]
     if state in _ACTIVE:
@@ -736,14 +740,16 @@ def _job_summary(job: dict[str, Any], session: Session, state: str) -> str:
     return "".join(parts)
 
 
-def _readable_steps(journey: str, steps: list[str]) -> list[str]:
-    """Detector steps that name a shop control, written out as the actions it performs.
+def _readable_steps(
+    journey: str, steps: list[str], site: Mapping[str, Mapping[str, Control]] = SHOP_CONTROLS
+) -> list[str]:
+    """Detector steps that name a control of the target site, written out as its actions.
 
     The scripted detector reports control names and model harnesses report
     "Activate <control>"; both read as code to a participant. Anything that is not a
     control of this job's journey is shown as written.
     """
-    controls = SHOP_CONTROLS.get(journey, {})
+    controls = site.get(journey, {})
     readable: list[str] = []
     for step in steps:
         control = controls.get(step.removeprefix("Activate "))
@@ -754,14 +760,18 @@ def _readable_steps(journey: str, steps: list[str]) -> list[str]:
     return readable
 
 
-def _detector_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
+def _detector_body(
+    job: dict[str, Any],
+    report: dict[str, Any] | None,
+    controls: Mapping[str, Mapping[str, Control]] = SHOP_CONTROLS,
+) -> str:
     parts = []
     result = job.get("result")
     if result:
         journey = str(job.get("request", {}).get("journey", ""))
         steps = "".join(
             f"<li>{escape(step)}</li>"
-            for step in _readable_steps(journey, result["reproduction_steps"])
+            for step in _readable_steps(journey, result["reproduction_steps"], controls)
         )
         shots = "".join(
             f'<img alt="Screenshot {escape(Path(a).name)}" '
@@ -837,7 +847,7 @@ def _about(job: dict[str, Any]) -> str:
 _JOURNEYS = {
     "login": "Tries the sign-in form with a wrong and then a right password.",
     "search": "Searches the catalogue with matching, mixed-case, blank and unmatched queries.",
-    "cart": "Adds items, changes quantities, removes an item and applies a discount code.",
+    "cart": "Adds items to the cart, changes a quantity and applies a discount code.",
 }
 _SEVERITIES = ("critical", "high", "medium", "low")
 # The summary's outcome, named in words so colour is never the only signal.

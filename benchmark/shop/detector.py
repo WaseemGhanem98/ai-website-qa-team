@@ -10,10 +10,12 @@ It is a baseline for comparison and an offline demo path, not the AI harness.
 """
 
 import re
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
-from benchmark.shop.controls import SHOP_CONTROLS
+from benchmark.shop.controls import SHOP_CONTROLS, Control
 from src.browser.gateway import Gateway, Scope
 from src.browser.tools import GatewayTools
 from src.control_plane.models import Finding, Job, Journey, Result
@@ -238,12 +240,38 @@ def _checks(control: str, text: str, state: _State) -> list[tuple[str, str, str]
     return found
 
 
+Checks = Callable[[str, str, Any], list[tuple[str, str, str]]]
+
+
+@dataclass(frozen=True)
+class Site:
+    """Everything the baseline detector knows about one target site, chosen by the operator."""
+
+    controls: Mapping[str, Mapping[str, Control]]
+    scripts: Mapping[str, tuple[str, ...]]
+    checks: Checks
+    new_state: Callable[[], Any]
+    secrets: Mapping[str, str]
+    scope: Callable[[str], Scope]
+
+
+SHOP = Site(
+    controls=SHOP_CONTROLS,
+    scripts=SCRIPTS,
+    checks=_checks,
+    new_state=_State,
+    secrets=SECRETS,
+    scope=lambda origin: Scope(origin=origin),
+)
+
+
 class BaselineDetector:
     name = "baseline-detector"
 
-    def __init__(self, origin: str, artifacts: Path):
+    def __init__(self, origin: str, artifacts: Path, site: Site = SHOP):
         self.origin = origin.rstrip("/")
         self.artifacts = artifacts
+        self.site = site
         self.states: dict[str, str] = {}
 
     async def status(self, job_id: str) -> str:
@@ -259,27 +287,31 @@ class BaselineDetector:
         if task.request.target_url != self.origin:
             raise ValueError("target_out_of_scope")
         journey: Journey = task.request.journey
+        if journey not in self.site.scripts:
+            raise ValueError("journey_not_supported")
         self.states[task.id] = "running"
         root = self.artifacts.resolve()
         findings: list[Finding] = []
         seen: set[str] = set()
         screenshots: list[str] = []
-        state = _State()
+        state = self.site.new_state()
         async with Gateway(
-            Scope(origin=self.origin),
+            self.site.scope(self.origin),
             job_id=task.id,
             attempt=task.attempt,
             artifacts=root,
-            secrets=SECRETS,
+            secrets=self.site.secrets,
         ) as gateway:
-            tools = GatewayTools(gateway, SHOP_CONTROLS[journey])
-            for control in SCRIPTS[journey]:
+            tools = GatewayTools(gateway, self.site.controls[journey])
+            for control in self.site.scripts[journey]:
                 observation = await tools.activate(control)
                 reference = observation["evidence_ref"]
                 if reference is None:
                     continue  # blocked or failed control: not evidence of a product bug
                 screenshots.append(str(root / reference.split("#", 1)[0]))
-                for check, title, claim in _checks(control, observation["text"] or "", state):
+                for check, title, claim in self.site.checks(
+                    control, observation["text"] or "", state
+                ):
                     if check in seen:
                         continue
                     seen.add(check)
@@ -299,7 +331,7 @@ class BaselineDetector:
             outcome="bug_candidate" if findings else "passed",
             expected="No generic QA check fails",
             observed="; ".join(f.title for f in findings) or "No generic QA check failed",
-            reproduction_steps=list(SCRIPTS[journey]),
+            reproduction_steps=list(self.site.scripts[journey]),
             severity="high" if findings else "none",
             artifacts=[*screenshots[-5:], log],
             findings=findings,

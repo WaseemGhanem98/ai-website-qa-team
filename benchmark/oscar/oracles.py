@@ -1,0 +1,124 @@
+"""Expected-behavior oracles for the Oscar shop's cart. Verifier-side: detectors never see it.
+
+Each oracle drives a fresh gateway (fresh browser, so a fresh cart) through a fixed script and
+checks one behavior the shop promises. It is `inconclusive` when its own script cannot run, so
+a broken check is never reported as a bug. `judge` holds each oracle's verdict on the final
+page, so it can be tested on captured pages.
+"""
+
+from collections.abc import Awaitable, Callable
+
+from benchmark.oscar.controls import OSCAR_CONTROLS, oscar_scope
+from benchmark.oscar.detector import read_cart
+from src.browser.gateway import ActionRequest, Gateway
+from src.verification.models import OracleVerdict, Severity
+
+__all__ = ["OSCAR_ORACLES", "judge", "oscar_scope"]
+
+
+class _Inconclusive(Exception):
+    pass
+
+
+class _Run:
+    def __init__(self, gateway: Gateway):
+        self.gateway = gateway
+        self.ids: list[int] = []
+
+    async def control(self, name: str) -> None:
+        for request in OSCAR_CONTROLS["cart"][name]:
+            result = await self.gateway.perform(request)
+            self.ids.append(result.action_id)
+            if result.outcome != "ok":
+                raise _Inconclusive(f"{name}: {request.kind} {result.outcome} {result.reason}")
+
+    async def text(self) -> str:
+        result = await self.gateway.perform(ActionRequest(kind="observe"))
+        self.ids.append(result.action_id)
+        return result.text
+
+
+def _order(text: str) -> str:
+    order = read_cart(text).order
+    return "no order total shown" if order is None else f"${order / 100:.2f}"
+
+
+_SCRIPTS: dict[str, tuple[str, ...]] = {
+    "cart.total_reflects_quantity": (
+        "open_enamel_mug",
+        "add_to_cart",
+        "open_cart",
+        "set_quantity_two",
+    ),
+    "cart.coupon_takes_ten_percent": (
+        "open_brass_desk_lamp",
+        "add_to_cart",
+        "open_cart",
+        "open_coupon_form",
+        "apply_coupon",
+    ),
+    "cart.persists_across_pages": (
+        "open_enamel_mug",
+        "add_to_cart",
+        "open_dot_grid_notebook",
+        "open_cart",
+    ),
+}
+
+
+def judge(oracle: str, text: str) -> tuple[bool, str, str]:
+    """The oracle's verdict on its final page: (passed, expected, observed)."""
+    if oracle == "cart.total_reflects_quantity":
+        observed = _order(text)
+        return observed == "$24.00", "Order total $24.00", f"Order total {observed}"
+    if oracle == "cart.coupon_takes_ten_percent":
+        observed = _order(text)
+        return observed == "$30.60", "Order total $30.60", f"Order total {observed}"
+    if oracle == "cart.persists_across_pages":
+        names = [line[0] for line in read_cart(text).lines]
+        kept = "Enamel Mug" in names
+        return kept, "Enamel Mug still in cart", ", ".join(names) or "empty cart"
+    raise KeyError(oracle)
+
+
+Check = Callable[[_Run], Awaitable[tuple[bool, str, str]]]
+_SEVERITY: dict[str, Severity] = {name: "high" for name in _SCRIPTS}
+
+
+async def run_oracle(oracle: str, gateway: Gateway) -> OracleVerdict:
+    run = _Run(gateway)
+    try:
+        for control in _SCRIPTS[oracle]:
+            await run.control(control)
+        passed, expected, observed = judge(oracle, await run.text())
+    except _Inconclusive as error:
+        return OracleVerdict(
+            oracle=oracle,
+            status="inconclusive",
+            expected="oracle script completes",
+            observed=str(error),
+            action_ids=tuple(run.ids),
+        )
+    return OracleVerdict(
+        oracle=oracle,
+        status="pass" if passed else "fail",
+        expected=expected,
+        observed=observed,
+        action_ids=tuple(run.ids),
+    )
+
+
+class OscarOracleSuite:
+    """The Oscar cart's oracles in the shape the verifier expects."""
+
+    def for_journey(self, journey: str) -> tuple[str, ...]:
+        return tuple(sorted(name for name in _SCRIPTS if name.startswith(f"{journey}.")))
+
+    def severity(self, oracle: str) -> Severity:
+        return _SEVERITY[oracle]
+
+    async def run(self, oracle: str, gateway: Gateway) -> OracleVerdict:
+        return await run_oracle(oracle, gateway)
+
+
+OSCAR_ORACLES = OscarOracleSuite()

@@ -26,6 +26,20 @@ existing process alone. Use `./start.sh --help` to choose other ports and a sepa
 for a parallel smoke run. Provision any account for that run using the same directory's
 `web.sqlite3` through the user setup command's `--db` flag.
 
+## Test a real open-source shop (Django Oscar)
+
+The same pipeline can check the Cart of an unmodified [Django Oscar](https://github.com/django-oscar/django-oscar) 4.2.1 shop on loopback. Install it once. This downloads the packages pinned in `benchmark/oscar_site/requirements.txt` from PyPI into the git-ignored `var/oscar`, and seeds three products and the SAVE10 voucher:
+
+```bash
+uv run python -m scripts.setup_oscar
+```
+
+```bash
+./start.sh --site oscar
+```
+
+Oscar mode runs the Cart journey only. Its controls, checks and oracles in `benchmark/oscar/` were written for Oscar's pages, so this is still a scripted, site-specific run, not arbitrary-URL support. Nothing in Oscar is changed to plant a defect, so the expected result is "No problem confirmed". A finding here would be a real Oscar bug, or a false alarm by the tool.
+
 ## Run the supported offline demo
 
 Use the protected `main` branch for development and the offline demo. [PR #67](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/67) consolidated the supported implementation. From the repository root, with Python 3.12, uv and a working Chromium sandbox:
