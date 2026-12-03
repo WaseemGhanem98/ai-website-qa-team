@@ -1,0 +1,449 @@
+"""Run the matched single- vs three-specialist comparison with a real model as the detector.
+
+    uv run --offline --no-sync python -m scripts.run_model_eval ~/qa-private/manifest.json \\
+        ~/qa-private/model-eval --key-file var/openai-api-key \\
+        --ledger ~/qa-private/model-eval-ledger.sqlite3 --run-cap-usd 9.00 --repetitions 3
+
+    uv run --offline --no-sync python -m scripts.run_model_eval <public manifest> <out> --dry-run
+
+The design is preregistered in docs/MODEL_EVALUATION.md. Both arms use the same model,
+test plans, verifier and trial budget:
+
+- `agents-1`: one worker runs Login, Search and Cart one after another;
+- `agents-3`: three specialists, one per journey, run at the same time, each with a third
+  of the trial budget.
+
+A paid run sends requests to OpenAI `gpt-5.4-mini` through the ledger-capped live worker
+(ADR-012). Every request is reserved against the run cap before it is sent, so the run
+stops spending at the cap. `--dry-run` replaces the provider with a scripted mock in this
+process and never touches the network.
+
+Only aggregate counts, public defect names and hashes are printed. Scenario identities stay
+in this process's memory. The trial receipts and `claims.json` under the output directory
+are label-bearing and private: keep them outside the repository and never commit them.
+"""
+
+import argparse
+import asyncio
+import hashlib
+import json
+import math
+import sys
+import tempfile
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from uuid import uuid4
+
+import httpx
+
+from benchmark.shop.defects import DEFECTS
+from benchmark.shop.manifest import REPOSITORY, ManifestError, load_manifest, manifest_hash
+from scripts.run_baseline import flake_upper_95
+from src.control_plane.models import Journey
+from src.evaluation.model_session import (
+    JOB_SECONDS,
+    JourneyRecord,
+    WorkerFactory,
+    model_shop,
+    process_worker,
+)
+from src.evaluation.runner import Arms, Budget, Experiment, TrialVerdict, run_experiment
+from src.harnesses.live_openai import LiveOpenAIModel
+from src.harnesses.live_shop import TEST_PLANS, live_factory
+from src.harnesses.openai_model import _MODEL
+
+JOURNEYS: tuple[Journey, ...] = ("login", "search", "cart")
+WIDTHS = (1, 3)
+SEED = 20261203
+TRIAL_SECONDS = 600.0
+# Per-journey ceilings: the live worker's 16 turns, each reserving 32,000 input and 2,048
+# output tokens, and up to 14 control activations of at most two gateway steps plus the
+# gateway's own bookkeeping. They cannot bind before the worker's own limits do.
+_JOURNEY = {"actions": 64, "input": 16 * 32_000, "output": 16 * 2_048, "cost": 200_000}
+BUDGET = Budget(
+    actions=3 * _JOURNEY["actions"],
+    input_tokens=3 * _JOURNEY["input"],
+    output_tokens=3 * _JOURNEY["output"],
+    cost_microusd=3 * _JOURNEY["cost"],
+    seconds=TRIAL_SECONDS,
+)
+MAX_RUN_CAP = Decimal("20.00")
+
+
+def _configuration() -> dict[str, object]:
+    pricing = LiveOpenAIModel.pricing
+    plans = json.dumps(TEST_PLANS, sort_keys=True).encode()
+    return {
+        "detector": "team harness, live model (src.harnesses.live_shop)",
+        "plans_sha256": hashlib.sha256(plans).hexdigest(),
+        "reasoning_effort": "low",
+        "max_input_tokens": pricing.max_input_tokens,
+        "max_output_tokens": pricing.max_output_tokens,
+        "limits": {"turns": 16, "actions": 14},
+        "job_seconds": JOB_SECONDS,
+        "rate_card": LiveOpenAIModel.rate_card.version,
+        "credit_basis": "journey_oracle",
+    }
+
+
+# --- the zero-cost dry run --------------------------------------------------------------
+
+_MOCK_STEPS: dict[str, list[tuple[str, dict[str, object]]]] = {
+    "login": [
+        ("activate", {"control": "open_login"}),
+        ("activate", {"control": "enter_username"}),
+        ("activate", {"control": "enter_password"}),
+        ("activate", {"control": "submit_login"}),
+        ("report", {"outcome": "passed", "evidence_action": 4}),
+    ],
+    "search": [
+        ("activate", {"control": "search_mug"}),
+        ("report", {"outcome": "passed", "evidence_action": 1}),
+    ],
+    "cart": [
+        ("activate", {"control": "find_ceramic_mug"}),
+        ("activate", {"control": "add_ceramic_mug"}),
+        ("activate", {"control": "set_mug_quantity_two"}),
+        ("report", {"outcome": "bug_candidate", "evidence_action": 3}),
+    ],
+}
+
+
+def _mock_provider() -> httpx.MockTransport:
+    """A scripted stand-in for the Responses endpoint: the plan names the journey."""
+    by_plan = {plan: journey for journey, plan in TEST_PLANS.items()}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        items = payload["input"]
+        journey = by_plan[items[0]["content"]]
+        done = sum(item.get("type") == "function_call" for item in items)
+        name, arguments = _MOCK_STEPS[journey][done]
+        return httpx.Response(
+            200,
+            headers={"x-request-id": f"req_{uuid4().hex}"},
+            json={
+                "model": payload["model"],
+                "status": "completed",
+                "output": [
+                    {
+                        "type": "function_call",
+                        "id": f"fc_{done}",
+                        "call_id": f"call_{done}",
+                        "name": name,
+                        "arguments": json.dumps(arguments),
+                    }
+                ],
+                "usage": {"input_tokens": 900, "output_tokens": 20},
+            },
+        )
+
+    return httpx.MockTransport(handle)
+
+
+def _mock_worker(key_file: Path) -> WorkerFactory:
+    def build(origin: str, artifacts: Path, ledger: str, job_cap: int, run_cap: int):  # type: ignore[no-untyped-def]
+        return live_factory(
+            origin=origin,
+            artifacts=str(artifacts),
+            key_file=str(key_file),
+            ledger=ledger,
+            job_cap_microusd=str(job_cap),
+            run_cap_microusd=str(run_cap),
+            transport=_mock_provider(),
+        )
+
+    return build
+
+
+# --- the trusted-side analysis ----------------------------------------------------------
+
+
+def paired(pairs: Sequence[tuple[bool, bool]]) -> dict[str, int]:
+    """Matched seeded trials: did width one and width three each find the defect?"""
+    return {
+        "both": sum(a and b for a, b in pairs),
+        "only_agents_1": sum(a and not b for a, b in pairs),
+        "only_agents_3": sum(b and not a for a, b in pairs),
+        "neither": sum(not a and not b for a, b in pairs),
+    }
+
+
+def mcnemar_exact(only_first: int, only_second: int) -> float:
+    """Two-sided exact McNemar test on the discordant pairs."""
+    n = only_first + only_second
+    if n == 0:
+        return 1.0
+    tail = sum(math.comb(n, i) for i in range(min(only_first, only_second) + 1)) / 2**n
+    return min(1.0, 2 * tail)
+
+
+@dataclass
+class _Arm:
+    attempted: int = 0
+    reliable: int = 0
+    detected: int = 0
+    eligible: int = 0
+    clean_trials: int = 0
+    clean_false_positive: int = 0
+    seeded_journeys: int = 0
+    seeded_candidates: int = 0
+    unseeded_journeys: int = 0
+    unseeded_candidates: int = 0
+    requests: int = 0
+
+    def __post_init__(self) -> None:
+        self.per_defect: dict[str, Counter[str]] = {}
+        self.failures: Counter[str] = Counter()
+
+
+def _analyse(
+    result: dict[str, object],
+    verdicts: list[TrialVerdict],
+    records: list[JourneyRecord],
+    scenarios: dict[str, tuple[str, ...]],
+) -> tuple[dict[str, object], list[dict[str, object]]]:
+    by_trial: dict[str, list[JourneyRecord]] = {}
+    for record in records:
+        by_trial.setdefault(record.trial_id, []).append(record)
+    arms = {f"agents-{w}": _Arm() for w in WIDTHS}
+    found: dict[tuple[str, str], list[bool]] = {}
+    claims: list[dict[str, object]] = []
+    for verdict in verdicts:
+        arm = arms[verdict.arm]
+        defects = scenarios[verdict.scenario_id]
+        seeded_journeys = {DEFECTS[d].journey for d in defects}
+        score = verdict.score
+        arm.attempted += 1
+        arm.reliable += verdict.reliable
+        arm.eligible += len(defects)
+        detected = set(score.detected) if score is not None else set()
+        arm.detected += len(detected & set(defects))
+        for defect in defects:
+            counts = arm.per_defect.setdefault(defect, Counter())
+            counts["trials"] += 1
+            counts["detected"] += defect in detected
+        if defects:
+            found.setdefault((verdict.scenario_id, verdict.arm), []).append(
+                bool(defects) and set(defects) <= detected
+            )
+        else:
+            arm.clean_trials += 1
+            arm.clean_false_positive += bool(score is not None and score.unique_reported)
+        for record in by_trial.get(verdict.trial_id, []):
+            arm.requests += record.requests
+            if record.failure is not None:
+                arm.failures[record.failure] += 1
+            if record.state != "COMPLETED":
+                continue
+            raised = record.candidates > 0
+            if record.journey in seeded_journeys:
+                arm.seeded_journeys += 1
+                arm.seeded_candidates += raised
+            else:
+                arm.unseeded_journeys += 1
+                arm.unseeded_candidates += raised
+            for claim in record.claims:
+                claims.append(
+                    {
+                        "arm": verdict.arm,
+                        "journey": record.journey,
+                        "seeded": sorted(
+                            d for d in defects if DEFECTS[d].journey == record.journey
+                        ),
+                        "verified": list(record.verified),
+                        "claim": claim,
+                    }
+                )
+    pairs = [
+        (one, three)
+        for (scenario, arm_name), runs in found.items()
+        if arm_name == "agents-1"
+        for one, three in zip(runs, found.get((scenario, "agents-3"), []), strict=False)
+    ]
+    counts = paired(pairs)
+    runner_arms = result["arms"]
+    assert isinstance(runner_arms, dict)
+    summary_arms: dict[str, object] = {}
+    for name, arm in arms.items():
+        runner = runner_arms[name]
+        summary_arms[name] = {
+            "attempted_trials": arm.attempted,
+            "reliable_trials": arm.reliable,
+            "flake_rate_upper_95": flake_upper_95(arm.attempted - arm.reliable, arm.attempted),
+            "detected": arm.detected,
+            "eligible": arm.eligible,
+            "clean_trials": arm.clean_trials,
+            "clean_with_verified_false_positive": arm.clean_false_positive,
+            "seeded_journeys": {
+                "journeys": arm.seeded_journeys,
+                "with_candidate": arm.seeded_candidates,
+            },
+            "unseeded_journeys": {
+                "journeys": arm.unseeded_journeys,
+                "with_candidate": arm.unseeded_candidates,
+            },
+            "per_defect": {
+                defect: {"detected": c["detected"], "trials": c["trials"]}
+                for defect, c in sorted(arm.per_defect.items())
+            },
+            "journey_failures": dict(arm.failures),
+            "requests": arm.requests,
+            "cost_microusd": runner["cost_microusd"],
+            "uncertain_microusd": runner["uncertain_microusd"],
+            "p50_seconds": runner["p50_seconds"],
+            "p95_seconds": runner["p95_seconds"],
+        }
+    summary: dict[str, object] = {
+        "label": "AI model detector, matched widths 1 and 3, journey-level credit",
+        "mode": result["mode"],
+        "provider": result["provider"],
+        "model": result["model"],
+        "credit_basis": result["credit_basis"],
+        "manifest_sha256": result["manifest_sha256"],
+        "configuration_sha256": result["configuration_sha256"],
+        "run_id": result["run_id"],
+        "seed": result["seed"],
+        "repetitions": result["repetitions"],
+        "trial_budget": result["aggregate_trial_budget"],
+        "arms": summary_arms,
+        "paired_seeded": counts,
+        "paired_mcnemar_exact_p": mcnemar_exact(counts["only_agents_1"], counts["only_agents_3"]),
+    }
+    return summary, claims
+
+
+# --- running ----------------------------------------------------------------------------
+
+
+def _outside_repository(path: Path, error: str) -> Path:
+    resolved = path.expanduser().resolve()
+    if resolved.is_relative_to(REPOSITORY):
+        raise SystemExit(error)
+    return resolved
+
+
+def _cap(text: str) -> int:
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        raise SystemExit("invalid_run_cap") from None
+    if not value.is_finite() or not Decimal("0.01") <= value <= MAX_RUN_CAP:
+        raise SystemExit("invalid_run_cap")
+    return int(value * 1_000_000)
+
+
+async def evaluate(
+    manifest: Path,
+    output: Path,
+    *,
+    repetitions: int,
+    seed: int,
+    ledger: Path,
+    run_cap_microusd: int,
+    worker: WorkerFactory,
+    live: bool,
+) -> dict[str, object]:
+    digest = manifest_hash(manifest)
+    scenarios = {s.id: s.defects for s in load_manifest(manifest).scenarios}
+    verdicts: list[TrialVerdict] = []
+    records: list[JourneyRecord] = []
+
+    def observe(verdict: TrialVerdict) -> None:
+        verdicts.append(verdict)
+        print(f"trials finished: {len(verdicts)}", file=sys.stderr, flush=True)
+
+    experiment = Experiment(
+        manifest=manifest,
+        journeys=JOURNEYS,
+        repetitions=repetitions,
+        seed=seed,
+        budget=BUDGET,
+        provider="openai" if live else "mock",
+        model=_MODEL,
+        configuration=_configuration(),
+        arms=Arms(widths=WIDTHS),
+        specialize_three=True,
+        mode="live_model" if live else "offline_fixture",
+    )
+    _outside_repository(Path(tempfile.gettempdir()), "scratch_inside_repository")
+    with tempfile.TemporaryDirectory(prefix="qa-model-eval-") as directory:
+        scratch = _outside_repository(Path(directory), "scratch_inside_repository")
+        prepare = model_shop(
+            scratch,
+            ledger=ledger,
+            run_cap_microusd=run_cap_microusd,
+            worker=worker,
+            log=records,
+        )
+        result = await run_experiment(experiment, prepare, output, on_trial=observe)
+    if result["manifest_sha256"] != digest:
+        raise RuntimeError("manifest_changed")
+    summary, claims = _analyse(result, verdicts, records, scenarios)
+    run = output / str(result["run_id"])
+    for name, payload in (("claims.json", claims), ("analysis.json", summary)):
+        with (run / name).open("x", encoding="utf-8") as handle:
+            json.dump(payload, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+    return summary
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run the matched AI-model evaluation.")
+    parser.add_argument("manifest", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--repetitions", type=int, default=1)
+    parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument("--key-file", type=Path)
+    parser.add_argument("--ledger", type=Path)
+    parser.add_argument("--run-cap-usd", default="1.00")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args(argv)
+    output = _outside_repository(args.output, "output_inside_repository")
+    cap = _cap(args.run_cap_usd)
+    try:
+        manifest = args.manifest.expanduser().resolve()
+        load_manifest(manifest)
+    except ManifestError as error:
+        raise SystemExit(f"manifest_error: {error}") from None
+    with tempfile.TemporaryDirectory(prefix="qa-model-dry-") as dry:
+        if args.dry_run:
+            key = Path(dry) / "mock-key"
+            key.write_text("sk-mock-dry-run-not-a-real-key-000000\n")
+            key.chmod(0o600)
+            ledger = Path(dry) / "ledger.sqlite3"
+            worker = _mock_worker(key)
+        else:
+            if args.key_file is None or not args.key_file.expanduser().is_file():
+                raise SystemExit("key_file_missing")
+            if args.ledger is None:
+                raise SystemExit("ledger_required")
+            # Refuse a missing, shared or malformed key file before any trial starts.
+            LiveOpenAIModel(args.key_file.expanduser().resolve())
+            ledger = _outside_repository(args.ledger, "ledger_inside_repository")
+            worker = process_worker(args.key_file.expanduser().resolve())
+        try:
+            summary = asyncio.run(
+                evaluate(
+                    manifest,
+                    output,
+                    repetitions=args.repetitions,
+                    seed=args.seed,
+                    ledger=ledger,
+                    run_cap_microusd=cap,
+                    worker=worker,
+                    live=not args.dry_run,
+                )
+            )
+        except Exception as error:
+            # A message could carry a scenario or defect id: print the exception type only.
+            raise SystemExit(f"model_eval_failed: {type(error).__name__}") from None
+    print(json.dumps(summary, indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

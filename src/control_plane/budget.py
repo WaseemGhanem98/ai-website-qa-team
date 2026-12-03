@@ -56,6 +56,17 @@ class RateCard:
         return input_tokens * self.input_rate + output_tokens * self.output_rate
 
 
+@dataclass(frozen=True)
+class JobUsage:
+    """One job's requests: settled spend apart from holds that may or may not have cost."""
+
+    settled_microusd: int
+    uncertain_microusd: int
+    input_tokens: int
+    output_tokens: int
+    requests: int
+
+
 class BudgetLedger:
     def __init__(self, path: str):
         self.path = path
@@ -420,6 +431,23 @@ class BudgetLedger:
     def totals(self, account: Account) -> tuple[int, int | None]:
         with transaction(self.path) as db:
             return self._totals(db, account)
+
+    def job_usage(self, account: Account) -> JobUsage:
+        """Settled rows at their actual cost; sent or unreleased rows at their full hold."""
+        with transaction(self.path) as db:
+            rows = db.execute(
+                """SELECT state, held, actual, input_tokens, output_tokens
+                   FROM budget_reservations WHERE tenant=? AND job=? AND state!='released'""",
+                (account.tenant, account.job),
+            ).fetchall()
+        settled = [row for row in rows if row["state"] == "settled"]
+        return JobUsage(
+            settled_microusd=sum(row["actual"] for row in settled),
+            uncertain_microusd=sum(row["held"] for row in rows if row["state"] != "settled"),
+            input_tokens=sum(row["input_tokens"] for row in settled),
+            output_tokens=sum(row["output_tokens"] for row in settled),
+            requests=sum(row["state"] != "reserved" for row in rows),
+        )
 
     @staticmethod
     def _check_anomaly(db: sqlite3.Connection, account: Account) -> None:

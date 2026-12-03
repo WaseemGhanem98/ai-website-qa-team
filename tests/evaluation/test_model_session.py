@@ -1,0 +1,201 @@
+"""The AI-model executor for the matched evaluation, with the provider mocked.
+
+Every test replaces OpenAI with httpx.MockTransport. Nothing reaches the network, and the
+shop, gateway, verifier and gate are the real ones on loopback.
+"""
+
+from pathlib import Path
+
+import httpx
+import pytest
+
+from benchmark.shop.manifest import Scenario
+from src.control_plane.process_worker import ProcessWorker
+from src.evaluation.model_session import JourneyRecord, model_shop, process_worker
+from src.evaluation.runner import Budget, WorkerAssignment
+from src.harnesses.live_shop import live_factory
+from tests.harnesses.test_live_model import CART, key_file, provider
+
+SEEDED = Scenario(id="seeded", defects=("cart.total_ignores_quantity",))
+CLEAN = Scenario(id="clean", defects=())
+
+
+def mocked(tmp_path: Path, script, sent: list[dict]):
+    """An in-process live worker whose provider is a script, for tests and the dry run."""
+    key = key_file(tmp_path)
+
+    def worker(origin: str, artifacts: Path, ledger: str, job_cap: int, run_cap: int):
+        return live_factory(
+            origin=origin,
+            artifacts=str(artifacts),
+            key_file=str(key),
+            ledger=ledger,
+            job_cap_microusd=str(job_cap),
+            run_cap_microusd=str(run_cap),
+            transport=provider(script, sent),
+        )
+
+    return worker
+
+
+def assignment(journeys, cost_microusd, trial="t1"):
+    return WorkerAssignment(
+        trial, 0, 7, journeys, Budget(500, 1_000_000, 100_000, cost_microusd, 120), None
+    )
+
+
+async def test_a_model_worker_runs_its_journey_and_reports_the_ledger_spend(tmp_path):
+    sent: list[dict] = []
+    log: list[JourneyRecord] = []
+    prepare = model_shop(
+        tmp_path / "scratch",
+        ledger=tmp_path / "ledger.sqlite3",
+        run_cap_microusd=2_000_000,
+        worker=mocked(tmp_path, CART, sent),
+        log=log,
+    )
+    async with prepare(SEEDED) as execute:
+        receipt = await execute(assignment(("cart",), 250_000))
+
+    assert receipt.outcome == "completed"
+    assert receipt.objectives == ("cart",)
+    (report,) = receipt.reports
+    assert [item["oracle_id"] for item in report["verified"]] == ["cart.total_reflects_quantity"]
+    # Four calls of 900 input and 20 output tokens at 1 and 5 micro-USD per token.
+    assert (receipt.cost_microusd, receipt.uncertain_microusd) == (4 * 1000, 0)
+    assert (receipt.input_tokens, receipt.output_tokens) == (3600, 80)
+    assert receipt.actions > 0
+    assert receipt.detector_label is None  # a model, not the scripted detector
+    assert len(sent) == 4
+    (record,) = log
+    assert (record.trial_id, record.slot, record.journey) == ("t1", 0, "cart")
+    assert (record.state, record.outcome, record.failure) == ("COMPLETED", "bug_candidate", None)
+    assert record.candidates == 1
+    assert record.verified == ("cart.total_reflects_quantity",)
+    assert len(record.claims) == 1
+    assert (record.settled_microusd, record.uncertain_microusd, record.requests) == (4000, 0, 4)
+    assert not list((tmp_path / "scratch").glob("*"))
+
+
+async def test_a_later_journey_gets_only_what_the_worker_has_left(tmp_path):
+    # The worker's share is 46,000. Cart's four calls settle 4,000 and leave 42,000, less
+    # than the 42,240 one call reserves, so search is refused before any request is sent.
+    sent: list[dict] = []
+    log: list[JourneyRecord] = []
+    prepare = model_shop(
+        tmp_path / "scratch",
+        ledger=tmp_path / "ledger.sqlite3",
+        run_cap_microusd=2_000_000,
+        worker=mocked(tmp_path, CART, sent),
+        log=log,
+    )
+    async with prepare(CLEAN) as execute:
+        receipt = await execute(assignment(("cart", "search"), 46_000))
+
+    assert len(sent) == 4
+    assert receipt.outcome == "completed"
+    assert receipt.objectives == ("cart",)  # the failed journey is not scored
+    assert receipt.cost_microusd + receipt.uncertain_microusd <= 46_000
+    cart, search = log
+    assert (cart.journey, cart.state, cart.candidates, cart.verified) == (
+        "cart",
+        "COMPLETED",
+        1,
+        (),
+    )
+    assert (search.journey, search.state, search.requests) == ("search", "FAILED", 0)
+    assert search.failure == "cost_budget_exhausted"  # the harness refuses before sending
+
+
+async def test_an_unanswered_request_keeps_its_hold_against_later_journeys(tmp_path):
+    # The first Cart request is sent and never answered, so its 42,240 hold stays charged.
+    # With a 60,000 share that leaves 17,760, less than one reservation: Search is refused
+    # before it sends anything.
+    sent: list[str] = []
+
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        sent.append(str(request.url))
+        raise httpx.ConnectError("provider unreachable", request=request)
+
+    key = key_file(tmp_path)
+
+    def worker(origin: str, artifacts: Path, ledger: str, job_cap: int, run_cap: int):
+        return live_factory(
+            origin=origin,
+            artifacts=str(artifacts),
+            key_file=str(key),
+            ledger=ledger,
+            job_cap_microusd=str(job_cap),
+            run_cap_microusd=str(run_cap),
+            transport=httpx.MockTransport(unreachable),
+        )
+
+    log: list[JourneyRecord] = []
+    prepare = model_shop(
+        tmp_path / "scratch",
+        ledger=tmp_path / "ledger.sqlite3",
+        run_cap_microusd=2_000_000,
+        worker=worker,
+        log=log,
+    )
+    async with prepare(CLEAN) as execute:
+        receipt = await execute(assignment(("cart", "search"), 60_000))
+
+    assert len(sent) == 1
+    assert receipt.outcome == "behavioral_failure"
+    assert (receipt.cost_microusd, receipt.uncertain_microusd) == (0, 42_240)
+    cart, search = log
+    assert (cart.requests, cart.uncertain_microusd) == (1, 42_240)
+    assert (search.requests, search.failure) == (0, "cost_budget_exhausted")
+
+
+async def test_a_worker_with_no_completed_journey_is_a_behavioral_failure(tmp_path):
+    sent: list[dict] = []
+    log: list[JourneyRecord] = []
+    prepare = model_shop(
+        tmp_path / "scratch",
+        ledger=tmp_path / "ledger.sqlite3",
+        run_cap_microusd=2_000_000,
+        worker=mocked(tmp_path, CART, sent),
+        log=log,
+    )
+    async with prepare(CLEAN) as execute:
+        receipt = await execute(assignment(("cart",), 42_000))
+    assert receipt.outcome == "behavioral_failure"
+    assert (receipt.objectives, receipt.reports, receipt.cost_microusd) == ((), (), 0)
+    assert sent == []
+    assert [(r.journey, r.failure) for r in log] == [("cart", "cost_budget_exhausted")]
+
+
+async def test_the_model_executor_does_not_emit_a_fixed_claim(tmp_path):
+    prepare = model_shop(
+        tmp_path / "scratch",
+        ledger=tmp_path / "ledger.sqlite3",
+        run_cap_microusd=2_000_000,
+        worker=mocked(tmp_path, CART, []),
+        log=[],
+    )
+    task = WorkerAssignment(
+        "t1", 0, 7, ("cart",), Budget(500, 0, 0, 250_000, 60), "Something looks wrong."
+    )
+    async with prepare(CLEAN) as execute:
+        with pytest.raises(ValueError, match="model_does_not_emit_fixed_claim"):
+            await execute(task)
+
+
+def test_the_paid_worker_runs_in_its_own_process_with_the_key_path_not_the_key(tmp_path):
+    key = key_file(tmp_path)
+    worker = process_worker(key)(
+        "http://127.0.0.1:8001", tmp_path / "detector", str(tmp_path / "ledger"), 120_000, 9_000_000
+    )
+    assert isinstance(worker, ProcessWorker)
+    assert worker.factory == "src.harnesses.live_shop:live_factory"
+    assert worker.config == {
+        "origin": "http://127.0.0.1:8001",
+        "artifacts": str(tmp_path / "detector"),
+        "key_file": str(key),
+        "ledger": str(tmp_path / "ledger"),
+        "job_cap_microusd": "120000",
+        "run_cap_microusd": "9000000",
+    }
+    assert key.read_text().strip() not in str(worker.config)

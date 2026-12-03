@@ -1,28 +1,28 @@
 # Course requirements traceability
 
-Source: user-supplied final-project requirements on 2026-11-21. The workload and updated-spec approvals are recorded in [Instructor approval](INSTRUCTOR_APPROVAL.md).
+Source: user-supplied final-project requirements on 2026-11-21. The workload and updated-spec approvals are recorded in [Instructor approval](INSTRUCTOR_APPROVAL.md). Rewritten on 2026-12-03 against `main` after #103 and the matched AI-model evaluation. The earlier version described the 2026-11-21 foundation. The honest overall reading is in [FINAL_ASSESSMENT.md](FINAL_ASSESSMENT.md).
 
-| Requirement / rubric | Current evidence | Remaining work / owner |
+| Requirement / rubric | Current evidence | Open, and why |
 |---|---|---|
-| Functional correctness (40) | API, queue, Login worker and integration tests | Three journeys and full product / both |
-| L4 manages finished agents | Worker contract only | Real team and production workers / Waseem |
-| Two harness types | Neither real harness integrated | Integrate and demonstrate both / Waseem |
-| Dispatch and queue | SQLite transactional FIFO | Multi-task scheduling, quotas / Waseem |
-| Start/monitor/kill/resume | Coroutine start, state, cancel, deadline and restart retry | OS supervision, checkpoints, monitoring / Waseem |
-| Shared state/artifacts | SQLite and attempt PNG/ZIP paths | Access control, history, retention / both |
-| Independent fan-in verification | Fresh-context verifier, signed verdicts and enforced gate with tests for false claims, contamination and tampered evidence | Wire into the control plane pipeline / Waseem with Elad |
-| Cost ledger | Zero-cost deterministic result field only | Durable reservations, reconciliation, failure costs / Waseem |
-| Human escalation | Not implemented | Durable approval/expiry interface / both |
-| Meaningful coordination | Serial foundation only | Specialist pipeline + arbitration / Waseem |
-| Single vs multi measurements | Plan only | Matched trials, analysis / Waseem |
-| Reliability (20) | Deterministic regression tests | Repeated trials, fault injection and failures / Waseem |
-| Security/safety (15) | Fixed local target, restricted requests, sandbox, safe errors | Adversarial tests, egress, secrets, tenant isolation / both |
-| Architecture (15) | Contracts and documented state machine | Implement lifecycle, gate and cost boundaries / both |
-| Honest assessment (10) | Explicit limitations and agent log | Final evidence-linked retrospective / both |
-| Coding-agent development | Current specification/change/test episode | Actual human review/corrections and subsequent episodes / both |
-| Boundary-of-trust card | Initial proposed card | Validate with adversarial evidence / both |
-| Individual reflection | Prompts in TEAM_RESPONSIBILITIES | Each member writes their own reflection / each |
-| Outside-class usable product | Local developer runnable slice | Authenticated UI, onboarding and external-user demo / Elad |
-| Alternative workload approval | Workload approved on 2026-11-22; updated spec approved at office hours on 2026-11-23 (INSTRUCTOR_APPROVAL, docs/spec/) | Align PRD with the approved spec; submission due 2026-12-11, no required format / both |
+| Functional correctness (40) | Login, Search and Cart checks on the benchmark shop, from the web UI or API to a verified report with screenshots (`tests/integration/test_documented_quickstart.py`, `test_pipeline.py`). Cart on a real open-source shop, Django Oscar, on loopback (`tests/integration/test_oscar_live.py`). One-command launch, `./start.sh`. | Oscar covers Cart only. Arbitrary URLs are refused by design until egress isolation exists (ADR-003). |
+| L4 manages finished agents | The control plane runs every detector through one Worker contract in a child process per attempt: the deterministic baseline, the scripted team harness, the team harness driven by a live model (ADR-012), and the isolated production-harness adapter (`tests/integration/test_isolated_mock_broker.py`). | The production adapter runs a fake executable only (#96). |
+| Two harness types | Team-built `AgentHarness`, scripted and with OpenAI `gpt-5.4-mini` live. A production-harness adapter whose fake executable completes the same Cart task through the same broker and gate (`tests/harnesses/test_executable_harness.py`). | A real production CLI run waits on Linux isolation and a separate approval ([FIRST_MODEL_LAUNCH_READINESS.md](FIRST_MODEL_LAUNCH_READINESS.md)). |
+| Dispatch and queue | SQLite transactional FIFO, batch fan-out and collection, specialist batches, 1–32 parallel lanes (`tests/control_plane/test_engine.py`, `test_specialists.py`). | Single host by design (ADR-009). |
+| Start/monitor/kill/resume | Child process per attempt, renewed leases, SIGTERM then SIGKILL of the process group, monotonic deadlines, stale-attempt fencing, restart reaping and bounded resume ([WORKER_LIFECYCLE.md](WORKER_LIFECYCLE.md), `tests/control_plane/test_lifecycle.py`). | No model-level checkpointing: a resumed attempt starts over (ADR-004). The parent-death signal is Linux only. |
+| Shared state/artifacts | SQLite job, attempt, report, ledger and approval stores. Artifacts bound to job and attempt. Tenant-scoped web views behind login and CSRF. | No retention policy or artifact hashing. |
+| Independent fan-in verification | A fresh-browser verifier, signed verdicts and a gate that publishes only reproduced claims, running beside the dispatcher in the API (`tests/verification/`, `tests/api/test_verification_service.py`). Live-model claims go through the same path. | Default credit is journey-level. Replay-assertion credit is an opt-in Cart pilot ([ATTRIBUTION_PROPOSAL.md](ATTRIBUTION_PROPOSAL.md)). |
+| Cost ledger | Durable per-job and run caps, a reservation before every model request, uncertain holds that survive failure and restart, settlement at a pinned rate card, and broker receipts with reconciliation (`tests/control_plane/test_mock_broker.py`, `test_first_model_policy.py`, `test_budget_usage.py`, `tests/harnesses/test_live_model.py`). Real spend metered this way: $6.26 in total across all live-model work, under the approved $10 ([MODEL_EVALUATION.md](MODEL_EVALUATION.md#results)). | Spend is our conservative rate-card estimate, not reconciled with provider invoices. |
+| Human escalation | Scoped approvals that can be approved, denied or expire, are consumed once and are revoked on cancel. An authenticated operator API and web view (`scripts/demo_escalation.py`, `tests/frontend/test_operator_web.py`, `tests/control_plane/test_operator_routes.py`). | |
+| Meaningful coordination | Specialist fan-out, one worker per journey, then independent verifier fan-in through the signed gate, compared against one worker doing all journeys at the same budget. | No arbitration between workers that disagree: every claim is verified on its own. |
+| Single vs multi measurements | Scripted reference (10/12 seeded, 0/9 clean false positives, [PREREGISTRATION.md](PREREGISTRATION.md)). Matched real-model comparison on the hidden manifest, preregistered before any paid trial ([MODEL_EVALUATION.md](MODEL_EVALUATION.md)). One agent found 24/36 seeded defects and three specialists 26/36 (matched pairs, exact McNemar p = 0.69). Neither published a finding on 54 clean trials. Specialists halved the median trial time, 17.0 s against 32.6 s. | Widths five and seven need a joint decision. Small samples, see the results' limits. |
+| Reliability (20) | Scripted: 210/210 reliable trials. Real model: 59/63 and 55/63 reliable trials (one agent, three specialists), with no infrastructure failure. Every failure was a journey the model itself failed, and 6 of 3,539 provider replies were refused by the strict decoder ([MODEL_EVALUATION.md](MODEL_EVALUATION.md#results)). Fault tests for timeouts, crashes, cancellation races, lease loss and restart (`tests/control_plane/test_lifecycle.py`). | |
+| Security/safety (15) | 16 adversarial cases with a hostile page and a fully compromised agent, 3 leaks found and fixed ([SECURITY_EVIDENCE.md](SECURITY_EVIDENCE.md)). Gateway egress sink, secret redaction, Chromium sandbox, loopback-only targets. Linux namespace preflight receipts from Waseem's host ([EXACT_HOST_LIVE_PREFLIGHT.md](EXACT_HOST_LIVE_PREFLIGHT.md)). | The local AI path has no OS-level egress restriction, and its worker reads the key. |
+| Architecture (15) | Contracts, explicit state machine, ADR-001 to ADR-012 ([DECISIONS.md](DECISIONS.md), [ARCHITECTURE.md](ARCHITECTURE.md)). | |
+| Honest assessment (10) | [FINAL_ASSESSMENT.md](FINAL_ASSESSMENT.md): what works, what the evidence does and doesn't show, and what is open. | |
+| Coding-agent development | [AGENT_DEVELOPMENT_LOG.md](AGENT_DEVELOPMENT_LOG.md): specifications, red and green runs, mutation checks, failures, and the human corrections that occurred. | Several recent episodes record "Human review: none yet". |
+| Boundary-of-trust card | [BOUNDARY_OF_TRUST.md](BOUNDARY_OF_TRUST.md), validated by the adversarial suite. | OS-level egress is outside the card. |
+| Individual reflection | Template in [reflections/README.md](reflections/README.md). | Each member writes their own. Not written by an agent. |
+| Outside-class usable product | `./start.sh` launch, a web UI that explains what a check does, outside participant P1 completed all seven tasks unaided ([OUTSIDE_USER_SESSION.md](OUTSIDE_USER_SESSION.md)). | One participant. |
+| Alternative workload approval | Workload approved 2026-11-22; updated spec approved at office hours 2026-11-23 ([INSTRUCTOR_APPROVAL.md](INSTRUCTOR_APPROVAL.md), `docs/spec/`). Submission due 2026-12-11. | |
 
-Milestone 1 status is recorded in HANDOFF. Do not equate a green foundation test suite with the final L4 rubric being satisfied.
+Do not equate a green test suite with the rubric being satisfied. Each row names its evidence so it can be checked.

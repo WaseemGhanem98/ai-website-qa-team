@@ -21,6 +21,7 @@ from benchmark.shop.scoring import ScenarioScore, ScoringError, score_scenario, 
 from src.control_plane.models import Journey
 
 type Outcome = Literal["completed", "behavioral_failure", "infrastructure_failure", "timeout"]
+type Mode = Literal["offline_fixture", "live_model"]
 
 _FIXED_CLAIM = "Something looks wrong."
 
@@ -97,10 +98,13 @@ class Experiment:
     configuration: Mapping[str, object]
     arms: Arms = Arms()
     specialize_three: bool = False
+    # A live model's receipts say so: its spend is real and its usage comes from the ledger.
+    mode: Mode = "offline_fixture"
 
     def __post_init__(self) -> None:
         if (
-            not self.journeys
+            self.mode not in ("offline_fixture", "live_model")
+            or not self.journeys
             or len(set(self.journeys)) != len(self.journeys)
             or any(journey not in {"login", "search", "cart"} for journey in self.journeys)
             or type(self.repetitions) is not int
@@ -459,7 +463,7 @@ async def run_experiment(
     output.mkdir(parents=True)
     metadata: dict[str, object] = {
         "run_id": run_id,
-        "mode": "offline_fixture",
+        "mode": experiment.mode,
         "credit_basis": "journey_oracle",
         "recall_denominator": "assigned_journeys_per_attempt",
         "manifest_sha256": digest,
