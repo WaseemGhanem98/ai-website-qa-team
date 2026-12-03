@@ -90,3 +90,29 @@ Two measures are added:
   - a fixed control vocabulary;
   - not the isolated launch;
   - not jointly signed off. Waseem is away, and Elad decided the allocation in his absence. It is open to Waseem's review.
+
+## Deviation after the pilot, before the study
+
+Recorded on 2026-12-03, before the first study trial. The preregistered sections above are unchanged.
+
+**Dry run** (no cost, hidden manifest, one repetition). It met the criterion:
+- 20 of 21 trials were reliable in each arm.
+- The only failures were the expected `invalid_report_evidence` from the mock's Cart script: one trial per arm, which is two journey runs at width seven.
+- There was no budget-exceeded receipt and no infrastructure failure.
+- No clean trial published a finding.
+
+**Pilot** (13:30–13:32 EST, configuration fingerprint `c1950b73…` as preregistered):
+- **Spend:** $0.521 ($0.478 settled and one $0.042 uncertain hold), so *c* = $0.0868 per trial.
+- **Repetitions:** the rule gives *R* = 3, since 3 × 42 × $0.0868 × 1.25 = $13.67 ≤ $14.48.
+- **Width five:** 2 of 3 trials were reliable. One Login journey ended with `malformed_provider_response`.
+- **Width seven:** 1 of 3 trials was reliable. The runner rejected 8 of the 21 width-seven workers as `budget_exceeded`: they used 28 to 32 gateway actions against a share of 27 or 28. Their cost and token use were far below their shares.
+
+**Cause.** The trial's action and token ceilings were sized for three journeys (192 actions = 3 × 64). [MODEL_EVALUATION.md](MODEL_EVALUATION.md#fixed-design) set them at the worker's own per-journey limits, "so they are not expected to bind". Split seven ways, they do bind. The worker isn't told its action share, and the runner checks it only after the work is done, so it discards finished journeys. That would measure our way of splitting the budget, not the agents.
+
+**Change.** Elad chose to match the wide arms on dollars:
+- The trial's cost budget stays $0.60, split equally: $0.12 per worker at width five and $0.0857 at width seven.
+- The action and token ceilings become seven journeys' worth: 448 actions, 3,584,000 input tokens and 229,376 output tokens. Every worker at width five or seven gets at least one journey's ceilings (64 actions, 512,000 input and 32,768 output tokens), which don't bind.
+- `scripts/run_model_eval.py` adds `WIDE_BUDGET`. The test `test_every_wide_worker_gets_a_whole_journeys_ceilings_and_the_trial_keeps_its_cost` failed before the change (39 actions against 64 at width five) and passes after it.
+- The configuration fingerprint doesn't include the budget, so it is unchanged. Each run records its budget in `run.json`.
+
+Nothing else changes: model, plans, worker limits, credit, allocation, analysis, seed, cap and number of repetitions. No prediction is changed; the budget prediction is about cost and still stands.

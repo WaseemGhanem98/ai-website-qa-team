@@ -73,6 +73,18 @@ BUDGET = Budget(
     cost_microusd=3 * _JOURNEY["cost"],
     seconds=TRIAL_SECONDS,
 )
+# Widths five and seven are matched on dollars: the same $0.60 per trial, split equally.
+# Their action and token ceilings cover a whole journey for every worker, up to seven, so
+# they never bind before the worker's own limits, as the 1-vs-3 design intended. The pilot
+# showed that three journeys' ceilings split seven ways (27 actions) discard finished
+# Login and Cart journeys (docs/MODEL_EVALUATION_WIDE.md, deviation).
+WIDE_BUDGET = Budget(
+    actions=7 * _JOURNEY["actions"],
+    input_tokens=7 * _JOURNEY["input"],
+    output_tokens=7 * _JOURNEY["output"],
+    cost_microusd=BUDGET.cost_microusd,
+    seconds=TRIAL_SECONDS,
+)
 MAX_RUN_CAP = Decimal("20.00")
 
 
@@ -356,7 +368,7 @@ def experiment(
         journeys=JOURNEYS,
         repetitions=repetitions,
         seed=seed,
-        budget=BUDGET,
+        budget=WIDE_BUDGET if widths == (5, 7) else BUDGET,
         provider="openai" if live else "mock",
         model=_MODEL,
         configuration=_configuration(),

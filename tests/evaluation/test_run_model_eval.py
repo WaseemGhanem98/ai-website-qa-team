@@ -158,3 +158,25 @@ def test_the_dry_run_at_widths_five_and_seven_counts_a_duplicate_finding_once(tm
         "only_agents_7": 0,
         "neither": 0,
     }
+
+
+def test_every_wide_worker_gets_a_whole_journeys_ceilings_and_the_trial_keeps_its_cost(
+    tmp_path,
+):
+    # The pilot found that splitting three journeys' action ceiling seven ways left each
+    # worker 27 actions, below a Login or Cart journey's 28 to 32, and the runner then
+    # discarded the finished work. The trials are matched on dollars; the action and token
+    # ceilings stay what the 1-vs-3 design meant them to be, never binding.
+    journey = run_model_eval._JOURNEY
+    manifest = _manifest(tmp_path)
+    wide = run_model_eval.experiment(manifest, (5, 7), repetitions=1, seed=5, live=False)
+    for width in (5, 7):
+        shares = [wide.budget.share(slot, width) for slot in range(width)]
+        for share in shares:
+            assert share.actions >= journey["actions"]
+            assert share.input_tokens >= journey["input"]
+            assert share.output_tokens >= journey["output"]
+        assert sum(s.cost_microusd for s in shares) == run_model_eval.BUDGET.cost_microusd
+        assert wide.budget.seconds == run_model_eval.BUDGET.seconds
+    narrow = run_model_eval.experiment(manifest, (1, 3), repetitions=1, seed=5, live=False)
+    assert narrow.budget == run_model_eval.BUDGET
