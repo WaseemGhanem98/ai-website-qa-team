@@ -1,6 +1,6 @@
 # December 4 demo run sheet
 
-The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs from the repository root. Everything runs on localhost with synthetic data. The six minutes use the scripted detector and call no model. Only the optional AI-model segment makes paid, capped calls to OpenAI. Timings come from the 2026-11-29 rehearsals on macOS at `876ccb7`, `ae4decf` and `66282a1`.
+The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs from the repository root. Everything runs on localhost with synthetic data. The six minutes use the scripted detector and call no model. Only the optional AI-model segment makes paid, capped calls to OpenAI. Timings come from the 2026-11-29 rehearsals on macOS at `876ccb7`, `ae4decf` and `66282a1`, and the 2026-12-03 rehearsal at `17933c2`.
 
 ## December 3, on the presentation laptop
 
@@ -10,7 +10,7 @@ The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs f
    - `19 passed, 1 skipped`, where the skip is the Linux-only parent-death test;
    - a seeded gate with `verified: ['cart.total_reflects_quantity']`;
    - a clean gate with `unresolved: ['not_reproduced']`.
-3. Save that output with the date. It is your fallback if a live step fails, alongside [the latest 2026-11-29 receipt](results/2026-11-29-demo-rehearsal-66282a1.txt).
+3. Save that output with the date. It is your fallback if a live step fails, alongside [the latest receipt, 2026-12-03](results/2026-12-03-demo-rehearsal-17933c2.txt).
 4. Do one full run-through of the six minutes below.
 5. Optional, for the real-shop segment: run `uv run python -m scripts.setup_oscar` once. It needs network access to PyPI, so do it the day before. It installs into `var/oscar`.
 6. Optional, for the AI-model segment: check that `var/openai-api-key` exists and is mode 600 (`ls -l var/openai-api-key`). Never print it.
@@ -93,10 +93,12 @@ The skipped test needs Linux.
 
 **Say:** the scripted reference run is in [results/scripted-reference-hidden.json](results/scripted-reference-hidden.json). It is benchmark-aware and scored with journey-level credit, so it is a reference, not a model result. Over 210 trials it detected 10 of 12 seeded defects, with no false positive in 9 clean scenarios. All 210 trials were reliable, giving a 95% upper bound on the flake rate of 1.4%. Its median trial took 4.8 s.
 
+**Say:** the matched real-model comparison ran on 2026-12-03 with `gpt-5.4-mini` ([FINAL_ASSESSMENT.md](FINAL_ASSESSMENT.md)). One agent found 24 of 36 seeded defects, three specialists 26, five agents 26 and seven 27, with no published finding on any clean trial. Three specialists took half the time of one agent. Five and seven added cost but no significant gain. Credit is journey-level, and the Cart plan was tuned on one defect.
+
 **Say what is not done:**
-- the matched real-model comparison;
+- a held-out set of defects the plans were never tuned on;
 - the isolated production launch of a live model, which is **not ready for an API key**. The optional AI segment is a local, opt-in demonstration path, not that launch;
-- the outside-user session, unless you have run it;
+- more outside users: P1's session on 2026-11-30 is the only one;
 - the production harness transport: #55's isolation design is approved for a fake-only transport, which isn't built yet.
 
 ### Optional: a real open-source shop (1 minute)
