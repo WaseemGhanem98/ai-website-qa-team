@@ -48,7 +48,7 @@ Below the summary, "About this check" says what the Cart check does and where th
 
 **Do:** scroll to **Verified finding 1**.
 
-**You'll see:** a HIGH badge, then "Expected: Total: $24.00" next to "Observed: Total: $12.00", then the four steps the verifier replayed. The first screenshot is captioned "Verifier screenshot". Its crop shows quantity 2. Select it to open the full image, which also shows `Total: $12.00`.
+**You'll see:** a HIGH badge, then "Expected: Total: $24.00" next to "Observed: Total: $12.00", then the four steps the verifier replayed. The first screenshot is captioned "Verifier screenshot". It is the oracle's own check, and its crop shows quantity 2 and `Total: $12.00`. Smaller screenshots follow: "Verifier replay of the detector's steps", then "Detector screenshot".
 
 **Do:** in terminal 2, run `uv run --offline --no-sync python -m scripts.demo_pipeline`. It takes about 9 s. Open the `clean-report.md` path it prints.
 
