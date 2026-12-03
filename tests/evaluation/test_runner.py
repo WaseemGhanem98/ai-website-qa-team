@@ -315,3 +315,99 @@ def test_an_unknown_run_mode_is_refused(tmp_path):
 
     with pytest.raises(ValueError, match="invalid_experiment"):
         replace(plan(tmp_path), mode="paid_somehow")
+
+
+def three_journeys(tmp_path, *, widths, rotate=True, **extra):
+    from dataclasses import replace
+
+    return replace(
+        plan(tmp_path, repetitions=1, arms=Arms(widths=widths)),
+        journeys=("login", "search", "cart"),
+        rotate_specialists=rotate,
+        **extra,
+    )
+
+
+async def test_rotating_specialists_take_the_journeys_in_turn_at_widths_five_and_seven(
+    tmp_path,
+):
+    experiment = three_journeys(tmp_path, widths=(1, 3, 5, 7))
+    trials: dict[str, list] = {}
+
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            trials.setdefault(task.trial_id, []).append(task)
+            return WorkerReceipt(
+                "completed", objectives=task.journeys, reports=(fixture_report(verified=False),)
+            )
+
+        yield execute
+
+    run = await run_experiment(experiment, prepare, tmp_path / "out")
+    layouts = {
+        tuple(task.journeys for task in sorted(tasks, key=lambda task: task.slot))
+        for tasks in trials.values()
+    }
+    log, sea, car = ("login",), ("search",), ("cart",)
+    assert layouts == {
+        (("login", "search", "cart"),),
+        (log, sea, car),
+        (log, sea, car, log, sea),
+        (log, sea, car, log, sea, car, log),
+    }
+    for tasks in trials.values():
+        assert sum(task.budget.cost_microusd for task in tasks) == 101
+        assert len({task.worker_seed for task in tasks}) == len(tasks)
+    assert {name: arm["reliable_trials"] for name, arm in run["arms"].items()} == {
+        "agents-1": 2,
+        "agents-3": 2,
+        "agents-5": 2,
+        "agents-7": 2,
+    }
+
+
+async def test_two_rotated_specialists_finding_the_same_defect_count_it_once(tmp_path):
+    experiment = three_journeys(tmp_path, widths=(7,))
+    verdicts = []
+
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            found = scenario.id == "seeded" and task.journeys == ("cart",)
+            report = fixture_report(verified=found)
+            return WorkerReceipt("completed", objectives=task.journeys, reports=(report,))
+
+        yield execute
+
+    run = await run_experiment(experiment, prepare, tmp_path / "out", on_trial=verdicts.append)
+    metrics = run["arms"]["agents-7"]["metrics"]
+    assert (metrics["detected"], metrics["eligible"]) == (1, 1)
+    assert metrics["clean_with_false_positive"] == 0
+    seeded = next(v for v in verdicts if v.scenario_id == "seeded")
+    assert seeded.reliable
+    assert (seeded.score.unique_reported, seeded.score.duplicates) == (1, 1)
+
+
+def test_rotation_and_the_three_specialist_layout_are_exclusive(tmp_path):
+    with pytest.raises(ValueError, match="unapproved_specialist_layout"):
+        three_journeys(tmp_path, widths=(1, 3), specialize_three=True)
+
+
+async def test_rotation_is_recorded_and_changes_the_configuration_fingerprint(tmp_path):
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            return WorkerReceipt(
+                "completed", objectives=task.journeys, reports=(fixture_report(verified=False),)
+            )
+
+        yield execute
+
+    runs = {}
+    for rotate in (False, True):
+        experiment = three_journeys(tmp_path, widths=(5,), rotate=rotate)
+        runs[rotate] = await run_experiment(experiment, prepare, tmp_path / f"out-{rotate}")
+    assert runs[True]["rotate_specialists"] is True
+    assert "rotate_specialists" not in runs[False]
+    assert runs[True]["configuration_sha256"] != runs[False]["configuration_sha256"]

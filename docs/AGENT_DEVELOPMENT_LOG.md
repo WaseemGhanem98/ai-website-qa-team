@@ -2083,3 +2083,103 @@ Every test named was found on main by name and read before being cited. The live
 **Checks.** `uv run pytest -q tests/security`: 16 passed, which backs the "all 16 still pass on main" line. There is no behaviour change, so there was no red run.
 
 **Human review.** None yet.
+
+## Widths five and seven: rotating specialists with a real model (2026-12-03)
+
+**Specification.** The instructor-approved plan calls for matched trials with 1, 3, 5 and 7 agents ([INSTRUCTOR_APPROVAL.md](INSTRUCTOR_APPROVAL.md)), but only widths one and three had run. [PREREGISTRATION.md](PREREGISTRATION.md) left the job of the extra workers as a joint decision. Elad asked for the development to be finished and made two decisions:
+- **Allocation.** He chose the option the preregistration recommended: rotating specialists, where worker *i* takes journey *i* mod 3.
+- **Spend.** He approved up to $15 more for three repetitions.
+
+The design was preregistered in `docs/MODEL_EVALUATION_WIDE.md` (`a0fc482`, pushed before any paid call).
+
+**Code.**
+- `Experiment.rotate_specialists` in `src/evaluation/runner.py` (Waseem's area, decided by Elad while Waseem is away):
+  - It excludes `specialize_three`.
+  - It enters the configuration fingerprint only when set, so the 1-vs-3 fingerprint `06469ec1…` was checked to be unchanged.
+- `scripts/run_model_eval.py`:
+  - `--widths 1,3|5,7` and an `experiment()` builder.
+  - Pairs and the McNemar test are named after the widths compared.
+  - A per-arm `duplicate_verified_findings` count.
+  - After the pilot, `WIDE_BUDGET` (see the deviation below).
+
+**Red runs.**
+- **Runner rotation.** `uv run pytest -q tests/evaluation/test_runner.py`: 4 failed with `TypeError: Experiment.__init__() got an unexpected keyword argument 'rotate_specialists'`:
+  - `test_rotating_specialists_take_the_journeys_in_turn_at_widths_five_and_seven`
+  - `test_two_rotated_specialists_finding_the_same_defect_count_it_once`
+  - `test_rotation_and_the_three_specialist_layout_are_exclusive`
+  - `test_rotation_is_recorded_and_changes_the_configuration_fingerprint`
+
+  After the change, the first one still failed. Its fake workers returned completed receipts with no report, which the runner rejects. That was a mistake in the test, and it was fixed there.
+- **Eval script.** `tests/evaluation/test_run_model_eval.py`: 3 failed:
+  - `test_widths_five_and_seven_rotate_specialists_and_one_and_three_keep_their_layout` (`AttributeError`, no `experiment`)
+  - `test_matched_pairs_are_named_after_the_widths_compared` (`TypeError`, no `widths` argument)
+  - `test_the_dry_run_at_widths_five_and_seven_counts_a_duplicate_finding_once` (`SystemExit: 2`, unknown `--widths`)
+
+  `test_only_the_two_preregistered_width_pairs_are_accepted` passed before the option existed, because argparse rejected the unknown flag. It now passes because argparse rejects any other choice.
+- **Wide budget.** `test_every_wide_worker_gets_a_whole_journeys_ceilings_and_the_trial_keeps_its_cost` failed with `assert 39 >= 64`.
+
+**Green.**
+- Evaluation tests: 61 passed.
+- Full suite at `a0fc482`: 671 passed, 58 skipped, 1 xfailed. ruff, format and mypy clean, after one E741 (a variable named `l` in the new test) was renamed.
+
+**Mutations.** Ten were applied and all ten were caught:
+- rotation ignored;
+- rotation off by one slot;
+- `>` instead of `>=` (width three under rotation);
+- rotation and the three-specialist layout allowed together;
+- rotation left out of the fingerprint;
+- duplicates not counted;
+- pairs still reading `agents-1`;
+- widths five and seven run without rotation;
+- wide arms given the 1-vs-3 budget;
+- wide trials given seven times the dollars.
+
+**Dry run (no cost).** Hidden manifest, one repetition, mocked provider:
+- 20 of 21 trials were reliable in each arm.
+- The only failures were the expected `invalid_report_evidence` from the mock's Cart script.
+- There was no infrastructure failure and no budget-exceeded receipt.
+
+**Pilot ($0.521).**
+- **Configuration:** fingerprint `c1950b73…` as preregistered.
+- **Cost:** *c* = $0.0868 per trial, so *R* = 3.
+- **Width seven:** only 1 of 3 trials was reliable. The runner had rejected 8 of 21 workers as `budget_exceeded` because they used 28 to 32 gateway actions against a 27- or 28-action share. Three journeys' action ceiling had been split seven ways. The worker isn't told that share, and the runner checks it only after the work is done.
+
+**Deviation.** Elad chose to match the wide arms on dollars. The trial's cost stays $0.60, split equally, and the action and token ceilings cover a whole journey per worker, as the 1-vs-3 design intended. This was recorded in the preregistration file under "Deviation after the pilot, before the study" and pushed as `7ec6cf1` before the first study trial.
+
+**Study.** Run `77e872d6…`, 2026-12-03 13:36–14:15 EST. All 126 trials were kept, with no reruns. The results, the four-width table and the claim audit are in `docs/MODEL_EVALUATION_WIDE.md#results`, and the aggregate is in `docs/results/model-eval-wide-hidden.json`.
+
+| | `agents-5` | `agents-7` |
+|---|---|---|
+| Seeded defects detected | 26/36 | 27/36 |
+| Matched pairs (exact McNemar) | p = 1.0 | |
+| Post-gate precision | 26/27 | 27/28 |
+| Published findings on clean trials | 0/27 | 0/27 |
+| Candidates on journey runs without the defect | 2/252 | 6/351 |
+| Duplicate verified findings | 11 | 23 |
+| Reliable trials | 56/63 | 56/63 |
+| Median trial time | 17.1 s | 17.9 s |
+| Spend per trial | $0.067 | $0.103 |
+
+**Predictions.** Every preregistered prediction held. The budget prediction's comparison between the widths had nothing to compare, because no journey failed with `cost_budget_exhausted`. No worker was discarded for its budget after the deviation.
+
+**Claim audit:**
+- 41 of 53 credited detections cite a page that plainly shows the defect;
+- 11 cite the Notebook-only cart;
+- 1 (`discount_applied_twice`) doesn't show its defect;
+- the `drops_last_result` symptom was credited to the wrong oracle three times.
+
+**A wording error, found after the study.** The preregistration called rotation the draft's "recommended option". That is true only of the worker counts. The draft also recommended rotating the extra workers by match group, ten or more repetitions, and an equal split of every resource. The results section says so.
+
+**Spend.** $10.74 for the study and $0.52 for the pilot, $11.26 in all. That equals the ledger's settled plus uncertain total, under the $15.00 cap. All live work: $17.52 of the $25 approved.
+
+**Docs.** The four-width results are now in:
+- `docs/FINAL_ASSESSMENT.md`;
+- `docs/COURSE_REQUIREMENTS.md`;
+- the README;
+- `docs/DEMO_PLAN.md`.
+
+Pointers were added in `docs/MODEL_EVALUATION.md` and `docs/PREREGISTRATION.md`. `docs/AGENT_ACTIVATION_LEDGER.md` was left alone: it tracks the isolated launch, where a live comparison is still blocked.
+
+**Checks.** On Python 3.12, with the results and docs in place: `uv run pytest -q` gave 672 passed, 58 skipped and 1 xfailed. `uv run ruff check .`, `uv run ruff format --check .` and `uv run mypy` were clean.
+
+**Human review.** None yet. Elad made the allocation and spend decisions and approved the deviation. Nobody has reviewed the code or the analysis.

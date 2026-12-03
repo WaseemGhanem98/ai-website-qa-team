@@ -1,6 +1,6 @@
 # Matched evaluation preregistration draft
 
-> **2026-12-03.** The real-model comparison of widths one and three was preregistered and run separately, within Elad's approved budget. See [MODEL_EVALUATION.md](MODEL_EVALUATION.md). This draft and its scripted reference are unchanged.
+> **2026-12-03.** The real-model comparison of widths one and three was preregistered and run separately, within Elad's approved budget. See [MODEL_EVALUATION.md](MODEL_EVALUATION.md). Widths five and seven were run later the same day with rotating specialists ([MODEL_EVALUATION_WIDE.md](MODEL_EVALUATION_WIDE.md)). That study lists where it departs from the wide-arm recommendation below. This draft and its scripted reference are unchanged.
 
 **Joint sign-off pending. Offline checks only.** No paid trials were run. The programmatic `src.evaluation.shop_session.baseline_shop(scratch)` prepares real isolated localhost shop instances for the deterministic comparison arm.
 

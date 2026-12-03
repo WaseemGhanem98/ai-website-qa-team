@@ -1,4 +1,4 @@
-"""Run the matched single- vs three-specialist comparison with a real model as the detector.
+"""Run a matched comparison of agent widths with a real model as the detector.
 
     uv run --offline --no-sync python -m scripts.run_model_eval ~/qa-private/manifest.json \\
         ~/qa-private/model-eval --key-file var/openai-api-key \\
@@ -6,12 +6,14 @@
 
     uv run --offline --no-sync python -m scripts.run_model_eval <public manifest> <out> --dry-run
 
-The design is preregistered in docs/MODEL_EVALUATION.md. Both arms use the same model,
-test plans, verifier and trial budget:
+Two width pairs are preregistered, each in its own run. Both arms of a pair use the same
+model, test plans, verifier and trial budget, split equally among the workers:
 
-- `agents-1`: one worker runs Login, Search and Cart one after another;
-- `agents-3`: three specialists, one per journey, run at the same time, each with a third
-  of the trial budget.
+- `--widths 1,3` (docs/MODEL_EVALUATION.md, the default): one worker runs Login, Search and
+  Cart one after another, against three specialists, one per journey, at the same time;
+- `--widths 5,7` (docs/MODEL_EVALUATION_WIDE.md): rotating specialists. Worker i takes
+  journey i mod 3, so width five runs Login, Search, Cart, Login, Search and width seven
+  adds Cart and Login. A defect two workers find counts once.
 
 A paid run sends requests to OpenAI `gpt-5.4-mini` through the ledger-capped live worker
 (ADR-012). Every request is reserved against the run cap before it is sent, so the run
@@ -57,6 +59,7 @@ from src.harnesses.openai_model import _MODEL
 
 JOURNEYS: tuple[Journey, ...] = ("login", "search", "cart")
 WIDTHS = (1, 3)
+WIDTH_PAIRS: dict[str, tuple[int, int]] = {"1,3": (1, 3), "5,7": (5, 7)}
 SEED = 20261203
 TRIAL_SECONDS = 600.0
 # Per-journey ceilings: the live worker's 16 turns, each reserving 32,000 input and 2,048
@@ -68,6 +71,18 @@ BUDGET = Budget(
     input_tokens=3 * _JOURNEY["input"],
     output_tokens=3 * _JOURNEY["output"],
     cost_microusd=3 * _JOURNEY["cost"],
+    seconds=TRIAL_SECONDS,
+)
+# Widths five and seven are matched on dollars: the same $0.60 per trial, split equally.
+# Their action and token ceilings cover a whole journey for every worker, up to seven, so
+# they never bind before the worker's own limits, as the 1-vs-3 design intended. The pilot
+# showed that three journeys' ceilings split seven ways (27 actions) discard finished
+# Login and Cart journeys (docs/MODEL_EVALUATION_WIDE.md, deviation).
+WIDE_BUDGET = Budget(
+    actions=7 * _JOURNEY["actions"],
+    input_tokens=7 * _JOURNEY["input"],
+    output_tokens=7 * _JOURNEY["output"],
+    cost_microusd=BUDGET.cost_microusd,
     seconds=TRIAL_SECONDS,
 )
 MAX_RUN_CAP = Decimal("20.00")
@@ -162,12 +177,13 @@ def _mock_worker(key_file: Path) -> WorkerFactory:
 # --- the trusted-side analysis ----------------------------------------------------------
 
 
-def paired(pairs: Sequence[tuple[bool, bool]]) -> dict[str, int]:
-    """Matched seeded trials: did width one and width three each find the defect?"""
+def paired(pairs: Sequence[tuple[bool, bool]], widths: tuple[int, int] = WIDTHS) -> dict[str, int]:
+    """Matched seeded trials: did the narrower and the wider arm each find the defect?"""
+    first, second = widths
     return {
         "both": sum(a and b for a, b in pairs),
-        "only_agents_1": sum(a and not b for a, b in pairs),
-        "only_agents_3": sum(b and not a for a, b in pairs),
+        f"only_agents_{first}": sum(a and not b for a, b in pairs),
+        f"only_agents_{second}": sum(b and not a for a, b in pairs),
         "neither": sum(not a and not b for a, b in pairs),
     }
 
@@ -194,6 +210,7 @@ class _Arm:
     unseeded_journeys: int = 0
     unseeded_candidates: int = 0
     requests: int = 0
+    duplicates: int = 0
 
     def __post_init__(self) -> None:
         self.per_defect: dict[str, Counter[str]] = {}
@@ -205,11 +222,13 @@ def _analyse(
     verdicts: list[TrialVerdict],
     records: list[JourneyRecord],
     scenarios: dict[str, tuple[str, ...]],
+    widths: tuple[int, int] = WIDTHS,
 ) -> tuple[dict[str, object], list[dict[str, object]]]:
     by_trial: dict[str, list[JourneyRecord]] = {}
     for record in records:
         by_trial.setdefault(record.trial_id, []).append(record)
-    arms = {f"agents-{w}": _Arm() for w in WIDTHS}
+    first, second = widths
+    arms = {f"agents-{w}": _Arm() for w in widths}
     found: dict[tuple[str, str], list[bool]] = {}
     claims: list[dict[str, object]] = []
     for verdict in verdicts:
@@ -222,6 +241,7 @@ def _analyse(
         arm.eligible += len(defects)
         detected = set(score.detected) if score is not None else set()
         arm.detected += len(detected & set(defects))
+        arm.duplicates += score.duplicates if score is not None else 0
         for defect in defects:
             counts = arm.per_defect.setdefault(defect, Counter())
             counts["trials"] += 1
@@ -259,12 +279,12 @@ def _analyse(
                     }
                 )
     pairs = [
-        (one, three)
+        (narrow, wide)
         for (scenario, arm_name), runs in found.items()
-        if arm_name == "agents-1"
-        for one, three in zip(runs, found.get((scenario, "agents-3"), []), strict=False)
+        if arm_name == f"agents-{first}"
+        for narrow, wide in zip(runs, found.get((scenario, f"agents-{second}"), []), strict=False)
     ]
-    counts = paired(pairs)
+    counts = paired(pairs, widths)
     runner_arms = result["arms"]
     assert isinstance(runner_arms, dict)
     summary_arms: dict[str, object] = {}
@@ -291,6 +311,7 @@ def _analyse(
                 for defect, c in sorted(arm.per_defect.items())
             },
             "journey_failures": dict(arm.failures),
+            "duplicate_verified_findings": arm.duplicates,
             "requests": arm.requests,
             "cost_microusd": runner["cost_microusd"],
             "uncertain_microusd": runner["uncertain_microusd"],
@@ -298,7 +319,7 @@ def _analyse(
             "p95_seconds": runner["p95_seconds"],
         }
     summary: dict[str, object] = {
-        "label": "AI model detector, matched widths 1 and 3, journey-level credit",
+        "label": f"AI model detector, matched widths {first} and {second}, journey-level credit",
         "mode": result["mode"],
         "provider": result["provider"],
         "model": result["model"],
@@ -311,7 +332,9 @@ def _analyse(
         "trial_budget": result["aggregate_trial_budget"],
         "arms": summary_arms,
         "paired_seeded": counts,
-        "paired_mcnemar_exact_p": mcnemar_exact(counts["only_agents_1"], counts["only_agents_3"]),
+        "paired_mcnemar_exact_p": mcnemar_exact(
+            counts[f"only_agents_{first}"], counts[f"only_agents_{second}"]
+        ),
     }
     return summary, claims
 
@@ -336,6 +359,26 @@ def _cap(text: str) -> int:
     return int(value * 1_000_000)
 
 
+def experiment(
+    manifest: Path, widths: tuple[int, int], *, repetitions: int, seed: int, live: bool
+) -> Experiment:
+    """Widths one and three keep the original layout; five and seven rotate specialists."""
+    return Experiment(
+        manifest=manifest,
+        journeys=JOURNEYS,
+        repetitions=repetitions,
+        seed=seed,
+        budget=WIDE_BUDGET if widths == (5, 7) else BUDGET,
+        provider="openai" if live else "mock",
+        model=_MODEL,
+        configuration=_configuration(),
+        arms=Arms(widths=widths),
+        specialize_three=widths == (1, 3),
+        rotate_specialists=widths == (5, 7),
+        mode="live_model" if live else "offline_fixture",
+    )
+
+
 async def evaluate(
     manifest: Path,
     output: Path,
@@ -346,6 +389,7 @@ async def evaluate(
     run_cap_microusd: int,
     worker: WorkerFactory,
     live: bool,
+    widths: tuple[int, int] = WIDTHS,
 ) -> dict[str, object]:
     digest = manifest_hash(manifest)
     scenarios = {s.id: s.defects for s in load_manifest(manifest).scenarios}
@@ -356,19 +400,7 @@ async def evaluate(
         verdicts.append(verdict)
         print(f"trials finished: {len(verdicts)}", file=sys.stderr, flush=True)
 
-    experiment = Experiment(
-        manifest=manifest,
-        journeys=JOURNEYS,
-        repetitions=repetitions,
-        seed=seed,
-        budget=BUDGET,
-        provider="openai" if live else "mock",
-        model=_MODEL,
-        configuration=_configuration(),
-        arms=Arms(widths=WIDTHS),
-        specialize_three=True,
-        mode="live_model" if live else "offline_fixture",
-    )
+    plan = experiment(manifest, widths, repetitions=repetitions, seed=seed, live=live)
     _outside_repository(Path(tempfile.gettempdir()), "scratch_inside_repository")
     with tempfile.TemporaryDirectory(prefix="qa-model-eval-") as directory:
         scratch = _outside_repository(Path(directory), "scratch_inside_repository")
@@ -379,10 +411,10 @@ async def evaluate(
             worker=worker,
             log=records,
         )
-        result = await run_experiment(experiment, prepare, output, on_trial=observe)
+        result = await run_experiment(plan, prepare, output, on_trial=observe)
     if result["manifest_sha256"] != digest:
         raise RuntimeError("manifest_changed")
-    summary, claims = _analyse(result, verdicts, records, scenarios)
+    summary, claims = _analyse(result, verdicts, records, scenarios, widths)
     run = output / str(result["run_id"])
     for name, payload in (("claims.json", claims), ("analysis.json", summary)):
         with (run / name).open("x", encoding="utf-8") as handle:
@@ -401,6 +433,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--ledger", type=Path)
     parser.add_argument("--run-cap-usd", default="1.00")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--widths", choices=list(WIDTH_PAIRS), default="1,3")
     args = parser.parse_args(argv)
     output = _outside_repository(args.output, "output_inside_repository")
     cap = _cap(args.run_cap_usd)
@@ -436,6 +469,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     run_cap_microusd=cap,
                     worker=worker,
                     live=not args.dry_run,
+                    widths=WIDTH_PAIRS[args.widths],
                 )
             )
         except Exception as error:

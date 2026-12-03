@@ -155,3 +155,5 @@ The pilot and the study together settled 4,666,920 input and 216,149 output toke
 4. Mapping trials back to scenarios for the paragraph on unreliable trials used the runner's reproducible order: seed `20261203`, replayed on the trusted side.
 
 **Limits of these results.** The limits listed in advance still apply: journey-level credit, a Cart plan tuned on one defect, small samples, a fixed control vocabulary, and a path that is not the isolated launch. Three repetitions on 21 scenarios can show large effects only. The model ran with its default sampling, so another run would differ in detail.
+
+**Later.** Widths five and seven were run afterwards with rotating specialists, on the same manifest, plans and trial budget in dollars: [MODEL_EVALUATION_WIDE.md](MODEL_EVALUATION_WIDE.md).
