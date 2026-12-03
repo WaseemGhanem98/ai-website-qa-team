@@ -689,6 +689,29 @@ def test_each_screenshot_caption_comes_before_its_image_and_links_to_full_size()
         assert f'<a href="{src}"' in figure, "screenshot does not open at full size"
 
 
+def test_the_oracle_screenshot_leads_when_the_replay_differs_from_the_oracle_scenario():
+    # Live AI run, 2026-12-03: the model added a notebook too, so the replay screenshot
+    # showed Total $18.50 beside "Expected $24.00, Observed $12.00", which come from the
+    # oracle's own mug-only check. The oracle's screenshot matches those numbers, so it leads.
+    from frontend.web.app import _report_body
+
+    finding = _verified()
+    shot = finding["verifier_evidence"][0]
+    finding["verifier_evidence"] = [shot, {**shot, "path": "v/6/006-oracle-failure.png"}]
+    job = {"id": "a" * 32, "state": "COMPLETED"}
+    page = _report_body(job, {"verified": [finding], "unresolved": []})
+    figures = re.findall(r'<figure class="(\w+)">(.*?)</figure>', page)
+    assert [
+        (kind, re.search(r"<figcaption>(.*?)</figcaption>", body).group(1))
+        for kind, body in figures
+    ] == [
+        ("lead", "Verifier screenshot"),
+        ("thumb", "Verifier replay of the detector&#x27;s steps"),
+        ("thumb", "Detector screenshot"),
+    ]
+    assert "006-oracle-failure.png" in figures[0][1] and "005-replay.png" in figures[1][1]
+
+
 def test_the_detector_claim_is_labeled_in_plain_words():
     from frontend.web.app import _report_body
 

@@ -1980,6 +1980,8 @@ Runs 5–7 showed `VERIFYING` and then "1 confirmed problem", expected `Total: $
 - call ids are not paired: caught;
 - extra output items are accepted: first missed. A case with a function call plus a text message was added to `test_any_other_responses_reply_is_refused`, and the mutation was then caught (34 passed without it).
 
-**Checks** (macOS, Python 3.12): full suite 640 passed, 58 skipped, 1 xfailed; ruff, ruff format (233 files) and mypy (85 files) clean.
+**A page fix the live runs exposed.** Under journey-oracle credit, the verifier replays the detector's steps and then runs the oracle's own scenario in a fresh browser. The scripted detector's steps match the Cart oracle's, so the two screenshots agreed. The model added a notebook as well, so the lead "Verifier screenshot" (the replay) showed `Total: $18.50` beside "Expected: Total: $24.00, Observed: Total: $12.00", which come from the oracle's mug-only check (job `1e59ac938c01`). The page now leads with the oracle's failure screenshot, which shows those numbers, and captions the replay "Verifier replay of the detector's steps". Red: `test_the_oracle_screenshot_leads_when_the_replay_differs_from_the_oracle_scenario` failed on the order and caption; green: `tests/frontend` 140 passed. Removing the oracle-first ordering and removing the replay caption were each caught.
+
+**Checks** (macOS, Python 3.12, after the page fix): full suite 641 passed, 58 skipped, 1 xfailed; ruff, ruff format (233 files) and mypy (85 files) clean. Before the page fix: 640 passed.
 
 **Human review.** None yet. Elad approved the spend and the key, and slept through the runs.

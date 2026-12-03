@@ -1058,10 +1058,24 @@ def _figures(job_id: str, number: int, finding: dict[str, Any]) -> str:
     shown = [
         (index, who, ref) for index, (who, ref) in enumerate(_evidence(finding)) if _shown(ref)
     ]
-    shown.sort(key=lambda item: item[1] != "Verifier")  # stable: report order within each
+    # Verifier first, and within it the oracle's own failure screenshot: it shows the state
+    # the expected and observed values come from. The replay of the detector's steps can
+    # differ (a model may add other items), so it follows under its own caption.
+    shown.sort(
+        key=lambda item: (
+            item[1] != "Verifier",
+            not str(item[2].get("path", "")).endswith("-oracle-failure.png"),
+        )
+    )  # stable: report order otherwise
     figures = []
     for position, (index, who, ref) in enumerate(shown):
         lead = position == 0 and who == "Verifier"
+        replay = who == "Verifier" and str(ref.get("path", "")).endswith("-replay.png")
+        caption = (
+            "Verifier replay of the detector's steps"
+            if replay and not lead
+            else f"{who} screenshot"
+        )
         src = f"/jobs/{escape(job_id)}/findings/{number}/evidence/{index}"
         hint = (
             '<p class="hint">Top left of the page, at full size. '
@@ -1072,7 +1086,7 @@ def _figures(job_id: str, number: int, finding: dict[str, Any]) -> str:
         # The caption goes first, so it cannot read as the heading of the next screenshot.
         figures.append(
             f'<figure class="{"lead" if lead else "thumb"}">'
-            f"<figcaption>{who} screenshot</figcaption>"
+            f"<figcaption>{escape(caption)}</figcaption>"
             f'<a href="{src}"><img alt="{who} screenshot {escape(Path(str(ref["path"])).name)}" '
             f'src="{src}"></a>{hint}</figure>'
         )
