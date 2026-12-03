@@ -123,7 +123,7 @@ Only if step 6 of December 3 was done and time allows. It makes paid calls to Op
 
 **Say:** here a real model chose the steps, from a general cart test plan, with no expected values. The verifier and the gate are the same as before, so its claim counts only once a fresh browser reproduces it. We tuned that plan on this seeded shop, so this is a demonstration, not a detection rate. On the clean shop, one of three runs raised a false alarm, and the verifier rejected it.
 
-**Watch out:** a model's choices vary. If it reports a pass, say so and start one more check; in three seeded runs on 2026-12-03 it found the bug each time.
+**Watch out:** a model's choices vary. If it reports a pass, say so and start one more check; in five seeded runs with this plan on 2026-12-03 it found the bug each time. A 64-second recording of this segment is `var/demo-recording/ai-model-segment.mp4` on the machine it was recorded on. It is not in git.
 
 **If it fails:** read out the error. `ai_key_file_*` errors name the key file. `provider_request_failed` means OpenAI refused the call. Then show the "First live AI-model runs" table in the development log.
 
