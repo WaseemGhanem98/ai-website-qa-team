@@ -2183,3 +2183,31 @@ Pointers were added in `docs/MODEL_EVALUATION.md` and `docs/PREREGISTRATION.md`.
 **Checks.** On Python 3.12, with the results and docs in place: `uv run pytest -q` gave 672 passed, 58 skipped and 1 xfailed. `uv run ruff check .`, `uv run ruff format --check .` and `uv run mypy` were clean.
 
 **Human review.** None yet. Elad made the allocation and spend decisions and approved the deviation. Nobody has reviewed the code or the analysis.
+
+## Demo rehearsal on main at `17933c2` (2026-12-03)
+
+**Specification.** Elad asked whether everything was ready for the December 4 demo, then asked to record the rehearsal, as #97 did for `66282a1`.
+
+**Ran** (macOS, Python 3.12.12, clean worktree at `17933c2`, after #106). That commit's tree is identical to #106's head `d0fcb18`.
+- `scripts.demo_check`: 19 passed, 1 skipped (the Linux parent-death test). The seeded gate verified `cart.total_reflects_quantity`, and the clean gate gave `not_reproduced`. In the main checkout, where the demo apps run, it gave the same results in 24.5 s. It reported a dirty worktree there only because of the untracked `.claude/` and `.serena/` folders.
+- `scripts.demo_pipeline`: the same gates. The clean report lists the detector's claim under "Rejected by the verifier".
+- `scripts.demo_escalation`: approve, deny and expire each behaved as the run sheet says.
+- Full suite on `d0fcb18`: 672 passed, 58 skipped, 1 xfailed. ruff, ruff format (241 files) and mypy (86 files) clean.
+- The running stacks (`./start.sh` on 8000–8003, Oscar on 8010–8013) answered 200 at `/login`. #106 changed no application code, so they were not restarted.
+
+**Not done.**
+- The live walkthrough. It is the presenter's run-through on the presentation laptop.
+- `demo_check --isolated`, which needs the Ubuntu host.
+- The optional AI-model segment, which makes paid calls.
+
+**Changes.**
+- New `docs/results/2026-12-03-demo-rehearsal-17933c2.txt`, with temporary paths replaced by `<tmp>`.
+- `DEMO_PLAN.md`: the last-rehearsal line and the suite counts.
+- `DEMO_RUN_SHEET.md`:
+  - the receipt link and the timing source;
+  - a new line in the assessment minute giving the matched model results at all four widths (#104, #106);
+  - the "not done" list, which still named the matched model comparison and the outside-user session, both done.
+
+**Checks.** On Python 3.12 on this branch: `uv run pytest -q` gave 672 passed, 58 skipped and 1 xfailed. `uv run ruff check .`, `uv run ruff format --check .` (241 files) and `uv run mypy` (86 files) were clean.
+
+**Human review.** None yet.
