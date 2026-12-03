@@ -1906,3 +1906,36 @@ The completed-job case was added before the stylesheet was written.
 **What this does not show.** It is not arbitrary-URL support. The controls and checks were written for Oscar's pages. Oscar has no planted defect, so this run shows no false alarm on real code, not detection on real code.
 
 **Human review.** None yet.
+
+## Opt-in AI-model detector for the local demo (ADR-012)
+
+**Specification.** Elad asked for "a full working version with ai model too" before the December 4 demo and approved the engineering decisions, deciding the joint ones while Waseem is away. `./start.sh --ai-model` runs the existing team harness (`AgentHarness`, `TeamAgentWorker`) with OpenAI `gpt-5.4-mini-2026-03-17` on the benchmark shop:
+- `src/harnesses/live_openai.py`: `LiveOpenAIModel`, a subclass of the mock-only `OpenAIModel` that sends to the real endpoint. The key comes from an owner-only, one-line file, following symlinks to check the real file's mode. Each call reserves 32,000 input and 512 output tokens at the existing conservative rate card ($1 and $5 per million, above the $0.75 and $4.50 list price). A request whose JSON plus 2,000 tokens of framing could exceed the reservation is refused before sending.
+- `src/harnesses/live_shop.py`: `live_factory`, which wraps the model in `BudgetedModel` with a per-check account and a total-cap run account in the durable ledger. Limits: 12 turns, 10 actions. Label: "AI model: OpenAI gpt-5.4-mini".
+- API: `QA_SHOP_DETECTOR=ai-model` (shop only). It checks the key file at startup and passes the worker only its path and the caps. Jobs stay non-retryable.
+- Launcher: `--ai-model`, `--ai-key-file` (default `var/openai-api-key`), `--ai-job-cap-usd` (0.25), `--ai-total-cap-usd` (2.00), with caps in [$0.01, $20] and the per-check cap no larger than the total. It refuses Oscar, and names the key file and how to fix it before starting anything.
+- Web: the mode line and "Where the result comes from" say an AI model ran, the job page shows the model spend, and jobs get 90 s.
+- The model id and list price were checked against OpenAI's model page and announcement on 2026-12-02.
+
+**Test-first.**
+- Red: `uv run pytest -q tests/harnesses/test_live_model.py`, a collection error (`ModuleNotFoundError: src.harnesses.live_openai`) for all 22 tests.
+- Two failures after the first implementation came from the tests, and were fixed in the tests:
+  - `test_an_ai_model_job_finds_the_seeded_cart_bug_and_the_verifier_confirms_it` wrote detector artifacts outside the directory the shared `verifier()` helper reads, so no finding was verified;
+  - the first total-cap test configured a per-check cap above the total, which the factory rightly refuses (`invalid_ai_caps`). It became `test_the_total_cap_counts_spend_across_checks`: the first check's spend leaves too little for the second check's first reservation, which fails with `insufficient_budget` and sends nothing.
+- `test_the_job_page_shows_what_the_model_spent` was added after the spend line was written, so it has no red run.
+- Green: 23 passed.
+
+**Mutations,** each caught:
+- removing the request-size refusal: 1 failure;
+- removing the owner-only check: 4 failures;
+- passing the model to the harness without `BudgetedModel`: 2 failures.
+
+**Checks** (macOS, Python 3.12).
+- Full suite: 629 passed, 58 skipped, 1 xfailed. The five extra skips are the Oscar live modules; Oscar is not installed in this worktree.
+- ruff, ruff format (233 files) and mypy (85 files): clean.
+
+**Live run.** None yet. All tests replace the provider with `httpx.MockTransport`, and no request reached OpenAI. A live run needs a new key from Elad (the leaked keys must not be used) and his explicit approval of the provider, model and caps.
+
+**What this does not show.** It is not the isolated production launch. The worker process reads the key, nothing restricts its egress to OpenAI, and spend is metered by our rate card rather than reconciled with OpenAI's usage records. No result here says how well the model detects defects; that needs repeated runs.
+
+**Human review.** None yet.

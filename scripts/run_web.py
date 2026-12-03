@@ -70,7 +70,8 @@ def _parse(argv: Sequence[str] | None, environ: Mapping[str, str]) -> argparse.N
         help="comma-separated; defaults to every journey QA_BENCHMARK_KIND runs",
     )
     parser.add_argument("--secure-cookies", action="store_true")
-    parser.set_defaults(kind=kind)
+    detector = "ai-model" if environ.get("QA_SHOP_DETECTOR") == "ai-model" else "scripted"
+    parser.set_defaults(kind=kind, detector=detector)
     parser.add_argument("--operators", type=Path, help="JSON file: username -> API bearer token")
     return parser.parse_args(argv)
 
@@ -114,6 +115,7 @@ def _create(args: argparse.Namespace) -> FastAPI:
         operator_tokens=_operators(args.operators),
         controls=site_controls(args.kind),
         site_name=site_name(args.kind),
+        detector=args.detector,
     )
 
 

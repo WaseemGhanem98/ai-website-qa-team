@@ -40,6 +40,34 @@ uv run python -m scripts.setup_oscar
 
 Oscar mode runs the Cart journey only. Its controls, checks and oracles in `benchmark/oscar/` were written for Oscar's pages, so this is still a scripted, site-specific run, not arbitrary-URL support. Nothing in Oscar is changed to plant a defect, so the expected result is "No problem confirmed". A finding here would be a real Oscar bug, or a false alarm by the tool.
 
+## Run with an AI model (paid, opt-in)
+
+`--ai-model` replaces the scripted detector with OpenAI `gpt-5.4-mini-2026-03-17` on the benchmark shop. The model gets the journey's objective and the shop's named controls, chooses which to use, and reports a pass or a bug candidate. The independent verifier then replays any claim in a fresh browser, as it does for the scripted detectors ([ADR-012](docs/DECISIONS.md)).
+
+1. Create a new OpenAI API key for this project. Never reuse a key that has been pasted into chat, email or a repository. Copy it, then save it without it entering your shell history:
+
+   ```bash
+   pbpaste > var/openai-api-key
+   ```
+
+   ```bash
+   chmod 600 var/openai-api-key
+   ```
+
+2. Start the app with the seeded Cart defect:
+
+   ```bash
+   ./start.sh --ai-model --seed-cart
+   ```
+
+   The launcher refuses to start if the file is missing, shared with other users or not a single line.
+
+**Spending.** The defaults are $0.25 per check and $2.00 in total (`--ai-job-cap-usd`, `--ai-total-cap-usd`, at most $20). Before each call, its worst case (32,000 input tokens at $1 per million and 512 output tokens at $5 per million, about $0.035) is reserved in the budget ledger in `var/qa.sqlite3`. A check that would exceed either cap stops before the call. Calls are settled at that rate card, which is above OpenAI's list price of $0.75 and $4.50, so the ledger overstates spend. The job page shows each check's spend. Restarting with the same total cap keeps counting against it.
+
+**What is sent to OpenAI:** the system prompt, the journey's objective, the control names and the text of the benchmark pages the model observes (synthetic data). The key travels only in the request header. The test password is never offered to the model, and the model has no way to choose a URL.
+
+**Limits.** This is a demonstration path on your own machine. The worker process reads the key, and nothing restricts its network to OpenAI, so it is not the isolated launch described in [FIRST_MODEL_LAUNCH_READINESS.md](docs/FIRST_MODEL_LAUNCH_READINESS.md), which is still not ready. Spend is metered by our rate card, not reconciled with OpenAI's usage records. A model's choices vary between runs, so one run is not an evaluation. The Oscar shop still uses the scripted detector.
+
 ## Run the supported offline demo
 
 Use the protected `main` branch for development and the offline demo. [PR #67](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/67) consolidated the supported implementation. From the repository root, with Python 3.12, uv and a working Chromium sandbox:
