@@ -116,3 +116,89 @@ Recorded on 2026-12-03, before the first study trial. The preregistered sections
 - The configuration fingerprint doesn't include the budget, so it is unchanged. Each run records its budget in `run.json`.
 
 Nothing else changes: model, plans, worker limits, credit, allocation, analysis, seed, cap and number of repetitions. No prediction is changed; the budget prediction is about cost and still stands.
+
+## Results
+
+Run `77e872d6…`, 2026-12-03 13:36–14:15 EST. It used the configuration fingerprint `c1950b73…` and the hidden manifest `f1fb1e8c…`, three repetitions, and the dollar-matched budget from the deviation. All 126 trials were kept, with no reruns. The aggregate is in [results/model-eval-wide-hidden.json](results/model-eval-wide-hidden.json). Trial receipts and claims stay private.
+
+The four widths below share the manifest, model, plans, verifier, credit and $0.60 trial cost budget. The `agents-1` and `agents-3` columns come from [MODEL_EVALUATION.md](MODEL_EVALUATION.md#results), a run about three hours earlier, so they are matched with the new arms on scenario but not on time.
+
+| | `agents-1` | `agents-3` | `agents-5` | `agents-7` |
+|---|---|---|---|---|
+| Seeded defects detected | 24/36 (67%) | 26/36 (72%) | 26/36 (72%) | 27/36 (75%) |
+| Post-gate precision | 24/25 | 26/26 | 26/27 | 27/28 |
+| Clean trials with a published finding | 0/27 | 0/27 | 0/27 | 0/27 |
+| Candidates, journey runs with the seeded defect | 25/36 (69%) | 26/35 (74%) | 38/56 (68%) | 51/81 (63%) |
+| Candidates, journey runs without one | 3/149 (2%) | 2/146 (1%) | 2/252 (1%) | 6/351 (2%) |
+| Duplicate verified findings (counted once) | — | — | 11 | 23 |
+| Reliable trials | 59/63 | 55/63 | 56/63 | 56/63 |
+| Flake rate, 95% upper bound | 0.139 | 0.217 | 0.199 | 0.199 |
+| Journey failures | 3 invalid evidence, 1 malformed reply | 3 invalid evidence, 5 malformed replies | 5 invalid evidence, 2 malformed replies | 8 invalid evidence, 1 malformed reply |
+| Median / 95th percentile trial time | 32.6 / 41.2 s | 17.0 / 20.3 s | 17.1 / 22.9 s | 17.9 / 22.5 s |
+| Model requests per trial | 28.1 | 28.1 | 45.7 | 67.3 |
+| Spend per trial, holds included | $0.044 | $0.047 | $0.067 | $0.103 |
+| Spend per detected defect | $0.116 | $0.113 | $0.163 | $0.241 |
+
+**Matched pairs, `agents-5` against `agents-7`.** Both arms found the defect in 25 pairs, only `agents-5` in 1, only `agents-7` in 2, and neither in 8. Exact McNemar p = 1.0.
+
+**Per defect** (detected / trials, widths 1, 3, 5, 7):
+
+| Defect | 1 | 3 | 5 | 7 |
+|---|---|---|---|---|
+| `cart.discount_applied_twice` | 1/3 | 0/3 | 0/3 | 1/3 |
+| `cart.negative_quantity_accepted` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `cart.not_persisted` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `cart.remove_wrong_item` | 3/3 | 2/3 | 3/3 | 2/3 |
+| `cart.total_ignores_quantity` (plan tuned on it) | 3/3 | 3/3 | 3/3 | 3/3 |
+| `login.logout_keeps_session` | 0/3 | 0/3 | 0/3 | 1/3 |
+| `login.valid_rejected` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `login.wrong_password_accepted` | 0/3 | 3/3 | 2/3 | 2/3 |
+| `search.case_sensitive` | 2/3 | 3/3 | 3/3 | 3/3 |
+| `search.drops_last_result` | 0/3 | 0/3 | 0/3 | 0/3 |
+| `search.empty_query_error` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `search.no_results_message_missing` | 3/3 | 3/3 | 3/3 | 3/3 |
+
+**Predictions:**
+- **No difference between the wide arms: held.** p = 1.0.
+- **At least as good as three specialists: held.** 26 and 27 of 36, against 26.
+- **The gate still holds: held.** No clean trial published a finding. 0.8% and 1.7% of journey runs without the seeded defect raised a candidate, and the gate rejected all 8 of those candidates.
+- **Faster than one agent: held.** Medians were 17.1 s and 17.9 s, against 32.6 s.
+- **Cost grows with width: held.** $0.067 and $0.103 per trial, against $0.047.
+- **The budget will rarely bind: held, with nothing to compare.** No journey in either arm failed with `cost_budget_exhausted`. So the second half of the prediction, more such failures at width seven than at five, had nothing to compare. The three uncertain holds are the three malformed replies themselves, and those journeys failed on the reply, not on the budget.
+
+**What it shows:**
+- **Wider teams didn't find significantly more.** Descriptively, detection rose from 67% at one agent to 75% at seven. That is a difference of one to three defects out of 36, which three repetitions can't tell apart from noise. `agents-5` and `agents-7` found the same defects in 33 of 36 matched pairs.
+- **Redundancy mostly bought duplicates and cost.** The wide arms verified 11 and 23 findings that another worker in the same trial had already found. Spend per detected defect rose from $0.11 at widths one and three to $0.16 at five and $0.24 at seven. At this budget, three specialists remain the cheapest way to get the shortest trial time.
+- **Per journey run, the model behaved the same at every width.** Candidates were raised on 63–74% of runs with the seeded defect and on 1–2% of runs without one. A wider trial gives more runs, so it raises more candidates in total, and the gate kept every false one out.
+- **The extra tries reached two defects nobody else did.** Only `agents-7` was credited with `login.logout_keeps_session` (1/3). `login.wrong_password_accepted`, which split 0/3 against 3/3 between widths one and three, was found 2/3 at both five and seven. Its cause is still unknown.
+- **One defect is never found.** No arm was credited with `search.drops_last_result`. Its symptom ("No products found for 'Ceramic'") was cited three times in this run, and the gate credited it to the case-sensitivity oracle each time. That is the wrong finding in each arm's precision.
+
+**Claim audit.** As in the 1-vs-3 study, each claim is the page observation the model cited. I read the cited pages for the 53 credited detections. The judgements are mine, not a measurement.
+- **41 cite a page that plainly shows the defect.** These are:
+  - totals of -$5.50;
+  - an $18.50 total that ignores the quantity;
+  - the login error after valid credentials;
+  - "Signed in as qa-user" after the wrong password or the logout;
+  - "No products found for 'mug'" or "'MUG'";
+  - `Internal Server Error` on an empty search;
+  - a no-match search with no message.
+- **11 cite the Notebook-only cart at $6.50** (6 for `cart.not_persisted`, 5 for `cart.remove_wrong_item`). That is consistent with either defect.
+- **1 doesn't show its defect.** The `cart.discount_applied_twice` credit cites a cart at $30.50 with no discount, after a quantity error. Journey-level credit gave it the defect.
+
+These proportions match the 1-vs-3 audit (38, 11 and 1 of 50).
+
+**Spend.**
+- **This study:** $10.74 ($10.61 settled plus $0.13 in three uncertain holds).
+- **Pilot:** $0.52.
+- **Ledger total:** $11.26, which matches the ledger exactly and is under the $15.00 cap.
+- **All live-model work to date:** $17.52 of the $25 Elad approved.
+
+**Deviations:**
+- **Action and token ceilings.** These were changed after the pilot and before the study (see above).
+- **Prediction wording.** The budget prediction's comparison had no events to compare.
+- **Departures from the draft recommendation.** [PREREGISTRATION.md](PREREGISTRATION.md#wide-arm-allocation-recommendation-for-joint-review) recommended the same 2/2/1 and 3/2/2 worker counts. It also recommended three things this study didn't do:
+  - rotating which journey gets the extra workers by match group;
+  - at least ten repetitions;
+  - splitting every budget resource equally.
+
+  This study instead kept the extra workers on Login and Search at width five and on Login at width seven, ran three repetitions within the approved spend, and split only dollars. The Question section above calls rotation that draft's "recommended option", which is true only of the counts. The draft also asked both owners to choose the layout. Elad chose it alone while Waseem is away.
