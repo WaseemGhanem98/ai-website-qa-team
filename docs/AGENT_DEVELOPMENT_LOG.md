@@ -2283,3 +2283,58 @@ Everything else matched the sheet: the pipeline (8.2 s), the lifecycle tests (14
 - The running demo stacks still serve the old stylesheet. They pick this up only after a restart.
 
 **Human review.** None yet.
+
+## Take over Waseem's open work and audit the final claims (2026-12-03)
+
+**Specification.** Elad asked whether the project was ready to submit. He then asked to fix everything and take over Waseem's work, and to leave the OpenAI key alone.
+
+**Audit of the final claims.** Every headline number in `FINAL_ASSESSMENT.md` and `COURSE_REQUIREMENTS.md` was recomputed from `docs/results/model-eval-hidden.json` and `model-eval-wide-hidden.json`:
+- seeded defects detected: 24, 26, 26 and 27 of 36, with exact McNemar p = 0.6875 and 1.0;
+- clean trials: 0 published findings on 108. Candidates on unseeded journeys: 3, 2, 2 and 6, which make 13, all rejected;
+- reliable trials: 59, 55, 56 and 56 of 63;
+- median trial time: 32.6 s and 17.0 s;
+- spend per trial, holds included: $0.044, $0.047, $0.067 and $0.103. Study totals: $5.74 and $10.74;
+- decoder refusals: 6 of 3,539 and 3 of 7,116.
+
+All matched. One figure was stale: the cost row of `COURSE_REQUIREMENTS.md` still said $6.26 of $10. It now says $17.53 of $25. That adds the $0.0139 smoke check of the demo stack from the run-through record, which also makes the assessment's $17.52 into $17.53.
+
+**ADR-012 review, by Elad's agent, for Elad.** The code was checked against the ADR's text:
+- The key comes from an owner-only file, and the API passes the path. The key goes only into the Authorization header.
+- The model can call only the tools it was offered (`unknown_tool`).
+- Each call reserves 32,000 input and 2,048 output tokens at the conservative card (1 and 5 micro-USD a token), which is 42,240 micro-USD, before the request.
+- A request whose JSON could exceed 32,000 tokens is refused before it is sent.
+- The decoder accepts exactly one function call from a completed reply of the pinned model.
+
+One finding, reproduced. The size check runs inside the reserved call, after the reservation is marked sent. A request refused for size therefore keeps a full uncertain hold, about $0.042, although nothing was sent. A scratch script made one oversized call through `BudgetedModel`: 0 requests were sent, and `ledger.totals(account)` returned `(42240, 42240)`.
+- It errs toward overcounting.
+- Neither study hit it. No `model_request_too_large` appears among their journey failures. Their uncertain holds (1, 5, 2 and 1) match their malformed provider replies one for one.
+- It is not fixed the night before the demo. It is recorded as the strict xfail `test_a_request_refused_before_sending_holds_no_budget` in `tests/harnesses/test_live_model.py`.
+
+**Red.** With the xfail marker removed: 1 failed, `assert (42240, 42240) == (0, 0)`. With it: 1 xfailed.
+
+**Status changes.**
+- `WASEEM_REMAINING_WORK.md` now says what happened to each item. Open: the broker's joint review, the Linux zero-skip rehearsal, which needs Waseem's Ubuntu host, and his reflection.
+- `FINAL_ASSESSMENT.md` (review item) and ADR-012 say Elad took over the review, and that a human review is still owed.
+- GitHub issues:
+  - #1, #3, #6, #7 and #10 were closed, each with a status comment that names its evidence;
+  - #5 stays open, because no real production CLI has run;
+  - #12 stays open for the demo and both reflections;
+  - #11, Elad's, stays open for the OS-level egress review.
+- An email to the instructor is drafted in Elad's Gmail, not sent. It records the verbal spec approval and names the two departures: a fake production executable instead of a Codex CLI run, and three repetitions instead of at least ten.
+
+**Not done, and why.**
+- **Reflections:** each member writes his own, and an agent does not.
+- **A real production CLI run, or ten repetitions:** each needs approvals that were not given. The CLI run needs Linux isolation and its own approval. Ten repetitions would need paid spend beyond the $25 approved.
+- **The broker's joint review:** a human review.
+- **The OpenAI key:** left alone, as Elad asked.
+
+**Checks** (macOS, Python 3.12.12, on this branch before it was rebased onto #109).
+- `uv run pytest -q`: 672 passed, 58 skipped, 2 xfailed. The second xfail is the new one.
+- `uv run ruff check .`, `uv run ruff format --check .` (241 files) and `uv run mypy` (86 files): clean.
+
+**Demo stacks.** #109 was merged as `1d30482`, at Elad's choice, before the demo. The main checkout was fast-forwarded, and the three stacks were restarted with their run-sheet commands.
+- All three serve the new stylesheet, and the demo account signs in on each.
+- Each kept its data: 8003 and 8013 have no checks, and 8023 still lists `74f0a6e3ef25`.
+- `scripts.demo_check` on `1d30482`: 19 passed and 1 skipped. The seeded gate verified `cart.total_reflects_quantity`, and the clean gate gave `not_reproduced`.
+
+**Human review.** None yet.
