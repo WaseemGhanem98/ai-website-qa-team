@@ -2053,3 +2053,33 @@ To explain the unreliable trials and the 0/3 against 3/3 split on `login.wrong_p
 **Checks** (macOS, Python 3.12): full suite 659 passed, 58 skipped (the Oscar live modules; Oscar is not installed in this worktree), 1 xfailed; ruff, ruff format (240 files) and mypy (86 files) clean.
 
 **Human review.** None yet. Elad approved the spend and asked for the work; nobody has reviewed the code or the analysis.
+
+## Bring the security gaps list and trust card up to date (2026-12-03)
+
+**Specification.** While writing the status comment on #11, the agent found that the "Not covered" list in `docs/SECURITY_EVIDENCE.md` still named three gaps that have since been closed:
+- concurrent budget enforcement;
+- human approval expiry ("escalation is not built yet");
+- artifact access control ("no artifact-serving endpoint yet").
+
+It also found two other claims out of date:
+- The trust card said "There are no production accounts, provider keys or real purchases" and "The live provider boundary remains blocked". Both predate the opt-in AI-model detector (#103).
+- `docs/COURSE_REQUIREMENTS.md` said there was no artifact hashing, but evidence screenshots are hash-checked.
+
+Elad asked for the fix.
+
+**Changes (docs only).**
+- `docs/SECURITY_EVIDENCE.md`: a new "Covered since" section names the tests that now cover each closed gap. The "Not covered" list keeps what is still open:
+  - a real model on a hostile page;
+  - OS-level egress, including the live AI path's worker reading its key with no egress restriction;
+  - artifact retention.
+- `docs/BOUNDARY_OF_TRUST.md`:
+  - The summary separates the isolated launch, still blocked, from the opt-in live path.
+  - The Provider → ledger row describes how that live path is confined (key path not key, pinned model, reserve before send, per-check and total caps, rate-card settlement) and what it lacks (provider egress restriction, reconciliation with provider records).
+  - The blast radius now lists the one provider key.
+- `docs/COURSE_REQUIREMENTS.md`: the shared-state row now says what is hash-checked.
+
+Every test named was found on main by name and read before being cited. The live path's claims were checked against `src/harnesses/budgeted_model.py`, `live_shop.py` and the names of the tests in `tests/harnesses/test_live_model.py`.
+
+**Checks.** `uv run pytest -q tests/security`: 16 passed, which backs the "all 16 still pass on main" line. There is no behaviour change, so there was no red run.
+
+**Human review.** None yet.

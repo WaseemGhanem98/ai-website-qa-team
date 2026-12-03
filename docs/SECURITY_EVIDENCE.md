@@ -32,12 +32,26 @@ The first run had 3 failures out of 16:
 2. **Secrets leaked through action-result URLs.** A reflected canary appeared in `ActionResult.url` sent to the agent. The log was already redacted, but this field was not. Fix: the URL is redacted the same way as observations.
 3. **Report link escaping was incomplete.** Brackets were escaped, but `(http://...)` stayed intact, so some renderers could still form a link. Fix: escape `[`, `]`, `(` and `)` as well.
 
-After the fixes: 16/16 pass, and the full suite has 92 passed.
+After the fixes, 16/16 passed, and the full suite had 92 tests at the time. All 16 still pass on main (2026-12-03).
+
+## Covered since
+
+Updated 2026-12-03. Three of the gaps first listed here now have tests:
+
+- **Concurrent budget enforcement.**
+  - Eight jobs reserve at once against one run cap, and only the two that fit get through (`tests/control_plane/test_governance.py::test_concurrent_jobs_share_one_run_ceiling`).
+  - An approval is consumed only once under concurrency (`test_approval_can_be_consumed_once_under_concurrency`).
+  - Concurrent reconciliation has one winner per receipt (`test_concurrent_reconciliation_has_one_winner_per_receipt`).
+- **Human approval expiry.**
+  - An expired grant is refused before any budget is reserved (`test_expired_grant_denies_before_reservation`).
+  - An expired request can't be approved from the operator view (`test_expired_request_cannot_be_approved`).
+  - Scope, denial, expiry and cancellation survive a restart (`test_approval_scope_deny_expiry_and_cancel_survive_restart`).
+- **Artifact access control.**
+  - Screenshots are served only after sign-in, and another tenant gets a 404 (`test_tenants_cannot_see_or_touch_each_others_jobs`).
+  - The evidence reader refuses a path outside the artifact root, a wrong SHA-256, another job's evidence, a sensitive input and any trace (`test_evidence_reader_serves_only_hashed_screenshots_inside_its_root`).
 
 ## Not covered
 
-- Live model behavior.
-- OS-level egress.
-- Concurrent budget enforcement (#7, Waseem).
-- Human approval expiry (escalation is not built yet).
-- Artifact access control. There is no artifact-serving endpoint yet. #9 adds authenticated report viewing.
+- **A real model on a hostile page.** These cases act out a fully obedient agent, the worst case for what an agent can reach. Whether a real model believes injected text is untested. The live model (#103) has run only on the benchmark shop, which has no hostile page ([MODEL_EVALUATION](MODEL_EVALUATION.md#results)).
+- **OS-level egress.** On macOS, nothing at the OS level restricts a worker process's network. The opt-in live AI path (#103) reads its OpenAI key in the worker process, and nothing restricts that process's network to OpenAI. The only OS-level evidence is the Linux namespace preflight on Waseem's host ([EXACT_HOST_LIVE_PREFLIGHT](EXACT_HOST_LIVE_PREFLIGHT.md)).
+- **Artifact retention.** Artifacts stay on local disk with no retention policy.
