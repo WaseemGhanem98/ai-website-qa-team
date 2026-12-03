@@ -2,6 +2,8 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 
+import pytest
+
 from benchmark.shop.manifest import Manifest, Scenario
 from src.evaluation.runner import Arms, Budget, Experiment, WorkerReceipt, run_experiment
 
@@ -285,3 +287,31 @@ async def test_fixture_preparation_consumes_the_same_trial_deadline_as_worker(tm
     assert arm["workers_without_usage"] == 2
     assert (arm["metrics"]["eligible"], arm["metrics"]["detected"]) == (1, 0)
     assert arm["metrics"]["recall_completed_only"] is None
+
+
+@pytest.mark.parametrize("mode", ["offline_fixture", "live_model"])
+async def test_the_run_says_whether_a_live_model_produced_it(tmp_path, mode):
+    from dataclasses import replace
+
+    experiment = replace(plan(tmp_path, repetitions=1, arms=Arms(widths=(1,))), mode=mode)
+
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            return WorkerReceipt(
+                "completed", objectives=("cart",), reports=(fixture_report(verified=False),)
+            )
+
+        yield execute
+
+    run = await run_experiment(experiment, prepare, tmp_path / "out")
+    assert run["mode"] == mode
+    (saved,) = (tmp_path / "out").glob("*/run.json")
+    assert json.loads(saved.read_text())["mode"] == mode
+
+
+def test_an_unknown_run_mode_is_refused(tmp_path):
+    from dataclasses import replace
+
+    with pytest.raises(ValueError, match="invalid_experiment"):
+        replace(plan(tmp_path), mode="paid_somehow")
