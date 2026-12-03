@@ -2247,4 +2247,39 @@ Everything else matched the sheet: the pipeline (8.2 s), the lifecycle tests (14
 
 **Checks.** On Python 3.12 on this branch: `uv run pytest -q` gave 672 passed, 58 skipped and 1 xfailed. `uv run ruff check .`, `uv run ruff format --check .` (241 files) and `uv run mypy` (86 files) were clean.
 
+## A modern look for the web UI, after awwwards.com (2026-12-03)
+
+**Specification.** Elad asked for a more modern UI, taking awwwards.com as the inspiration. Only the stylesheet changes. Every selector, label, caption and page structure stays, so what `DEMO_RUN_SHEET.md` says about the pages is still true: a blue "In progress", red "Problem found" or green "No problem confirmed" summary, the four-stage track with a pulsing current stage, and the screenshot captions.
+- **Canvas:** a grey canvas, white cards and black ink. In dark mode it is near-black, with dark grey cards and white ink.
+- **Type:** the platform's sans (SF Pro on macOS) at heavy weights and tight letter spacing for headings and the summary sentence. Monospace only for ids, targets and expected and observed values. No fonts load.
+- **Shell:** the header is a floating, rounded bar. "New job" is a black pill, white in dark mode.
+- **Outcome:** colour is kept for outcomes. The job summary is a solid block in its outcome's colour with white text, and its four numbers sit in darker tiles on it. Everything else is monochrome.
+- **Shapes:** large radii that follow hierarchy: the summary is the roundest, then cards, then inner boxes. Controls are pills.
+- **Constraints kept:** no scripts, inline styles only under the CSP, no sideways scroll at 375 px, only the current stage moves, and nothing moves under reduced motion.
+
+**Test first.** White text on saturated colour is where a design like this goes wrong, so a contrast test was added to `tests/frontend/test_web_outcome.py` once the first draft of the stylesheet existed and before its colours were tuned. `test_every_summary_text_meets_wcag_aa_contrast_in_light_and_dark` opens the job page in real Chromium in light and dark for 5 cases: found, clear, verifying, unverified and failed. For the eyebrow label, the verdict sentence and each tile's number and caption, it composites every translucent background up to the first opaque one and computes the WCAG ratio. Each must be at least 4.5:1.
+
+**Red** (`uv run --offline --no-sync pytest -q -p no:cacheprovider --basetemp=/tmp/qa-ui1 tests/frontend/test_web_outcome.py -k wcag`), on the first draft, whose eyebrow and tiles used white overlays: 5 failed.
+- `[COMPLETED-report0]`, `[COMPLETED-report1]`, `[VERIFYING-None]`, `[UNVERIFIED-None]` and `[FAILED-None]`.
+- On the red block, for example: eyebrow 3.93, tile caption 3.38 and tile number 4.14 in light; eyebrow 4.2 and tile caption 3.64 in dark.
+
+**Fix.** The eyebrow and tiles darken the block instead of lightening it, and the slab fills were tuned until each outcome kept 4.5:1 in both schemes.
+
+**Green.** `tests/frontend/test_web_outcome.py`: 19 passed.
+
+**Mutations.** Each was caught, and the file was restored.
+- A brighter red block (`--bad-slab: #f0412f`): 1 failed.
+- Putting back the white eyebrow overlay: 5 failed.
+
+**Screenshots.** A throwaway script outside the repository served the real web tier over the tests' fake API, with the verifier and detector screenshots from the 2026-12-03 rehearsal. It took login, an empty and a filled job list, new job, and a job that found a problem, was clear, verifying, failed and unverified, in light and dark at 1280 px and light at 375 px, with reduced motion. No page was wider than its viewport. On a phone the header is not sticky and the about box's two columns stack.
+
+**Checks** (macOS, Python 3.12.12).
+- Full suite: 677 passed, 58 skipped, 1 xfailed.
+- An earlier full run overlapped with another worktree's full suite and failed `tests/control_plane/test_offline_startup.py::test_launcher_starts_and_stops_a_verified_local_cart_workflow` once. That file passed alone (2 passed), and the rerun with nothing else running passed.
+- ruff, ruff format (241 files) and mypy (86 files): clean.
+
+**Not checked.**
+- Whether outside users find it more modern.
+- The running demo stacks still serve the old stylesheet. They pick this up only after a restart.
+
 **Human review.** None yet.
