@@ -100,6 +100,18 @@ class Experiment:
     specialize_three: bool = False
     # A live model's receipts say so: its spend is real and its usage comes from the ledger.
     mode: Mode = "offline_fixture"
+    # Widths at least as wide as the journey list rotate specialists: worker i takes journey
+    # i mod len(journeys), so width five is login, search, cart, login, search. A narrower
+    # width keeps every journey per worker. Duplicate findings count once (the scorer
+    # deduplicates by oracle).
+    rotate_specialists: bool = False
+
+    def journeys_for(self, slot: int, width: int) -> tuple[Journey, ...]:
+        if self.specialize_three and width == 3:
+            return (self.journeys[slot],)
+        if self.rotate_specialists and width >= len(self.journeys):
+            return (self.journeys[slot % len(self.journeys)],)
+        return self.journeys
 
     def __post_init__(self) -> None:
         if (
@@ -113,8 +125,9 @@ class Experiment:
             or not self.model
         ):
             raise ValueError("invalid_experiment")
-        if self.specialize_three and (
-            len(self.journeys) != 3 or not set(self.arms.widths) <= {1, 3}
+        if (self.specialize_three and self.rotate_specialists) or (
+            self.specialize_three
+            and (len(self.journeys) != 3 or not set(self.arms.widths) <= {1, 3})
         ):
             raise ValueError("unapproved_specialist_layout")
 
@@ -330,9 +343,7 @@ async def _trial(
             trial.id,
             slot,
             trial.seed,
-            (experiment.journeys[slot],)
-            if experiment.specialize_three and trial.width == 3
-            else experiment.journeys,
+            experiment.journeys_for(slot, trial.width),
             experiment.budget.share(slot, trial.width),
             trial.fixed_claim,
         )
@@ -452,6 +463,7 @@ async def run_experiment(
                 "model": experiment.model,
                 "configuration": dict(experiment.configuration),
                 **({"specialize_three": True} if experiment.specialize_three else {}),
+                **({"rotate_specialists": True} if experiment.rotate_specialists else {}),
             },
             sort_keys=True,
             separators=(",", ":"),
@@ -476,6 +488,7 @@ async def run_experiment(
         "journeys": experiment.journeys,
         "conditions": [arm for arm, _, _ in experiment.arms.conditions()],
         **({"specialize_three": True} if experiment.specialize_three else {}),
+        **({"rotate_specialists": True} if experiment.rotate_specialists else {}),
     }
     _write(output / "run.json", metadata)
     randomizer = random.Random(experiment.seed)

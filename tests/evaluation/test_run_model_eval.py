@@ -100,3 +100,61 @@ def test_matched_pairs_count_discordant_detections_and_an_exact_p_value():
     # Two-sided exact McNemar on 6 vs 1 discordant pairs: 2 * P(X <= 1), X ~ Bin(7, 1/2).
     assert run_model_eval.mcnemar_exact(6, 1) == pytest.approx(2 * 8 / 128)
     assert run_model_eval.mcnemar_exact(0, 0) == 1.0
+
+
+def test_widths_five_and_seven_rotate_specialists_and_one_and_three_keep_their_layout(
+    tmp_path,
+):
+    manifest = _manifest(tmp_path)
+    wide = run_model_eval.experiment(manifest, (5, 7), repetitions=1, seed=5, live=False)
+    assert wide.arms.widths == (5, 7)
+    assert (wide.rotate_specialists, wide.specialize_three) == (True, False)
+    narrow = run_model_eval.experiment(manifest, (1, 3), repetitions=1, seed=5, live=False)
+    assert narrow.arms.widths == (1, 3)
+    assert (narrow.rotate_specialists, narrow.specialize_three) == (False, True)
+
+
+@pytest.mark.parametrize("widths", ["3,5", "5", "1,3,5", "7,5", "x"])
+def test_only_the_two_preregistered_width_pairs_are_accepted(tmp_path, widths):
+    with pytest.raises(SystemExit):
+        run_model_eval.main(
+            [str(_manifest(tmp_path)), str(tmp_path / "out"), "--dry-run", "--widths", widths]
+        )
+    assert not (tmp_path / "out").exists()
+
+
+def test_matched_pairs_are_named_after_the_widths_compared():
+    counts = run_model_eval.paired([(True, False), (False, True)], widths=(5, 7))
+    assert counts == {"both": 0, "only_agents_5": 1, "only_agents_7": 1, "neither": 0}
+
+
+def test_the_dry_run_at_widths_five_and_seven_counts_a_duplicate_finding_once(tmp_path, capsys):
+    manifest = tmp_path / "seeded.json"
+    manifest.write_text(
+        Manifest(
+            version=1, scenarios=(Scenario(id="public-cart", defects=(SEEDED,)),)
+        ).model_dump_json()
+    )
+    code = run_model_eval.main(
+        [str(manifest), str(tmp_path / "out"), "--dry-run", "--seed", "5", "--widths", "5,7"]
+    )
+    printed, _ = capsys.readouterr()
+    assert code == 0
+    summary = json.loads(printed)
+    assert summary["label"] == "AI model detector, matched widths 5 and 7, journey-level credit"
+    five, seven = summary["arms"]["agents-5"], summary["arms"]["agents-7"]
+    for arm in (five, seven):
+        assert (arm["attempted_trials"], arm["reliable_trials"]) == (1, 1)
+        assert (arm["detected"], arm["eligible"]) == (1, 1)
+    # Width five has one Cart specialist; width seven has two, and both find the bug.
+    assert five["seeded_journeys"] == {"journeys": 1, "with_candidate": 1}
+    assert seven["seeded_journeys"] == {"journeys": 2, "with_candidate": 2}
+    assert five["unseeded_journeys"] == {"journeys": 4, "with_candidate": 0}
+    assert seven["unseeded_journeys"] == {"journeys": 5, "with_candidate": 0}
+    assert (five["duplicate_verified_findings"], seven["duplicate_verified_findings"]) == (0, 1)
+    assert summary["paired_seeded"] == {
+        "both": 1,
+        "only_agents_5": 0,
+        "only_agents_7": 0,
+        "neither": 0,
+    }
