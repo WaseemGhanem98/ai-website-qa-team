@@ -91,3 +91,76 @@ async def test_only_the_current_stage_moves_and_it_stops_for_reduced_motion(
                 finally:
                     await browser.close()
     assert moving == expected
+
+
+# Composites each text's colour over every translucent background between it and the first
+# opaque one, then takes the WCAG contrast ratio. Returns [selector, ratio] for every text
+# inside the summary.
+_CONTRAST = """() => {
+  const rgba = c => {
+    const n = (c.match(/[\\d.]+/g) || []).map(Number);
+    return n.length < 3 ? [0, 0, 0, 0] : [n[0], n[1], n[2], n.length > 3 ? n[3] : 1];
+  };
+  const over = (top, under) => [0, 1, 2].map(i => top[i] * top[3] + under[i] * (1 - top[3]));
+  const backdrop = el => {
+    const layers = [];
+    for (let e = el; e; e = e.parentElement) {
+      const c = rgba(getComputedStyle(e).backgroundColor);
+      if (c[3] > 0) layers.push(c);
+      if (c[3] >= 1) break;
+    }
+    return layers.reverse().reduce((under, top) => over(top, under), [255, 255, 255]);
+  };
+  const lum = c => c.map(v => {
+    v /= 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  return ['.summary .eyebrow', '.verdict', '.tile b', '.tile span'].flatMap(sel =>
+    [...document.querySelectorAll(sel)].map(el => {
+      const bg = backdrop(el);
+      return [sel, ratio(over(rgba(getComputedStyle(el).color), bg), bg)];
+    }));
+}"""
+
+
+@pytest.mark.parametrize(
+    ("state", "report"),
+    [
+        ("COMPLETED", _reported(_verified())),
+        ("COMPLETED", _reported(unresolved=({**_REJECTED, "journey": "cart"},))),
+        ("VERIFYING", None),
+        ("UNVERIFIED", None),
+        ("FAILED", None),
+    ],
+)
+async def test_every_summary_text_meets_wcag_aa_contrast_in_light_and_dark(tmp_path, state, report):
+    # The summary is a solid slab in its outcome's colour with white text on it, and the
+    # tiles and label sit on translucent layers. Small text needs 4.5:1 (WCAG 2.1 AA).
+    jobs = {JOB: _timed_job(JOB, state)}
+    reports = {JOB: report} if report else {}
+    users = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
+    users.record_job(JOB, users.add(*ALICE))
+    ratios = {}
+    with benchmark_server(app=_fake_jobs_api(jobs, reports)) as api_url:
+        web = create_web(users=users, api_url=api_url, target_url=api_url, artifacts=tmp_path)
+        with benchmark_server(app=web) as address:
+            async with async_playwright() as playwright:
+                browser = await playwright.chromium.launch(headless=True, chromium_sandbox=True)
+                try:
+                    for scheme in ("light", "dark"):
+                        page = await _signed_in(
+                            browser,
+                            address,
+                            viewport={"width": 1280, "height": 900},
+                            color_scheme=scheme,
+                        )
+                        await page.goto(f"{address}/jobs/{JOB}")
+                        for selector, ratio in await page.evaluate(_CONTRAST):
+                            key = (scheme, selector)
+                            ratios[key] = min(ratio, ratios.get(key, ratio))
+                finally:
+                    await browser.close()
+    assert ratios, "no summary text found"
+    low = {key: round(ratio, 2) for key, ratio in ratios.items() if ratio < 4.5}
+    assert not low, f"below 4.5:1 for {state}: {low}"
