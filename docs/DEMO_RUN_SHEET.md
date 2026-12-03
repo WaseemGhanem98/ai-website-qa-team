@@ -17,11 +17,15 @@ The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs f
 
 ## 30 minutes before
 
-1. Move `var/` aside if it exists (`mv var var-old`), so the job list starts empty. Don't delete it. If you will show the real shop, bring its install back: `mkdir var && mv var-old/oscar var/oscar`. If you will show the AI model, bring its key back too: `mv var-old/openai-api-key var/`.
-2. Create the demo account: `uv run --offline --no-sync python -m frontend.web.users demo --tenant team-a`. Type a throwaway password of at least 12 characters, never a real one.
-3. In terminal 1, run `./start.sh --seed-cart`. Wait for "Web application ready at http://127.0.0.1:8003".
-4. In the browser, open http://127.0.0.1:8003 and sign in. Keep a second tab on [EXACT_HOST_LIVE_PREFLIGHT.md](EXACT_HOST_LIVE_PREFLIGHT.md) and a third on the evidence table in [DEMO_PLAN.md](DEMO_PLAN.md#evidence-and-remaining-work).
-5. Keep terminal 2 open at the repository root for the commands in steps 2 and 3.
+1. Stop any stack still running: press Ctrl-C in each terminal that runs `./start.sh`. Then check that `lsof -nP -iTCP:8000-8023 -sTCP:LISTEN` prints nothing.
+2. Move `var/` aside if it exists, so the job list starts empty. Don't delete it. Use a dated name: `OLD=var-old-$(date +%F); mv var "$OLD"; mkdir var`. If a plain `var-old` already exists, `mv var var-old` puts `var` inside it, and the commands below fail. Git ignores `var-old*/`, which holds sessions, logs and the key. From the same terminal, bring back what you will show:
+   - the real shop: `mv "$OLD/oscar" var/`;
+   - the AI model: `mv "$OLD/openai-api-key" "$OLD/demo-recording" var/`. The recording is the AI segment's fallback;
+   - optionally, the AI model's earlier state: `mv "$OLD/ai-run" var/`. It keeps that stack's account and a finished check you can open if the live one fails. If you bring it back, skip creating its account under "Before the talk", because it already exists.
+3. Create the demo account: `uv run --offline --no-sync python -m frontend.web.users demo --tenant team-a`. Type a throwaway password of at least 12 characters, never a real one.
+4. In terminal 1, run `./start.sh --seed-cart`. Wait for "Web application ready at http://127.0.0.1:8003". **Watch out:** without `--seed-cart`, the shop has no seeded bug, and segment 1 ends with "No problem confirmed". That happened on 2026-12-03, when the stack had been started as plain `./start.sh`.
+5. In the browser, open http://127.0.0.1:8003 and sign in. Keep a second tab on [EXACT_HOST_LIVE_PREFLIGHT.md](EXACT_HOST_LIVE_PREFLIGHT.md) and a third on the evidence table in [DEMO_PLAN.md](DEMO_PLAN.md#evidence-and-remaining-work).
+6. Keep terminal 2 open at the repository root for the commands in segments 2 and 3.
 
 ## The six minutes
 
@@ -76,7 +80,7 @@ The skipped test needs Linux.
 
 **Do:** switch to the [EXACT_HOST_LIVE_PREFLIGHT.md](EXACT_HOST_LIVE_PREFLIGHT.md) tab.
 
-**Say:** these are Waseem's dated results from the Ubuntu host. The isolated mock Cart run passed 46 checks with zero skips, in a 256-task, 2 GiB, one-CPU scope. The broker holds cost before each mock call and settles 44 micro-USD of synthetic usage. It can't run on this Mac.
+**Say:** these are Waseem's dated results from the Ubuntu host. The isolated mock Cart run passed 46 checks with zero skips, in a 256-task, 2 GiB, one-CPU scope. The broker holds cost before each mock call and settles 44 micro-USD of synthetic usage. It can't run on this Mac. The tab shows the 46 checks but not the 44 micro-USD, which is in [ISOLATED_MOCK_EXECUTION.md](ISOLATED_MOCK_EXECUTION.md).
 
 **Do:** run `uv run --offline --no-sync python -m scripts.demo_escalation`. It takes under a second.
 
@@ -117,7 +121,7 @@ Only if step 5 of December 3 was done and time allows.
 
 Only if step 6 of December 3 was done and time allows. It makes paid calls to OpenAI `gpt-5.4-mini`, at most $0.50 per check and $5.00 in total.
 
-**Before the talk:** create the account for this run with `uv run --offline --no-sync python -m frontend.web.users demo --tenant team-a --db var/ai-run/web.sqlite3`. In terminal 4, run `./start.sh --ai-model --seed-cart --state-dir var/ai-run --api-port 8020 --shop-port 8021 --admin-port 8022 --web-port 8023`. Wait for "Mode: AI model (OpenAI gpt-5.4-mini), at most $0.50 per check and $5.00 in total".
+**Before the talk:** create the account for this run with `uv run --offline --no-sync python -m frontend.web.users demo --tenant team-a --db var/ai-run/web.sqlite3`, unless you brought back `var/ai-run`. In terminal 4, run `./start.sh --ai-model --seed-cart --state-dir var/ai-run --api-port 8020 --shop-port 8021 --admin-port 8022 --web-port 8023`. Wait for "Mode: AI model (OpenAI gpt-5.4-mini), at most $0.50 per check and $5.00 in total".
 
 **Do:** sign in at http://127.0.0.1:8023, choose **Cart** and start the check.
 
