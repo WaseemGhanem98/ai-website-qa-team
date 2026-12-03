@@ -22,7 +22,7 @@ from src.control_plane.store import Store
 from src.harnesses.budgeted_model import BudgetedModel
 from src.harnesses.contracts import HarnessError
 from src.harnesses.live_openai import LiveOpenAIModel
-from src.harnesses.live_shop import live_factory
+from src.harnesses.live_shop import TEST_PLANS, live_factory
 from src.verification.gate import Gate
 from src.verification.service import ReportStore, VerificationService
 from src.verification.verifier import VerdictSigner
@@ -47,7 +47,7 @@ def key_file(tmp_path: Path, text: str = KEY, mode: int = 0o600) -> Path:
 
 
 def provider(script, sent: list[dict]):
-    """A stand-in for the chat completions endpoint that replays scripted tool calls."""
+    """A stand-in for the Responses endpoint that replays scripted function calls."""
 
     def handle(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
@@ -65,20 +65,18 @@ def provider(script, sent: list[dict]):
             headers={"x-request-id": f"req_{len(sent)}"},
             json={
                 "model": payload["model"],
-                "choices": [
+                "status": "completed",
+                "output": [
+                    {"type": "reasoning", "id": f"rs_{len(sent)}", "summary": []},
                     {
-                        "finish_reason": "tool_calls",
-                        "message": {
-                            "tool_calls": [
-                                {
-                                    "type": "function",
-                                    "function": {"name": name, "arguments": json.dumps(arguments)},
-                                }
-                            ]
-                        },
-                    }
+                        "type": "function_call",
+                        "id": f"fc_{len(sent)}",
+                        "call_id": f"call_x{len(sent)}",
+                        "name": name,
+                        "arguments": json.dumps(arguments),
+                    },
                 ],
-                "usage": {"prompt_tokens": 900, "completion_tokens": 20},
+                "usage": {"input_tokens": 900, "output_tokens": 20},
             },
         )
 
@@ -128,14 +126,72 @@ async def test_a_call_goes_to_the_pinned_model_with_the_key_only_in_the_header(t
         tmp_path, [{"role": "user", "content": "go"}], provider([("observe", {})], sent)
     )
     (request,) = sent
-    assert request["url"] == "https://api.openai.com/v1/chat/completions"
+    assert request["url"] == "https://api.openai.com/v1/responses"
     assert request["authorization"] == f"Bearer {KEY}"
     assert KEY not in request["body"]
     assert request["payload"]["model"] == "gpt-5.4-mini-2026-03-17"
     assert request["payload"]["store"] is False
+    # The live model reasons a little before each choice (the first live run, with no
+    # reasoning, saw a wrong cart total and reported a pass). OpenAI allows reasoning with
+    # function tools only on the Responses endpoint. Reasoning tokens are output tokens, so
+    # the output bound is raised to match, and the reservation covers it.
+    assert request["payload"]["reasoning"] == {"effort": "low"}
+    assert request["payload"]["max_output_tokens"] == 2_048
+    assert request["payload"]["tool_choice"] == "required"
+    assert request["payload"]["parallel_tool_calls"] is False
     assert (reply.name, reply.input_tokens, reply.output_tokens) == ("observe", 900, 20)
     # Settled at the conservative rate card: 900 * 1 + 20 * 5 micro-USD.
     assert ledger.totals(account) == (1000, 1000)
+
+
+def _reply(**changes) -> bytes:
+    body = {
+        "model": "gpt-5.4-mini-2026-03-17",
+        "status": "completed",
+        "output": [{"type": "function_call", "call_id": "c", "name": "observe", "arguments": "{}"}],
+        "usage": {"input_tokens": 5, "output_tokens": 7},
+    }
+    body.update(changes)
+    return json.dumps(body).encode()
+
+
+def test_a_well_formed_responses_reply_is_one_function_call(tmp_path):
+    model = LiveOpenAIModel(key_file(tmp_path))
+    call = model.decode(_reply())
+    assert (call.name, call.arguments, call.input_tokens, call.output_tokens) == (
+        "observe",
+        "{}",
+        5,
+        7,
+    )
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"model": "gpt-5.4-2026-03-05"},
+        {"status": "incomplete"},
+        {"output": []},
+        {"output": [{"type": "message", "content": [{"type": "refusal", "refusal": "no"}]}]},
+        {
+            "output": [
+                {"type": "function_call", "call_id": "a", "name": "observe", "arguments": "{}"},
+                {"type": "function_call", "call_id": "b", "name": "observe", "arguments": "{}"},
+            ]
+        },
+        {
+            "output": [
+                {"type": "function_call", "call_id": "a", "name": "observe", "arguments": "{}"},
+                {"type": "message", "content": [{"type": "output_text", "text": "done"}]},
+            ]
+        },
+        {"usage": {}},
+    ],
+)
+def test_any_other_responses_reply_is_refused(tmp_path, changes):
+    model = LiveOpenAIModel(key_file(tmp_path))
+    with pytest.raises(HarnessError, match="malformed_provider_response"):
+        model.decode(_reply(**changes))
 
 
 async def test_a_request_larger_than_the_reservation_is_refused_before_sending(tmp_path):
@@ -148,8 +204,8 @@ async def test_a_request_larger_than_the_reservation_is_refused_before_sending(t
 
 def test_each_call_reserves_far_less_than_the_full_context_window():
     # The mock-only adapter reserves its full 400k-token window (about $0.40 a call).
-    # The live path bounds each request instead, so one call holds at most about $0.035.
-    assert LiveOpenAIModel.pricing.reservation == 32_000 * 1 + 512 * 5
+    # The live path bounds each request instead, so one call holds at most about $0.042.
+    assert LiveOpenAIModel.pricing.reservation == 32_000 * 1 + 2_048 * 5
 
 
 # --- a whole job ------------------------------------------------------------------------
@@ -198,12 +254,19 @@ async def test_an_ai_model_job_finds_the_seeded_cart_bug_and_the_verifier_confir
         assert BudgetLedger(database).totals(account) == (4000, 4000)
         # The model is offered the shop's Cart controls only, and sees no secret.
         offered = sent[0]["payload"]["tools"]
-        activate = next(t for t in offered if t["function"]["name"] == "activate")
-        assert (
-            "set_mug_quantity_two"
-            in activate["function"]["parameters"]["properties"]["control"]["enum"]
-        )
+        activate = next(t for t in offered if t["name"] == "activate")
+        assert "set_mug_quantity_two" in activate["parameters"]["properties"]["control"]["enum"]
         assert all("demo-password" not in request["body"] for request in sent)
+        # The model gets a general cart test plan, not the one-line team objective.
+        assert sent[0]["payload"]["input"][0] == {"role": "user", "content": TEST_PLANS["cart"]}
+        # Each later request carries the earlier calls and their observations.
+        last = sent[-1]["payload"]["input"]
+        assert [item.get("type") for item in last[1:]] == [
+            "function_call",
+            "function_call_output",
+        ] * 3
+        assert last[1]["call_id"] == last[2]["call_id"]
+        assert "untrusted_observation" in last[2]["output"]
 
         signer = VerdictSigner.generate()
         reports = ReportStore(database)
@@ -218,12 +281,24 @@ async def test_an_ai_model_job_finds_the_seeded_cart_bug_and_the_verifier_confir
         assert finding["oracle_id"] == "cart.total_reflects_quantity"
 
 
+@pytest.mark.parametrize("journey", ["login", "search", "cart"])
+def test_each_test_plan_is_general_and_never_names_a_seeded_defect(journey):
+    from benchmark.shop.app import DEFECTS
+
+    plan = TEST_PLANS[journey]
+    assert 0 < len(plan) <= 500  # the Assignment objective's limit
+    for defect in DEFECTS:
+        # e.g. cart.total_ignores_quantity: no plan says "total ignores quantity".
+        assert defect.split(".")[1].replace("_", " ") not in plan.lower(), defect
+    assert not re.search(r"\$?\d", plan)  # no expected value
+
+
 async def test_the_total_cap_counts_spend_across_checks(tmp_path):
-    # One call reserves 34,560 micro-USD and settles at 1,000. A 38,000 total leaves room
-    # for every call of the first check (it ends at 3,000 + 34,560 held), but not for the
-    # first call of the second (4,000 spent + 34,560 > 38,000). That one is never sent.
+    # One call reserves 42,240 micro-USD and settles at 1,000. A 45,500 total leaves room
+    # for every call of the first check (it ends at 3,000 + 42,240 held), but not for the
+    # first call of the second (4,000 spent + 42,240 > 45,500). That one is never sent.
     sent: list[dict] = []
-    cap = "38000"
+    cap = "45500"
     with shop() as (site, _, _):
         database, store, _ = _store_and_job(tmp_path, site)
         store.create(
@@ -275,8 +350,9 @@ def test_the_api_runs_the_ai_model_detector_with_the_key_path_not_the_key(tmp_pa
     (worker,) = app.state.plane.workers.values()
     assert worker.factory == "src.harnesses.live_shop:live_factory"
     assert worker.config["key_file"] == str(path)
-    assert worker.config["job_cap_microusd"] == "250000"
-    assert worker.config["run_cap_microusd"] == "2000000"
+    # The defaults are the approved caps: $0.50 per check and $5.00 in total.
+    assert worker.config["job_cap_microusd"] == "500000"
+    assert worker.config["run_cap_microusd"] == "5000000"
     assert KEY not in json.dumps(worker.config)
     with TestClient(app) as client:
         created = client.post(
@@ -318,12 +394,14 @@ def test_the_launcher_passes_the_key_path_and_caps_to_the_services(tmp_path):
         "QA_SHOP_DETECTOR": "ai-model",
         "QA_AI_KEY_FILE": str(path.resolve()),
         "QA_AI_JOB_CAP_MICROUSD": "100000",
-        "QA_AI_RUN_CAP_MICROUSD": "2000000",
+        "QA_AI_RUN_CAP_MICROUSD": "5000000",
     }
     assert start_local._ai_env(start_local._args([])) == {}
     assert start_local._mode(args) == (
-        "AI model (OpenAI gpt-5.4-mini), at most $0.10 per check and $2.00 in total"
+        "AI model (OpenAI gpt-5.4-mini), at most $0.10 per check and $5.00 in total"
     )
+    defaults = start_local._ai_env(start_local._args(["--ai-model", "--ai-key-file", str(path)]))
+    assert defaults["QA_AI_JOB_CAP_MICROUSD"] == "500000"
 
 
 @pytest.mark.parametrize(

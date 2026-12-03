@@ -78,8 +78,8 @@ def _args(argv: Sequence[str]) -> argparse.Namespace:
         help="detect with OpenAI gpt-5.4-mini instead of the scripted detector",
     )
     ai.add_argument("--ai-key-file", type=Path, default=Path("var/openai-api-key"))
-    ai.add_argument("--ai-job-cap-usd", type=Decimal, default=Decimal("0.25"))
-    ai.add_argument("--ai-total-cap-usd", type=Decimal, default=Decimal("2.00"))
+    ai.add_argument("--ai-job-cap-usd", type=Decimal, default=Decimal("0.50"))
+    ai.add_argument("--ai-total-cap-usd", type=Decimal, default=Decimal("5.00"))
     args = parser.parse_args(argv)
     if args.site == "oscar" and args.seed_cart:
         parser.error("--seed-cart only applies to the benchmark shop; Oscar is run unchanged")

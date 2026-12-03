@@ -192,8 +192,8 @@ def _ai_model_config(database: str) -> dict[str, str]:
     return {
         "key_file": str(key_file),
         "ledger": database,
-        "job_cap_microusd": os.environ.get("QA_AI_JOB_CAP_MICROUSD", "250000"),
-        "run_cap_microusd": os.environ.get("QA_AI_RUN_CAP_MICROUSD", "2000000"),
+        "job_cap_microusd": os.environ.get("QA_AI_JOB_CAP_MICROUSD", "500000"),
+        "run_cap_microusd": os.environ.get("QA_AI_RUN_CAP_MICROUSD", "5000000"),
     }
 
 

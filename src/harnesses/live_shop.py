@@ -18,11 +18,46 @@ from src.control_plane.budget import Account, BudgetLedger
 from src.control_plane.models import Job
 from src.harnesses.agent import AgentHarness
 from src.harnesses.budgeted_model import BudgetedModel
-from src.harnesses.contracts import Limits
+from src.harnesses.contracts import Assignment, AttemptResult, Limits
 from src.harnesses.live_openai import LiveOpenAIModel
 from src.harnesses.team_worker import TeamAgentWorker
 
 TENANT = "live-demo"
+
+# General test plans for each journey, written without the seeded defects' names or expected
+# values. The team objective ("Exercise the cart and inspect totals and quantities.") left a
+# real model stopping after one add (the 2026-12-03 live run), so the AI detector gets a plan
+# a human tester would follow. The verifier stays independent of it.
+TEST_PLANS = {
+    "login": (
+        "Test login with the preauthorized account. Try a correct sign-in, a wrong password "
+        "and signing out, observing the page after each step. Report a bug candidate if any "
+        "of them behaves unlike a normal login page; otherwise report a pass."
+    ),
+    "search": (
+        "Test search. Try several queries: matching ones, different letter case, an empty "
+        "query and one that matches nothing. Observe the results after each and check they "
+        "are complete, consistent and clearly worded. Report a bug candidate if any is wrong; "
+        "otherwise report a pass."
+    ),
+    "cart": (
+        "Test the cart like a careful shopper: add two products, change a quantity, try an "
+        "invalid quantity, remove an item and apply a discount code, one change at a time. "
+        "After each change, before acting again, check the cart shown: each price times its "
+        "quantity, their sum against the subtotal, and the total after any discount. As soon "
+        "as a number or item is wrong, stop and report a bug candidate citing that action. "
+        "Report a pass only if every check held."
+    ),
+}
+
+
+class _PlannedHarness(AgentHarness):
+    """The team harness, given the journey's test plan as its objective."""
+
+    plan: str
+
+    async def run(self, assignment: Assignment) -> AttemptResult:
+        return await super().run(assignment.model_copy(update={"objective": self.plan}))
 
 
 def live_factory(
@@ -50,7 +85,7 @@ def live_factory(
         controls = SHOP_CONTROLS[journey]
         account = Account(TENANT, job.id, run)
         budget.configure(account, job_cap=job_cap, run_cap=run_cap)
-        return AgentHarness(
+        planned = _PlannedHarness(
             model=BudgetedModel(model, budget, account, model.rate_card),
             browser=gateway_factory(
                 scope=scope,
@@ -60,9 +95,11 @@ def live_factory(
             ),
             origin=scope.origin,
             controls=tuple(controls),
-            limits=Limits(turns=12, actions=10, cost_microusd=job_cap),
+            limits=Limits(turns=16, actions=14, cost_microusd=job_cap),
             trace_root=root,
         )
+        planned.plan = TEST_PLANS[journey]
+        return planned
 
     return TeamAgentWorker(
         harness, gateway_artifacts=root, detector_label="AI model: OpenAI gpt-5.4-mini"

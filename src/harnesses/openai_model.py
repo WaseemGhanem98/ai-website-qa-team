@@ -24,6 +24,7 @@ class OpenAIModel:
     )
 
     rate_card = RateCard("openai", _MODEL, "conservative-2026-11-22", 1, 5)
+    endpoint = _ENDPOINT
 
     def __init__(
         self,
@@ -43,7 +44,7 @@ class OpenAIModel:
         api_key = self._mock_credential
         if not api_key:
             raise HarnessError("provider_not_configured")
-        payload = chat_payload(system, history, tools)
+        payload = self.payload(system, history, tools)
         try:
             async with (
                 httpx.AsyncClient(
@@ -51,7 +52,7 @@ class OpenAIModel:
                 ) as client,
                 client.stream(
                     "POST",
-                    _ENDPOINT,
+                    self.endpoint,
                     json=payload,
                     headers={
                         "Authorization": f"Bearer {api_key}",
@@ -76,6 +77,14 @@ class OpenAIModel:
         except httpx.HTTPError:
             raise HarnessError("provider_request_failed") from None
 
+        return self.decode(body)
+
+    def payload(
+        self, system: str, history: list[JsonObject], tools: list[JsonObject]
+    ) -> JsonObject:
+        return chat_payload(system, history, tools)
+
+    def decode(self, body: bytes | bytearray) -> ModelCall:
         return decode_model_reply(body)
 
 
