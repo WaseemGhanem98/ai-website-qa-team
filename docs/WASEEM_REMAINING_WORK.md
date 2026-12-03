@@ -1,10 +1,13 @@
 # Waseem's remaining work through December 11
 
+Elad took over this list on 2026-12-03, while Waseem is away. Each item says what happened to it on `main`. Items still open are open for Elad, except where they need Waseem's Ubuntu host or his own writing.
+
 - [x] Verify the #58 integrated baseline and repository ignore/tracked/staged filenames. Use only synthetic credentials.
 - [x] Preserve the existing mock-only adapter path and correct token projection. Fence late browser observations after cancellation and lease expiry.
-- [ ] Ask Elad to confirm #55 in writing with the intended host, Responses ingress and MCP bridge, validated event schema, tool policy and hard-stop behavior. After approval, develop the fake CLI transport, session event parser and same-Job Cart conformance with the team harness.
-- [ ] Review the separate broker identity, fixed-egress, verified receipts and resource limits jointly. Build and test each only within separately approved scope. [Broker proposal](CREDENTIAL_BROKER_PROPOSAL.md)
-- [ ] Review #57's identity/tenant, CSRF and fixed-origin credential forwarding with Elad. Existing CLI escalation remains the demo fallback. Finish #56's typed verdict integration and keep evaluation credit bases separate.
-- [ ] Freeze wider allocation, budgets and claim policy jointly before any 5/7 collection. Preserve the matched scripted 1/3 baseline.
-- [ ] Pin an approved offline presentation SHA from #58 plus reviewed changes. Run the zero-skip rehearsal on the intended Linux host, preserve sanitized receipts and prepare the CLI escalation walkthrough. Elad owns browser and verification claims and the actual consented outside-user session. Each teammate writes their own reflection.
-- [ ] Do not schedule or enable a live run until the host and both human approval gates pass. [Proposed exact run](FIRST_MODEL_EXPERIMENT_PROPOSAL.md)
+- [x] Confirm #55 and build the fake CLI path. The joint decision was fake-only production isolation ([#96](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/96); development log, "Joint decision on #55"). The fake executable completes the same Cart job through the same broker and gate (`tests/harnesses/test_executable_harness.py`). **Not done, by that decision:** a real production CLI run, which needs Linux isolation and its own approval ([FIRST_MODEL_LAUNCH_READINESS.md](FIRST_MODEL_LAUNCH_READINESS.md)).
+- [ ] Review the separate broker identity, fixed-egress, verified receipts and resource limits jointly ([broker proposal](CREDENTIAL_BROKER_PROPOSAL.md)). Built and tested for the mock path, with Waseem's isolated Ubuntu receipts ([EXACT_HOST_LIVE_PREFLIGHT.md](EXACT_HOST_LIVE_PREFLIGHT.md)). The joint review did not happen. It is now Elad's.
+- [x] Review #57's identity/tenant, CSRF and fixed-origin credential forwarding. Reviewed and merged (development log, "Review and merge of #57"). #56's typed scripted reference reached `main` through #67 (`638cc73`), and its results are in `docs/results/scripted-reference-hidden.json`.
+- [x] Freeze wider allocation, budgets and claim policy before any 5/7 collection. Preregistered before the paid study ([MODEL_EVALUATION_WIDE.md](MODEL_EVALUATION_WIDE.md)). Elad chose the layout alone, and Waseem has not reviewed it. The matched scripted baseline is unchanged.
+- [ ] Run the zero-skip rehearsal on the intended Linux host. The macOS rehearsals at `17933c2` and `d260b2b` passed ([results](results/)), and the CLI escalation walkthrough is rehearsed (`scripts/demo_escalation.py`). `demo_check --isolated` needs Waseem's Ubuntu host. The demo shows his earlier dated Ubuntu results instead.
+- [x] Do not schedule or enable a live run of the isolated launch until the host and both human approval gates pass. Still in force: none was run. The local AI-model path is a separate, approved demonstration (ADR-012).
+- [ ] Write his own reflection ([template](reflections/README.md)). Only Waseem can do this.

@@ -202,6 +202,27 @@ async def test_a_request_larger_than_the_reservation_is_refused_before_sending(t
     assert sent == []
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="Known, found in the 2026-12-03 review: the size check runs after the reservation "
+    "is marked sent, so a request refused before sending keeps a full uncertain hold "
+    "(about $0.042). It errs toward overcounting, and no study run hit it.",
+)
+async def test_a_request_refused_before_sending_holds_no_budget(tmp_path):
+    ledger = BudgetLedger(str(tmp_path / "ledger.sqlite3"))
+    account = Account("live-demo", "a" * 32, "live-test")
+    ledger.configure(account, job_cap=10**6, run_cap=10**6)
+    sent: list[dict] = []
+    model = LiveOpenAIModel(key_file(tmp_path), transport=provider([("observe", {})], sent))
+    budgeted = BudgetedModel(model, ledger, account, model.rate_card)
+    tools = [{"type": "function", "function": {"name": "observe", "parameters": {}}}]
+    huge = [{"role": "user", "content": "x" * LiveOpenAIModel.pricing.max_input_tokens}]
+    with pytest.raises(HarnessError, match="model_request_too_large"):
+        await budgeted.call("system", huge, tools)
+    assert sent == []
+    assert ledger.totals(account) == (0, 0)
+
+
 def test_each_call_reserves_far_less_than_the_full_context_window():
     # The mock-only adapter reserves its full 400k-token window (about $0.40 a call).
     # The live path bounds each request instead, so one call holds at most about $0.042.
