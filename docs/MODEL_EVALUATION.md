@@ -71,3 +71,87 @@ Nothing about the model, plans, limits, credit or analysis may change after the 
 - **Fixed control vocabulary.** Both arms choose among the same human-written named controls, and some control names relate to defects (`search_mug_capitals`, `set_mug_quantity_negative`).
 - **Not the isolated launch.** The worker process reads the key, nothing restricts its egress to OpenAI, and spend is metered by our rate card, not reconciled with OpenAI's records ([FIRST_MODEL_LAUNCH_READINESS.md](FIRST_MODEL_LAUNCH_READINESS.md)).
 - **Not jointly signed off.** Waseem is away. Elad decides joint questions in his absence, and this design is open to Waseem's review. Widths five and seven stay out, as [PREREGISTRATION.md](PREREGISTRATION.md) requires a joint decision on them.
+
+## Results
+
+Run `cd44cce4903941c5887f3f8170d9b729`, 2026-12-03 09:50–10:46 EST, on macOS, at `47cb357`.
+- Manifest sha256 `f1fb1e8c…a284e`, configuration fingerprint `06469ec1…3307`, mode `live_model`, seed `20261203`, three repetitions.
+- All 126 trials ran, and none was dropped or rerun.
+- The aggregate is in [results/model-eval-hidden.json](results/model-eval-hidden.json). Trial receipts and claims stay private.
+
+| Measure | One agent (`agents-1`) | Three specialists (`agents-3`) |
+|---|---|---|
+| Seeded defects detected (journey-level recall) | 24/36 (67%) | 26/36 (72%) |
+| Post-gate precision (published findings with the right oracle) | 24/25 (0.96) | 26/26 (1.00) |
+| Clean trials with a verified false positive | 0/27 | 0/27 |
+| Bug candidate raised on journeys holding the seeded defect | 25/36 (69%) | 26/35 (74%) |
+| Bug candidate raised on journeys holding no seeded defect | 3/149 (2%) | 2/146 (1%) |
+| Candidates the verifier reproduced | 25/28 | 26/28 |
+| Reliable trials (every assigned journey completed and scored) | 59/63 (94%) | 55/63 (87%) |
+| Failure rate, exact one-sided 95% upper bound | 0.139 | 0.217 |
+| Journeys that failed | 4: `invalid_report_evidence` 3, `malformed_provider_response` 1 | 8: `invalid_report_evidence` 3, `malformed_provider_response` 5 |
+| Infrastructure failures | 0 | 0 |
+| Median / 95th percentile trial time | 32.6 s / 41.2 s | 17.0 s / 20.3 s |
+| Model requests | 1,770 | 1,769 |
+| Spend at our rate card, settled + uncertain | $2.75 + $0.04 | $2.73 + $0.21 |
+
+**Matched comparison.** Of the 36 matched seeded pairs:
+- 22 were found by both arms;
+- 2 by one agent only;
+- 4 by the specialists only;
+- 8 by neither.
+
+Exact McNemar p = 0.69. There is no detectable difference in detection between the arms.
+
+| Defect | One agent | Three specialists | Scripted reference |
+|---|---|---|---|
+| `cart.total_ignores_quantity` (the Cart plan was tuned on it) | 3/3 | 3/3 | found |
+| `cart.negative_quantity_accepted` | 3/3 | 3/3 | found |
+| `cart.not_persisted` | 3/3 | 3/3 | found |
+| `cart.remove_wrong_item` | 3/3 | 2/3 | found |
+| `cart.discount_applied_twice` | 1/3 | 0/3 | missed |
+| `login.valid_rejected` | 3/3 | 3/3 | found |
+| `login.wrong_password_accepted` | 0/3 | 3/3 | found |
+| `login.logout_keeps_session` | 0/3 | 0/3 | found |
+| `search.empty_query_error` | 3/3 | 3/3 | found |
+| `search.no_results_message_missing` | 3/3 | 3/3 | found |
+| `search.case_sensitive` | 2/3 | 3/3 | found |
+| `search.drops_last_result` | 0/3 | 0/3 | missed |
+
+**Predictions.**
+- Detection did not differ significantly: held.
+- The specialists' median trial time was lower, 17.0 s against 32.6 s: held.
+- `cart.total_ignores_quantity` was found in 6 of 6 trials: held.
+
+**What it shows.**
+- **The model discriminates; it doesn't just report everything.** It raised a candidate on 69–74% of journeys holding the seeded defect, against 1–2% of journeys holding none. So journey-level recall here is not mostly credit inflation, the risk this design was built to check.
+- **Held-out detection.** On the eleven defects the plans were never tuned on, one agent found seven in at least two of three trials, and the specialists found eight. Neither arm reliably found `discount_applied_twice` (1/3 and 0/3), `logout_keeps_session` or `drops_last_result` (0/3 each). The scripted reference also misses the first and last of these.
+- **The verifier did its job.** No finding was published on a clean shop. Each of the five candidates raised on journeys without a seeded defect was rejected. Two cited the home page, and two cited a cart that correctly refused an invalid quantity. One was raised in the Cart journey on a search page where a seeded Search defect had broken the "find" step: a real symptom, reported against the wrong journey.
+- **Specialization buys time, not detection, at this budget.** The budget did not bind: the most expensive trial was well under its $0.60 cap. Splitting the work therefore changed wall time but not what was found.
+- **Reliability is decent, not perfect.** Every unreliable trial was a journey the model itself failed. Six times it cited an action with no evidence, which the harness refuses. Six times our strict decoder refused the provider's reply (a reply that was not a single completed function call). Each of those six left its $0.042 hold counted as uncertain, as designed. Six refused replies out of 3,539 requests is 0.17%.
+- **One defect split the arms.** `login.wrong_password_accepted` was found in 0/3 one-agent trials and 3/3 specialist trials. In the one-agent trials, Login completed and the model reported a pass each time. The model's inputs are identical in both arms (the budget never reaches its prompt), and three trials per arm can't separate this from chance (p = 0.25 for that defect alone, one of twelve compared). It is an observation, not a finding.
+
+**Claim audit.** The harness's report tool takes an outcome and an action number, not prose, so each "claim" is the page observation the model cited as evidence. I read the cited page for each of the 50 credited detections and the 5 rejected candidates; the judgments are mine, not a measurement. Results:
+- **38 of 50 credited detections cite a page that plainly shows the seeded defect.**
+  - Totals of -$5.50 after a negative quantity.
+  - An `Internal Server Error` on an empty search.
+  - "Signed in as qa-user" after a wrong password.
+  - "No products found for 'mug'".
+  - A Cart total that ignores the quantity.
+  - The login error after valid credentials.
+  - A no-match search with no message.
+- **11 cite the same cart, holding only the Notebook at $6.50** (6 for `cart.not_persisted`, 5 for `cart.remove_wrong_item`). A mug that should be there is missing, the symptom of both defects, but the cited page alone can't tell which action caused it.
+- **1 does not show its defect.** The one `discount_applied_twice` credit cites a cart at Subtotal $24.00 and Total $24.00, with no discount applied. It was credited only because the journey's oracle failed in the verifier's fresh browser. That is journey-level credit at work.
+- **1 published finding carries the wrong label.** On a `search.drops_last_result` shop, the model cited "No products found for 'Ceramic'": the only match was dropped, which is a real symptom. The verifier credited it to `search.case_insensitive_match`, the first oracle in the journey to fail, so the scorer counted it as incorrect. That is the 24/25 precision.
+
+**Spend.** This study cost $5.74 by our rate card ($5.49 settled, $0.25 in uncertain holds), and the pilot $0.26. With the earlier live runs, the total for the project is **$6.26** of the approved $10.
+
+The pilot and the study together settled 4,666,920 input and 216,149 output tokens. That is about $4.47 at OpenAI's list price, so the rate card overstates spend by about a third, as intended.
+
+**Deviations from the preregistration.**
+1. The dry-run criterion "every trial reliable" was not met: 20 of 21 per arm. The cause was the scripted mock, not the plumbing (see the development log). Nothing was changed.
+2. The claim audit reads cited observations, because the harness has no free-text claim.
+3. Post-gate precision and the reproduction rate are reported from the runner's own summary, though the preregistration didn't list them.
+4. Mapping trials back to scenarios for the paragraph on unreliable trials used the runner's reproducible order: seed `20261203`, replayed on the trusted side.
+
+**Limits of these results.** The limits listed in advance still apply: journey-level credit, a Cart plan tuned on one defect, small samples, a fixed control vocabulary, and a path that is not the isolated launch. Three repetitions on 21 scenarios can show large effects only. The model ran with its default sampling, so another run would differ in detail.

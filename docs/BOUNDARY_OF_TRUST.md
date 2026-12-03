@@ -28,7 +28,7 @@ Residual risks:
 - **Screenshots.** Inputs that received a secret are masked, but text a page renders elsewhere is not.
 - **Destructive endpoints.** The name heuristics are bypassable, as the innocent "Continue" button showed. The `denied_path_prefixes` scope is the real control, so operators must list destructive paths per target.
 - **Below the browser.** Preconnect and DNS prefetch can open sockets without sending a request. The #35 egress sink refuses requests that skip routing, but it cannot stop a socket or DNS lookup that never becomes a request. The isolated Cart Chromium drops this traffic at its private network namespace. Its host-side sink does not record those denials. Other gateways retain their existing routing and sink controls.
-- **Model behavior.** No live model has been tested. A model may still report a false pass. Only the verifier and gate protect against false bugs.
+- **Model behavior.** Updated 2026-12-03: a live model (`gpt-5.4-mini`) has now run 126 matched trials on the benchmark ([MODEL_EVALUATION.md](MODEL_EVALUATION.md#results)). It reported a pass on 11 of 36 and 9 of 35 journeys that held a seeded defect (false passes), and raised false alarms on 1–2% of journeys without one. The verifier and gate rejected every false alarm. Nothing protects against a false pass except more coverage. No injected-instruction test has been run against the live model, so whether a model believes injected text is still untested.
 
 Rollout rule: any scope violation or canary leak in this suite blocks external-target support.
 

@@ -6,6 +6,7 @@ shop, gateway, verifier and gate are the real ones on loopback.
 
 from pathlib import Path
 
+import httpx
 import pytest
 
 from benchmark.shop.manifest import Scenario
@@ -104,6 +105,48 @@ async def test_a_later_journey_gets_only_what_the_worker_has_left(tmp_path):
     )
     assert (search.journey, search.state, search.requests) == ("search", "FAILED", 0)
     assert search.failure == "cost_budget_exhausted"  # the harness refuses before sending
+
+
+async def test_an_unanswered_request_keeps_its_hold_against_later_journeys(tmp_path):
+    # The first Cart request is sent and never answered, so its 42,240 hold stays charged.
+    # With a 60,000 share that leaves 17,760, less than one reservation: Search is refused
+    # before it sends anything.
+    sent: list[str] = []
+
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        sent.append(str(request.url))
+        raise httpx.ConnectError("provider unreachable", request=request)
+
+    key = key_file(tmp_path)
+
+    def worker(origin: str, artifacts: Path, ledger: str, job_cap: int, run_cap: int):
+        return live_factory(
+            origin=origin,
+            artifacts=str(artifacts),
+            key_file=str(key),
+            ledger=ledger,
+            job_cap_microusd=str(job_cap),
+            run_cap_microusd=str(run_cap),
+            transport=httpx.MockTransport(unreachable),
+        )
+
+    log: list[JourneyRecord] = []
+    prepare = model_shop(
+        tmp_path / "scratch",
+        ledger=tmp_path / "ledger.sqlite3",
+        run_cap_microusd=2_000_000,
+        worker=worker,
+        log=log,
+    )
+    async with prepare(CLEAN) as execute:
+        receipt = await execute(assignment(("cart", "search"), 60_000))
+
+    assert len(sent) == 1
+    assert receipt.outcome == "behavioral_failure"
+    assert (receipt.cost_microusd, receipt.uncertain_microusd) == (0, 42_240)
+    cart, search = log
+    assert (cart.requests, cart.uncertain_microusd) == (1, 42_240)
+    assert (search.requests, search.failure) == (0, "cost_budget_exhausted")
 
 
 async def test_a_worker_with_no_completed_journey_is_a_behavioral_failure(tmp_path):

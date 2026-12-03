@@ -1986,3 +1986,70 @@ Runs 5–7 showed `VERIFYING` and then "1 confirmed problem", expected `Total: $
 **Checks** (macOS, Python 3.12, after the page fix): full suite 641 passed, 58 skipped, 1 xfailed; ruff, ruff format (233 files) and mypy (85 files) clean. Before the page fix: 640 passed.
 
 **Human review.** None yet. Elad approved the spend and the key, and slept through the runs.
+
+## Matched AI-model evaluation: one agent vs three specialists (2026-12-03)
+
+**Specification.** After #103 merged, Elad asked to "do anything to make the project complete and not just demo ready". The two rubric items with no real-model evidence were the single- vs multi-agent measurement and repeated-trial reliability; the requirements table was also stale. This episode builds a model-backed executor for the existing matched runner (`src/evaluation/runner.py`), preregisters the study, runs it on the hidden manifest with the approved model and budget, and rewrites the requirements table and the final assessment from the results.
+
+**Approval and spend.** Elad approved OpenAI `gpt-5.4-mini` at $0.50 per check and $5 in total, then up to $10 in total, on 2026-12-03. Earlier live runs had used $0.262. This study's ledger cap was $9.00. The study cost $5.74 at our rate card ($5.49 settled, $0.25 in uncertain holds) and the pilot $0.26, so the project's total live-model spend is $6.26.
+
+**Preregistration first.** `docs/MODEL_EVALUATION.md` and the code were committed as `47cb357` and pushed before any paid request, so the design, predictions and analysis are fixed ahead of the data.
+
+**Changes.**
+- `src/evaluation/model_session.py`: `model_shop()` gives each worker its own shop, database, artifacts, verifier and signing key, and runs its journeys in turn through the live worker, each with the budget its earlier journeys left. Spend and tokens come from the ledger, so failed and unanswered requests count. A trusted-side `JourneyRecord` per journey holds the candidates, verified oracles and cited observations. `process_worker()` runs the paid worker in its own process, passing the key file's path, never the key.
+- `src/control_plane/budget.py`: `BudgetLedger.job_usage()` separates a job's settled spend from holds that may or may not have cost.
+- `src/evaluation/runner.py`: `Experiment.mode` (`offline_fixture` or `live_model`), recorded in `run.json` and the summary. It was hard-coded to `offline_fixture`.
+- `scripts/run_model_eval.py`: the study command. `--dry-run` swaps the provider for a scripted mock in-process. The trusted-side analysis adds discrimination (candidate rates on journeys with and without the seeded defect), per-defect counts, matched pairs and an exact McNemar test. Only aggregates and public defect names are printed; trial receipts and `claims.json` stay outside the repository.
+
+**Test-first.**
+- Red: `tests/control_plane/test_budget_usage.py` and `tests/evaluation/test_model_session.py` failed to collect (`ImportError: cannot import name 'JobUsage'`, `ModuleNotFoundError: src.evaluation.model_session`); `test_the_run_says_whether_a_live_model_produced_it[offline_fixture|live_model]` and `test_an_unknown_run_mode_is_refused` failed with `TypeError: unexpected keyword argument 'mode'`.
+- Two more red runs on the way: a refused journey's failure read `worker_failed` (the job's generic code), so the executor now reads the harness's own code from its trace; the harness refuses before the ledger does, with `cost_budget_exhausted`, and the tests were corrected to expect it.
+- Red: `tests/evaluation/test_run_model_eval.py` failed to collect (`cannot import name 'run_model_eval'`). Its first dry run scored 0 of 2 trials reliable: the mock provider sent no `x-request-id`, and the live client refuses that (`invalid_provider_request_id`). The mock now sends one.
+- Green: 17 passed in the ledger, model-session and runner files; 8 passed in the command's file; 48 passed in `tests/evaluation` and the ledger test together.
+
+**Mutations** (separate checkout, each applied alone, targeted tests, restored):
+- the budget carry-over between journeys dropped: caught;
+- uncertain holds ignored by the ledger: caught;
+- failed journeys scored: caught;
+- seeded and unseeded journeys swapped in the analysis: caught;
+- the McNemar tail off by one: caught;
+- a fixed claim accepted: caught;
+- the run mode not recorded: caught;
+- uncertain holds not charged to a worker's later journeys: **missed**. `test_an_unanswered_request_keeps_its_hold_against_later_journeys` was added (an unreachable provider leaves a 42,240 hold; with a 60,000 share, Search must be refused before sending). It passes on the code and catches the mutation (2 requests instead of 1).
+
+**Dry run (no cost).** Full hidden manifest, one repetition, mocked provider: 83 of 84 workers completed, no receipt exceeded its budget, and 20 of 21 trials per arm were reliable. The other one per arm failed `invalid_report_evidence`: on one seeded Cart shop the mock's fixed script cites a quantity change that failed there, and the harness correctly refuses a report whose cited action has no evidence. That is not a plumbing bug, so nothing was changed; the preregistered dry-run criterion (every trial reliable) was too strict for a scripted mock.
+
+**Priced pilot.** Public manifest (two clean scenarios and `cart.total_ignores_quantity`), one repetition, paid worker: 6 of 6 trials reliable, no journey failures, configuration fingerprint `06469ec1…` as preregistered, $0.259 settled, about $0.043 per trial. The rule chose R = 3 (3 × 42 × $0.043 × 1.25 = $6.80 ≤ $8.74).
+
+**Study.** Run `cd44cce4…`, 2026-12-03 09:50–10:46 EST. All 126 trials were kept, with no reruns. The full results and the claim audit are in `docs/MODEL_EVALUATION.md#results`, and the aggregate is in `docs/results/model-eval-hidden.json`.
+
+| | One agent | Three specialists |
+|---|---|---|
+| Seeded defects detected | 24/36 | 26/36 |
+| Matched pairs (exact McNemar) | p = 0.69 | |
+| Published findings on clean trials | 0/27 | 0/27 |
+| Candidates on seeded journeys | 69% | 74% |
+| Candidates on other journeys | 2% | 1% |
+| Reliable trials | 59/63 | 55/63 |
+| Median trial time | 32.6 s | 17.0 s |
+
+All three preregistered predictions held.
+
+The claim audit found:
+- 38 of 50 credited detections cite a page that plainly shows the defect;
+- 11 cite a cart consistent with two Cart defects;
+- 1 (`discount_applied_twice`) cites a page without its defect;
+- one published finding carried the wrong oracle, which gives the 24/25 precision.
+
+To explain the unreliable trials and the 0/3 against 3/3 split on `login.wrong_password_accepted`, trials were mapped back to scenarios on the trusted side by replaying the runner's seeded order. The model's inputs are identical in both arms, so the split has no known cause.
+
+**Docs.**
+- `docs/COURSE_REQUIREMENTS.md` was rewritten against current evidence. It still described the 2026-11-21 foundation ("cost ledger: zero-cost only", "escalation: not implemented").
+- New `docs/FINAL_ASSESSMENT.md`.
+- The trust card's "no live model has been tested" now gives the measured false-pass and false-alarm rates.
+- The demo plan's "real-model comparison is pending" row is updated.
+- Pointers were added in the README and in the old preregistration draft.
+
+**Checks** (macOS, Python 3.12): full suite 659 passed, 58 skipped (the Oscar live modules; Oscar is not installed in this worktree), 1 xfailed; ruff, ruff format (240 files) and mypy (86 files) clean.
+
+**Human review.** None yet. Elad approved the spend and asked for the work; nobody has reviewed the code or the analysis.
