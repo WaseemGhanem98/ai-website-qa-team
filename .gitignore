@@ -224,6 +224,8 @@ __marimo__/
 
 # Local execution evidence and state
 var/
+# var/ moved aside before a demo (DEMO_RUN_SHEET.md): it holds sessions, logs and keys
+var-old*/
 .env
 playwright-report/
 test-results/

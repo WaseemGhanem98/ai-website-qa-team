@@ -2211,3 +2211,40 @@ Pointers were added in `docs/MODEL_EVALUATION.md` and `docs/PREREGISTRATION.md`.
 **Checks.** On Python 3.12 on this branch: `uv run pytest -q` gave 672 passed, 58 skipped and 1 xfailed. `uv run ruff check .`, `uv run ruff format --check .` (241 files) and `uv run mypy` (86 files) were clean.
 
 **Human review.** None yet.
+
+## Demo run-through on main at `d260b2b` (2026-12-03)
+
+**Specification.** Elad asked for the presenter's run-through on this laptop and for everything to be tested for the demo. He then asked for the gaps it found to be fixed in a docs PR.
+
+**Ran.** Every segment of `DEMO_RUN_SHEET.md`, the optional Oscar and AI segments included, against the three running stacks. The job pages were driven over HTTP with curl, signing in with the password piped from its file. Timings and outputs are in `docs/results/2026-12-03-demo-run-through-d260b2b.txt`. No new paid call was made: the AI segment was checked against a check from earlier that day ($0.0139).
+
+**What it found.**
+- **The main stack had no seeded bug.** It had been started as plain `./start.sh`, so segment 1's Cart check ended with "No problem confirmed". Rehearsing the "30 minutes before" steps restarted it with `--seed-cart`. Segment 1 then showed `VERIFYING` at 1.8 s and `COMPLETED` at 5.0 s, with one confirmed problem ($24.00 expected, $12.00 observed).
+- **The moved-aside `var/` is not ignored by git.** The sheet's `mv var var-old` leaves sessions, logs and the key untracked in the repository, where `git add -A` would pick them up.
+- **A plain `var-old` can collide.** If one already exists, `mv var var-old` moves `var` inside it, and the restore commands fail.
+- **The reset left out two folders.** It didn't say to stop the running stacks first, or to bring back `demo-recording` (the AI segment's fallback video) or `ai-run`.
+- **A figure not on screen.** Segment 3 says the broker settles 44 micro-USD, but the preflight tab shown with it doesn't. The figure is in `ISOLATED_MOCK_EXECUTION.md`.
+
+Everything else matched the sheet: the pipeline (8.2 s), the lifecycle tests (14 passed, 1 skipped), the escalation outcomes, segment 4's numbers, and Oscar ("No problem confirmed" at 8.2 s).
+
+**Red.** `git check-ignore -v --no-index var-old/x` and `var-old-2026-12-04/x` exited 1 (not ignored), while `var/x` matched `.gitignore:226`.
+
+**Green.** With `var-old*/` added under `var/`, both paths match `.gitignore:228`. `var/x` still matches line 226, and `varnish/x` is still not ignored.
+
+**Changes.**
+- `.gitignore`: `var-old*/`.
+- `DEMO_RUN_SHEET.md`, "30 minutes before":
+  - stop the stacks first and check the ports;
+  - move `var/` aside under a dated name;
+  - bring back `demo-recording` and, optionally, `ai-run`;
+  - a watch-out on `--seed-cart`.
+- Segment 3: where the 44 micro-USD figure is.
+- The AI segment: skip its account if `ai-run` was brought back.
+- `DEMO_PLAN.md`: a line pointing to the run-through receipt.
+- New receipt `docs/results/2026-12-03-demo-run-through-d260b2b.txt`.
+
+**Not done.** The on-screen pass. The presenter's sign-in in the browser pane never reached the app, so the page's look and `VERIFYING` on screen were not watched. Only the page text and markup were checked.
+
+**Checks.** On Python 3.12 on this branch: `uv run pytest -q` gave 672 passed, 58 skipped and 1 xfailed. `uv run ruff check .`, `uv run ruff format --check .` (241 files) and `uv run mypy` (86 files) were clean.
+
+**Human review.** None yet.

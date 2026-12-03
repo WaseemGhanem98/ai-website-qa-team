@@ -1,0 +1,70 @@
+Demo run-through receipt, 2026-12-03, macOS, Python 3.12.12, main at d260b2b (after #107). Times are EST.
+Every segment of DEMO_RUN_SHEET.md was run against the three running stacks. The job pages were driven over HTTP
+(curl signing in as demo with the password piped from its file), not on screen. State times are measured from
+submitting the check. Scripted detector and synthetic data, except the AI segment, where no new paid call was made.
+
+Before the fix
+- The main stack had been started as plain ./start.sh, without --seed-cart.
+- Cart check on 8003: RUNNING 0.1 s, VERIFYING 2.1 s, COMPLETED 2.4 s, "No problem confirmed", 0 detector claims.
+  Segment 1 would have shown no bug.
+
+Reset, as in "30 minutes before"
+- Ctrl-C in each stack's terminal; ports 8000-8003, 8010-8013 and 8020-8023 free.
+- var/ moved aside under a dated name. oscar, openai-api-key, demo-password, demo-recording and ai-run brought back.
+- demo account created on 8003 and 8013 with the password piped in; the ai-run account already existed.
+- The moved folder was not ignored by git (var-old/ isn't covered by var/). It was moved outside the repository.
+- Restarted: ./start.sh --seed-cart (8000-8003), Oscar (8010-8013), AI model (8020-8023). Each printed the mode line
+  the run sheet expects.
+
+Segment 1, Cart check on 8003 (16:00)
+  PENDING 0.1 s, RUNNING 0.4 s, VERIFYING 1.8 s, COMPLETED 5.0 s
+  "1 confirmed problem: Subtotal does not match line items."
+  Verified finding 1: HIGH, oracle cart.total_reflects_quantity, Expected "Total: $24.00", Observed "Total: $12.00"
+  Detector run time 1.6 s
+  Screenshot captions, in order: "Verifier screenshot", "Verifier replay of the detector's steps", "Detector screenshot"
+
+Segment 2
+$ uv run --offline --no-sync python -m scripts.demo_pipeline   (exit 0, 8.2 s)
+  gate: {'verified': ['cart.total_reflects_quantity'], 'unresolved': []}
+  gate: {'verified': [], 'unresolved': ['not_reproduced']}
+  clean-report.md: "## Rejected by the verifier" / "- Cart total ignores quantity (cart): The claimed issue did not
+  reproduce in a fresh browser. ..."
+
+Segment 3
+$ uv run pytest -q tests/control_plane/test_lifecycle.py   (3.9 s)
+  14 passed, 1 skipped in 3.36s
+$ uv run --offline --no-sync python -m scripts.demo_escalation   (0.2 s)
+  approve: action true, approval consumed, job COMPLETED
+  deny: action false, approval denied, job FAILED
+  expire: action false, approval expired, job FAILED
+  EXACT_HOST_LIVE_PREFLIGHT.md states the 46 cases with zero skips at 256 tasks. The 44 micro-USD is not on that
+  page; it is in ISOLATED_MOCK_EXECUTION.md.
+
+Segment 4, the spoken numbers against their sources
+  docs/results/scripted-reference-hidden.json: 210 of 210 trials reliable, flake_rate_upper_95 0.0142,
+  0 of 9 clean scenarios with a false positive, 10 of 12 seeded scenarios detected in every repetition,
+  p50 4.79 s.
+  docs/FINAL_ASSESSMENT.md: 24/36, 26/36, 26/36 and 27/36 seeded defects at one, three, five and seven agents;
+  0/27 clean trials with a published finding in each arm.
+
+Optional: Oscar on 8013 (16:01)
+  http://127.0.0.1:8011/catalogue/enamel-mug_1/ returned 200
+  PENDING 0.1 s, RUNNING 0.4 s, VERIFYING 7.9 s, COMPLETED 8.2 s
+  "Local Django Oscar shop (open source, unmodified) · scripted detector (no model calls)."
+  "No problem confirmed", 0 detector claims, detector run time 7.8 s
+  Detector's raw output: Oscar's own steps (enamel mug, /basket/, quantity 2, brass desk lamp, ...)
+
+Optional: AI model on 8023
+  No new paid call. The check started at 15:21 on the same stack is kept as the fallback: job 74f0a6e3ef25,
+  COMPLETED, 1 verified finding (cart.total_reflects_quantity, $24.00 expected, $12.00 observed), 21 s in all,
+  detector 15.4 s, model spend $0.0139 (11,107 input and 563 output tokens).
+  var/demo-recording/ai-model-segment.mp4 and var/openai-api-key (mode 600) present.
+
+Not done
+- The on-screen pass: the page's look, colours and VERIFYING seen live. The presenter's sign-in in the browser
+  pane never reached the app, so only the page text and markup were checked.
+- demo_check --isolated, which needs the Ubuntu host.
+
+Left for December 4
+- The run-through's state was moved outside the repository, and the stacks were restarted fresh the same way:
+  8003 and 8013 show "No checks yet", and 8023 lists only the fallback check.
