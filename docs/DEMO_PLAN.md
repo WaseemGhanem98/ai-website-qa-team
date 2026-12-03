@@ -48,6 +48,7 @@ The [run sheet](DEMO_RUN_SHEET.md) turns these four steps into exact commands, e
 | Escalation | Scoped Python approval and exact-run mock grant exist. #54 offers the offline escalation script and opt-in operator API. #57 proposes the web view. | Run `uv run --offline --no-sync python -m scripts.demo_escalation`. Web escalation awaits joint identity and client review |
 | Offline harness conformance | Scripted TeamAgentWorker and opt-in bundled fake executable independently complete the same Cart task. The real production transport awaits joint review. | Optional isolated rehearsal with `--experimental` |
 | Matched model comparison and reliability | Runner and public fixture tests exist in #50. Elad’s #56 records a scripted reference with 10/12 seeded detections, 0/9 clean false positives and 210/210 reliable trials under journey-oracle credit. | Label #56’s result as scripted reference and show its denominators. The matched real-model comparison is pending |
+| A real model as the detector (opt-in, local) | ADR-012; `tests/harnesses/test_live_model.py` (provider mocked); the 2026-12-03 live runs in the development log: 5/5 seeded Cart runs with the final plan verified `cart.total_reflects_quantity`, 0 verified findings in 5 clean runs with one false alarm rejected by the verifier, about $0.22 metered | Optional AI segment in the run sheet. Label it a demonstration: the Cart plan was tuned on the seeded shop, and it is not the isolated launch |
 | Hosted check | [#44 Actions](https://github.com/WaseemGhanem98/ai-website-qa-team/actions/runs/45326475442) | Namespace cases skipped in hosted CI; use the Linux local evidence |
 
 The default web verifier retains journey-level credit, whose strict expected failure illustrates unrelated-claim attribution. Replay-bound credit is an opt-in Cart pilot with a separate policy. The default API verifier uses fresh contexts and does not reset shared shop state (ADR-011). The validated Linux detector and Chromium namespaces protect the offline mock Cart path. The arm64 launcher limitation, verified provider egress, dedicated resource limits and credential brokerage remain open.
@@ -59,7 +60,7 @@ The default web verifier retains journey-level credit, whose strict expected fai
 - Each teammate writes their own reflection using [the template](reflections/README.md). Waseem's reflection is his to write. No personal reflection has been supplied here.
 - Elad runs the outside-user session himself, following [OUTSIDE_USER_SESSION.md](OUTSIDE_USER_SESSION.md) at the commit in its blank session record.
 - Session P1 ran on 2026-11-30 at `5057cbd`. P1 completed all seven tasks unaided, but found the app's purpose unclear ([#98](https://github.com/WaseemGhanem98/ai-website-qa-team/issues/98)). See the [results](OUTSIDE_USER_SESSION.md#results).
-- Any future paid run requires passing the [launch gates](FIRST_MODEL_LAUNCH_READINESS.md) and explicit approval for the exact run, provider, model and cap.
+- Any paid run of the isolated launch requires passing the [launch gates](FIRST_MODEL_LAUNCH_READINESS.md) and explicit approval for the exact run, provider, model and cap. The local opt-in AI path (ADR-012) is separate: Elad approved OpenAI `gpt-5.4-mini` at $0.50 per check and $5 in total for it on 2026-12-03.
 
 ## Historical source integration
 

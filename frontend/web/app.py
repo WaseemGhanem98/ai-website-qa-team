@@ -20,7 +20,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qs
 
 from fastapi import FastAPI, Request
@@ -43,6 +43,9 @@ _ACTIVE = {"PENDING", "RUNNING"}
 # Rehearsals saw the report 3 to 12 s after the detector; two minutes means the verifier
 # is stuck, so the page stops promising a result that is not coming.
 _VERIFICATION_LIMIT_SECONDS = 120.0
+type Detector = Literal["scripted", "ai-model"]
+_AI_MODEL = "OpenAI gpt-5.4-mini"
+_AI_JOB_SECONDS = 90
 _HEADERS = {
     "content-security-policy": "default-src 'self'; img-src 'self'; style-src 'unsafe-inline'; "
     "form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
@@ -75,6 +78,7 @@ def create_web(
     operator_tokens: Mapping[str, str] | None = None,
     controls: Mapping[str, Mapping[str, Control]] = SHOP_CONTROLS,
     site_name: str = "Offline benchmark",
+    detector: Detector = "scripted",
 ) -> FastAPI:
     api = ControlPlaneClient(api_url)
     operators = _operator_tokens(operator_tokens or {})
@@ -280,7 +284,9 @@ def create_web(
             body = '<p class="err" role="alert">Confirm authorization and pick a journey.</p>'
             return page("New job", body, session, status=422)
         try:
-            job = await api.create(target_url, journey)  # target never comes from the form
+            # The target never comes from the form. A model takes several seconds a turn.
+            timeout = _AI_JOB_SECONDS if detector == "ai-model" else None
+            job = await api.create(target_url, journey, timeout)
         except ApiError:
             return page(
                 "Unavailable", "<p>The control plane refused the job.</p>", session, status=502
@@ -304,9 +310,9 @@ def create_web(
         notice = _NOTICES.get(request.query_params.get("notice", ""))
         body = (
             (f'<p class="note" role="status">{notice}</p>' if notice else "")
-            + _job_summary(job, session, state, site_name)
+            + _job_summary(job, session, state, site_name, detector)
             + _verdict(job, report, state, limit=verification_timeout_seconds)
-            + _about(job)
+            + _about(job, detector)
             + _report_body(job, report)
             + _detector_body(job, report, controls)
         )
@@ -722,14 +728,31 @@ def _completed_at(job: dict[str, Any]) -> float | None:
 
 
 def _job_summary(
-    job: dict[str, Any], session: Session, state: str, site_name: str = "Offline benchmark"
+    job: dict[str, Any],
+    session: Session,
+    state: str,
+    site_name: str = "Offline benchmark",
+    detector: Detector = "scripted",
 ) -> str:
+    mode = (
+        f"AI model ({_AI_MODEL}) · paid model calls, capped."
+        if detector == "ai-model"
+        else "scripted detector (no model calls)."
+    )
     parts = [
         f'<p class="meta"><span>State: {_badge(state)}</span>'
         f"<span>Target: <code>{escape(job['request']['target_url'])}</code></span></p>",
-        f'<p class="mode">{escape(site_name)} · scripted detector (no model calls).</p>',
-        _progress(state),
+        f'<p class="mode">{escape(site_name)} · {mode}</p>',
     ]
+    result = job.get("result") or {}
+    if detector == "ai-model" and result.get("cost_microusd") is not None:
+        parts.append(
+            f'<p class="mode">Model spend for this check: '
+            f"${result['cost_microusd'] / 1_000_000:.4f} "
+            f"({result.get('input_tokens', 0):,} input and "
+            f"{result.get('output_tokens', 0):,} output tokens, at a rate above list price).</p>"
+        )
+    parts.append(_progress(state))
     if state in _ACTIVE:
         parts.append(
             f'<form class="actions" method="post" action="/jobs/{job["id"]}/cancel">'
@@ -826,7 +849,7 @@ _PURPOSE = (
 )
 
 
-def _about(job: dict[str, Any]) -> str:
+def _about(job: dict[str, Any], detector: Detector = "scripted") -> str:
     """What this check does and where its result comes from, at every stage (issue #98)."""
     request = job.get("request", {})
     journey = str(request.get("journey", ""))
@@ -836,11 +859,22 @@ def _about(job: dict[str, Any]) -> str:
         '<section class="about" aria-label="About this check"><dl>'
         f"<dt>What this check does</dt><dd>{escape(does)}</dd>"
         "<dt>Where the result comes from</dt>"
-        f"<dd>A scripted detector, not an AI model, explored <code>{target}</code> in a "
-        "sandboxed browser. An independent verifier replays anything it reports in a fresh "
+        f"<dd>{_explorer(detector, target)} An independent verifier replays anything it reports in a fresh "
         "browser. Only problems the verifier reproduces are listed as verified findings, with "
         "its expected and observed values and screenshots.</dd>"
         "</dl></section>"
+    )
+
+
+def _explorer(detector: Detector, target: str) -> str:
+    if detector == "ai-model":
+        return (
+            f"An AI model ({_AI_MODEL}) chose which preauthorized controls to use on "
+            f"<code>{target}</code> in a sandboxed browser, and what to report."
+        )
+    return (
+        f"A scripted detector, not an AI model, explored <code>{target}</code> in a "
+        "sandboxed browser."
     )
 
 
@@ -1024,10 +1058,24 @@ def _figures(job_id: str, number: int, finding: dict[str, Any]) -> str:
     shown = [
         (index, who, ref) for index, (who, ref) in enumerate(_evidence(finding)) if _shown(ref)
     ]
-    shown.sort(key=lambda item: item[1] != "Verifier")  # stable: report order within each
+    # Verifier first, and within it the oracle's own failure screenshot: it shows the state
+    # the expected and observed values come from. The replay of the detector's steps can
+    # differ (a model may add other items), so it follows under its own caption.
+    shown.sort(
+        key=lambda item: (
+            item[1] != "Verifier",
+            not str(item[2].get("path", "")).endswith("-oracle-failure.png"),
+        )
+    )  # stable: report order otherwise
     figures = []
     for position, (index, who, ref) in enumerate(shown):
         lead = position == 0 and who == "Verifier"
+        replay = who == "Verifier" and str(ref.get("path", "")).endswith("-replay.png")
+        caption = (
+            "Verifier replay of the detector's steps"
+            if replay and not lead
+            else f"{who} screenshot"
+        )
         src = f"/jobs/{escape(job_id)}/findings/{number}/evidence/{index}"
         hint = (
             '<p class="hint">Top left of the page, at full size. '
@@ -1038,7 +1086,7 @@ def _figures(job_id: str, number: int, finding: dict[str, Any]) -> str:
         # The caption goes first, so it cannot read as the heading of the next screenshot.
         figures.append(
             f'<figure class="{"lead" if lead else "thumb"}">'
-            f"<figcaption>{who} screenshot</figcaption>"
+            f"<figcaption>{escape(caption)}</figcaption>"
             f'<a href="{src}"><img alt="{who} screenshot {escape(Path(str(ref["path"])).name)}" '
             f'src="{src}"></a>{hint}</figure>'
         )

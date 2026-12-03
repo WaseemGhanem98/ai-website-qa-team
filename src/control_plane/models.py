@@ -65,7 +65,7 @@ class Finding(StrictModel):
     assertion: Assertion | None = None
 
 
-type DetectorLabel = Literal["scripted, knows expected values"]
+type DetectorLabel = Literal["scripted, knows expected values", "AI model: OpenAI gpt-5.4-mini"]
 
 
 class Result(StrictModel):

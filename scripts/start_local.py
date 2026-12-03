@@ -14,6 +14,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass
+from decimal import Decimal
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 
@@ -70,13 +71,68 @@ def _args(argv: Sequence[str]) -> argparse.Namespace:
         default="shop",
         help="the benchmark shop, or the local Django Oscar shop (scripts/setup_oscar.py)",
     )
+    ai = parser.add_argument_group("AI model (paid; see README, 'Run with an AI model')")
+    ai.add_argument(
+        "--ai-model",
+        action="store_true",
+        help="detect with OpenAI gpt-5.4-mini instead of the scripted detector",
+    )
+    ai.add_argument("--ai-key-file", type=Path, default=Path("var/openai-api-key"))
+    ai.add_argument("--ai-job-cap-usd", type=Decimal, default=Decimal("0.50"))
+    ai.add_argument("--ai-total-cap-usd", type=Decimal, default=Decimal("5.00"))
     args = parser.parse_args(argv)
     if args.site == "oscar" and args.seed_cart:
         parser.error("--seed-cart only applies to the benchmark shop; Oscar is run unchanged")
+    if args.ai_model and args.site != "shop":
+        parser.error("--ai-model runs on the benchmark shop only")
+    job_cap, total_cap = args.ai_job_cap_usd, args.ai_total_cap_usd
+    if not Decimal("0.01") <= job_cap <= total_cap <= Decimal("20"):
+        parser.error(
+            "AI spending caps must be between $0.01 and $20.00, and the per-check cap may "
+            "not exceed the total"
+        )
     ports = [getattr(args, f"{name}_port") for name in _PORTS]
     if len(set(ports)) != len(ports) or not all(1 <= port <= 65535 for port in ports):
         parser.error("API, shop, admin and web ports must be distinct and between 1 and 65535")
     return args
+
+
+def _microusd(usd: Decimal) -> str:
+    return str(int(usd * 1_000_000))
+
+
+def _ai_env(args: argparse.Namespace) -> dict[str, str]:
+    """Settings for the API: the key file's path and the caps, never the key itself."""
+    if not args.ai_model:
+        return {}
+    return {
+        "QA_SHOP_DETECTOR": "ai-model",
+        "QA_AI_KEY_FILE": str(args.ai_key_file.resolve()),
+        "QA_AI_JOB_CAP_MICROUSD": _microusd(args.ai_job_cap_usd),
+        "QA_AI_RUN_CAP_MICROUSD": _microusd(args.ai_total_cap_usd),
+    }
+
+
+def _check_ai_key(args: argparse.Namespace) -> None:
+    from src.harnesses.live_openai import check_key_file
+
+    path = args.ai_key_file.resolve()
+    try:
+        check_key_file(path)
+    except ValueError as error:
+        raise RuntimeError(
+            f"{error}: Put a new OpenAI API key in {path}, alone on one line, readable only "
+            f"by you (chmod 600 {path}). See README, 'Run with an AI model'."
+        ) from None
+
+
+def _mode(args: argparse.Namespace) -> str:
+    if args.ai_model:
+        return (
+            f"AI model (OpenAI gpt-5.4-mini), at most ${args.ai_job_cap_usd:.2f} per check "
+            f"and ${args.ai_total_cap_usd:.2f} in total"
+        )
+    return "scripted offline" if args.site == "shop" else "scripted, local Django Oscar shop"
 
 
 def _origin(port: int) -> str:
@@ -212,6 +268,8 @@ def _supervise(args: argparse.Namespace, stopping: Callable[[], bool]) -> None:
         raise RuntimeError(
             "The Oscar shop is not installed. Run: uv run python -m scripts.setup_oscar"
         )
+    if args.ai_model:
+        _check_ai_key(args)
     state = args.state_dir.resolve()
     state.mkdir(parents=True, exist_ok=True)
     children: list[Child] = []
@@ -223,6 +281,7 @@ def _supervise(args: argparse.Namespace, stopping: Callable[[], bool]) -> None:
         QA_BENCHMARK_KIND=args.site,
         QA_BENCHMARK_URL=_origin(ports["shop"]),
         BENCHMARK_DEFECTS="cart.total_ignores_quantity" if args.seed_cart else "",
+        **_ai_env(args),
     )
     logs = state / "logs"
     with ExitStack() as stack:
@@ -286,8 +345,7 @@ def _supervise(args: argparse.Namespace, stopping: Callable[[], bool]) -> None:
         for child in services:
             child.check()
         print(f"Web application ready at {_origin(ports['web'])}", flush=True)
-        mode = "scripted offline" if args.site == "shop" else "scripted, local Django Oscar shop"
-        print(f"Mode: {mode} • Logs: {logs} • Stop with Ctrl-C.", flush=True)
+        print(f"Mode: {_mode(args)} • Logs: {logs} • Stop with Ctrl-C.", flush=True)
         while not stopping():
             for child in services:
                 child.check()

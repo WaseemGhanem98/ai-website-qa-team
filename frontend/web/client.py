@@ -90,8 +90,12 @@ class ControlPlaneClient:
             # Refused, timed out or dropped connections all mean the API is unavailable.
             raise ApiError(502) from None
 
-    async def create(self, target_url: str, journey: str) -> dict[str, Any]:
-        body = {"target_url": target_url, "journey": journey, "authorized": True}
+    async def create(
+        self, target_url: str, journey: str, timeout_seconds: float | None = None
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"target_url": target_url, "journey": journey, "authorized": True}
+        if timeout_seconds is not None:
+            body["timeout_seconds"] = timeout_seconds
         return await asyncio.to_thread(self._call, "POST", "/jobs", body)
 
     async def get(self, job_id: str) -> dict[str, Any]:

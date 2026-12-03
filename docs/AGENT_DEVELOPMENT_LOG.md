@@ -1906,3 +1906,83 @@ The completed-job case was added before the stylesheet was written.
 **What this does not show.** It is not arbitrary-URL support. The controls and checks were written for Oscar's pages. Oscar has no planted defect, so this run shows no false alarm on real code, not detection on real code.
 
 **Human review.** None yet.
+
+## Opt-in AI-model detector for the local demo (ADR-012)
+
+**Specification.** Elad asked for "a full working version with ai model too" before the December 4 demo and approved the engineering decisions, deciding the joint ones while Waseem is away. `./start.sh --ai-model` runs the existing team harness (`AgentHarness`, `TeamAgentWorker`) with OpenAI `gpt-5.4-mini-2026-03-17` on the benchmark shop:
+- `src/harnesses/live_openai.py`: `LiveOpenAIModel`, a subclass of the mock-only `OpenAIModel` that sends to the real endpoint. The key comes from an owner-only, one-line file, following symlinks to check the real file's mode. Each call reserves 32,000 input and 512 output tokens at the existing conservative rate card ($1 and $5 per million, above the $0.75 and $4.50 list price). A request whose JSON plus 2,000 tokens of framing could exceed the reservation is refused before sending.
+- `src/harnesses/live_shop.py`: `live_factory`, which wraps the model in `BudgetedModel` with a per-check account and a total-cap run account in the durable ledger. Limits: 12 turns, 10 actions. Label: "AI model: OpenAI gpt-5.4-mini".
+- API: `QA_SHOP_DETECTOR=ai-model` (shop only). It checks the key file at startup and passes the worker only its path and the caps. Jobs stay non-retryable.
+- Launcher: `--ai-model`, `--ai-key-file` (default `var/openai-api-key`), `--ai-job-cap-usd` (0.25), `--ai-total-cap-usd` (2.00), with caps in [$0.01, $20] and the per-check cap no larger than the total. It refuses Oscar, and names the key file and how to fix it before starting anything.
+- Web: the mode line and "Where the result comes from" say an AI model ran, the job page shows the model spend, and jobs get 90 s.
+- The model id and list price were checked against OpenAI's model page and announcement on 2026-12-02.
+
+**Test-first.**
+- Red: `uv run pytest -q tests/harnesses/test_live_model.py`, a collection error (`ModuleNotFoundError: src.harnesses.live_openai`) for all 22 tests.
+- Two failures after the first implementation came from the tests, and were fixed in the tests:
+  - `test_an_ai_model_job_finds_the_seeded_cart_bug_and_the_verifier_confirms_it` wrote detector artifacts outside the directory the shared `verifier()` helper reads, so no finding was verified;
+  - the first total-cap test configured a per-check cap above the total, which the factory rightly refuses (`invalid_ai_caps`). It became `test_the_total_cap_counts_spend_across_checks`: the first check's spend leaves too little for the second check's first reservation, which fails with `insufficient_budget` and sends nothing.
+- `test_the_job_page_shows_what_the_model_spent` was added after the spend line was written, so it has no red run.
+- Green: 23 passed.
+
+**Mutations,** each caught:
+- removing the request-size refusal: 1 failure;
+- removing the owner-only check: 4 failures;
+- passing the model to the harness without `BudgetedModel`: 2 failures.
+
+**Checks** (macOS, Python 3.12).
+- Full suite: 629 passed, 58 skipped, 1 xfailed. The five extra skips are the Oscar live modules; Oscar is not installed in this worktree.
+- ruff, ruff format (233 files) and mypy (85 files): clean.
+
+**Live run.** None yet. All tests replace the provider with `httpx.MockTransport`, and no request reached OpenAI. A live run needs a new key from Elad (the leaked keys must not be used) and his explicit approval of the provider, model and caps.
+
+**What this does not show.** It is not the isolated production launch. The worker process reads the key, nothing restricts its egress to OpenAI, and spend is metered by our rate card rather than reconciled with OpenAI's usage records. No result here says how well the model detects defects; that needs repeated runs.
+
+**Human review.** None yet.
+
+## First live AI-model runs, and the three fixes they needed (2026-12-03)
+
+**Approval.** Elad approved live runs with OpenAI `gpt-5.4-mini-2026-03-17` at $0.50 per check and $5.00 in total, and later allowed up to $10 in total if needed. That cap was not needed. He chose to use the existing OpenAI service-account key he had shared by email in September rather than create a new one, overriding his earlier rule against it. The key was written to `var/openai-api-key` (mode 600, ignored by git) without being echoed. It should be revoked after the demo. The default caps are now $0.50 and $5.00.
+
+**Runs.** All on loopback, through the web app (`./start.sh --ai-model`, ports 8020–8023, a throwaway account), one Cart check at a time unless noted. Spend is what the job page showed, at our rate card.
+
+| # | Shop | Change since the previous run | Job | Detector's report | Verified | Spend |
+|---|---|---|---|---|---|---|
+| 1 | seeded | (PR #103 as first pushed) | `f27ac4e088b5` | pass, after adding one mug | 0 | $0.0056 |
+| 2 | seeded | a general cart test plan replaces the one-line team objective | `a7c474dab03b` | pass, after every control | 0 | $0.0325 |
+| 3 | seeded | `reasoning_effort: "low"` on Chat Completions | `149726b0e7bb` | failed: `provider_request_failed` | — | $0 |
+| 4 | seeded | the Responses endpoint, low reasoning | `04fc7bee1bac` | pass, after every control | 0 | $0.0276 |
+| 5–7 | seeded | the plan says to check the arithmetic after each change and stop at the first error | `3248d201491c`, `aaca551c6307`, `3dbd20508fe4` | bug candidate, each time right after `set_mug_quantity_two` | 1 each, `cart.total_reflects_quantity` | $0.0144, $0.0139, $0.0100 |
+| 8–10 | clean | none | `8945668b458c`, `9ca66855ac31`, `0d9efb7a99c2` | pass, pass, bug candidate | 0; the verifier rejected run 10's claim ("did not reproduce in a fresh browser") | $0.0252, $0.0253, $0.0174 |
+| 11 | clean | Login journey | `f00f77524e63` | pass | 0 | $0.0124 |
+| 12 | clean | Search journey | `c9e5766f7bf5` | pass | 0 | $0.0074 |
+| 13–14 | seeded | recording the optional demo clip, at `74d8dde` and then `9bec3e3` | `1e59ac938c01`, `e493681211cc` | bug candidate | 1 each, `cart.total_reflects_quantity` | $0.0141, $0.0138 |
+
+Runs 5–7 showed `VERIFYING` and then "1 confirmed problem", expected `Total: $24.00` and observed `Total: $12.00`. The detector took 5 to 13 s. After all fourteen runs, the ledger had settled 128 calls: 185,822 input and 6,768 output tokens, $0.22 at our rate card and about $0.17 at list price. Run 3's reservation ($0.042) is still held as `uncertain`, because the provider refused before any usage was reported. One diagnostic request outside the app, to read run 3's error, was also refused with HTTP 400.
+
+**What each failure showed, and the fix.**
+- Run 1: given only "Exercise the cart and inspect totals and quantities.", the model stopped after one add. The fix: `TEST_PLANS` in `src/harnesses/live_shop.py` gives the AI detector a general test plan per journey, and the team objective stays unchanged for the scripted path. The limits rose to 16 turns and 14 actions.
+- Run 2: the model saw quantity 2, `Subtotal: $18.50` and `Total: $18.50` in the accessibility snapshot (checked by replaying the controls; the snapshot includes text-box values), and still reported a pass. It ran with `reasoning_effort: "none"`.
+- Run 3: OpenAI answered "Function tools with reasoning_effort are not supported for gpt-5.4-mini-2026-03-17 in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'." The fix: `LiveOpenAIModel` now calls `/v1/responses` with `reasoning: {effort: "low"}` and 2,048 output tokens, which hold the reasoning. `responses_input` translates the harness's chat-style history into `function_call` and `function_call_output` items. `decode` accepts only a completed response from the pinned model with exactly one function call and nothing but reasoning beside it. `OpenAIModel` gained three small hooks (`endpoint`, `payload`, `decode`); its own behaviour is unchanged. Each call now reserves $0.042.
+- Run 4: with reasoning, the model still ran every control and reported a pass from the final cart. The fix: the cart plan says to check prices times quantities against the subtotal and total after each change, and to report at the first error.
+
+**Caveat.** The final cart plan was written after watching runs 2 and 4 on this same seeded defect. It names no defect or expected value (a test checks every plan against the defect ids and for digits), but runs 5–7 and 13–14 are a demonstration, not held-out evidence of detection. Run 10 shows the model can raise a false alarm on a clean shop. The verifier is what kept it out of the report.
+
+**Test-first.**
+- Default caps: red, `test_the_api_runs_the_ai_model_detector_with_the_key_path_not_the_key` and `test_the_launcher_passes_the_key_path_and_caps_to_the_services` failed on the old defaults; green, 23 passed.
+- Test plans: red, a collection error (`ImportError: cannot import name 'TEST_PLANS'`); green, 26 passed. `test_each_test_plan_is_general_and_never_names_a_seeded_defect` checks the plans.
+- Reasoning on Chat Completions: red, 3 failed; green, 77 passed and 28 skipped in `tests/harnesses`. It was then superseded when run 3 showed the provider refuses it.
+- Responses endpoint: red, 10 failed, including `test_a_well_formed_responses_reply_is_one_function_call`, every case of `test_any_other_responses_reply_is_refused` and the seeded-shop job test, which now checks that call ids pair up across turns; green, 33 passed.
+
+**Mutations** (`scratchpad` script, each applied alone and then restored):
+- the plan is not given to the model: caught;
+- reasoning is not requested: caught;
+- an incomplete response is accepted: caught;
+- call ids are not paired: caught;
+- extra output items are accepted: first missed. A case with a function call plus a text message was added to `test_any_other_responses_reply_is_refused`, and the mutation was then caught (34 passed without it).
+
+**A page fix the live runs exposed.** Under journey-oracle credit, the verifier replays the detector's steps and then runs the oracle's own scenario in a fresh browser. The scripted detector's steps match the Cart oracle's, so the two screenshots agreed. The model added a notebook as well, so the lead "Verifier screenshot" (the replay) showed `Total: $18.50` beside "Expected: Total: $24.00, Observed: Total: $12.00", which come from the oracle's mug-only check (job `1e59ac938c01`). The page now leads with the oracle's failure screenshot, which shows those numbers, and captions the replay "Verifier replay of the detector's steps". Red: `test_the_oracle_screenshot_leads_when_the_replay_differs_from_the_oracle_scenario` failed on the order and caption; green: `tests/frontend` 140 passed. Removing the oracle-first ordering and removing the replay caption were each caught. With the scripted detector (PR head `9bec3e3`, seeded shop), the lead is now `006-oracle-failure.png`, and its crop shows quantity 2 and `Total: $12.00`, so the run sheet's step 2 now says so.
+
+**Checks** (macOS, Python 3.12, after the page fix): full suite 641 passed, 58 skipped, 1 xfailed; ruff, ruff format (233 files) and mypy (85 files) clean. Before the page fix: 640 passed.
+
+**Human review.** None yet. Elad approved the spend and the key, and slept through the runs.

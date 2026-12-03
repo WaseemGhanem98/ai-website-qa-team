@@ -1,6 +1,6 @@
 # December 4 demo run sheet
 
-The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs from the repository root. Everything runs on localhost, with a scripted detector and synthetic data. Nothing calls a model. Timings come from the 2026-11-29 rehearsals on macOS at `876ccb7`, `ae4decf` and `66282a1`.
+The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs from the repository root. Everything runs on localhost with synthetic data. The six minutes use the scripted detector and call no model. Only the optional AI-model segment makes paid, capped calls to OpenAI. Timings come from the 2026-11-29 rehearsals on macOS at `876ccb7`, `ae4decf` and `66282a1`.
 
 ## December 3, on the presentation laptop
 
@@ -13,10 +13,11 @@ The presenter's checklist for [DEMO_PLAN.md](DEMO_PLAN.md). Every command runs f
 3. Save that output with the date. It is your fallback if a live step fails, alongside [the latest 2026-11-29 receipt](results/2026-11-29-demo-rehearsal-66282a1.txt).
 4. Do one full run-through of the six minutes below.
 5. Optional, for the real-shop segment: run `uv run python -m scripts.setup_oscar` once. It needs network access to PyPI, so do it the day before. It installs into `var/oscar`.
+6. Optional, for the AI-model segment: check that `var/openai-api-key` exists and is mode 600 (`ls -l var/openai-api-key`). Never print it.
 
 ## 30 minutes before
 
-1. Move `var/` aside if it exists (`mv var var-old`), so the job list starts empty. Don't delete it. If you will show the real shop, bring its install back: `mkdir var && mv var-old/oscar var/oscar`.
+1. Move `var/` aside if it exists (`mv var var-old`), so the job list starts empty. Don't delete it. If you will show the real shop, bring its install back: `mkdir var && mv var-old/oscar var/oscar`. If you will show the AI model, bring its key back too: `mv var-old/openai-api-key var/`.
 2. Create the demo account: `uv run --offline --no-sync python -m frontend.web.users demo --tenant team-a`. Type a throwaway password of at least 12 characters, never a real one.
 3. In terminal 1, run `./start.sh --seed-cart`. Wait for "Web application ready at http://127.0.0.1:8003".
 4. In the browser, open http://127.0.0.1:8003 and sign in. Keep a second tab on [EXACT_HOST_LIVE_PREFLIGHT.md](EXACT_HOST_LIVE_PREFLIGHT.md) and a third on the evidence table in [DEMO_PLAN.md](DEMO_PLAN.md#evidence-and-remaining-work).
@@ -47,7 +48,7 @@ Below the summary, "About this check" says what the Cart check does and where th
 
 **Do:** scroll to **Verified finding 1**.
 
-**You'll see:** a HIGH badge, then "Expected: Total: $24.00" next to "Observed: Total: $12.00", then the four steps the verifier replayed. The first screenshot is captioned "Verifier screenshot". Its crop shows quantity 2. Select it to open the full image, which also shows `Total: $12.00`.
+**You'll see:** a HIGH badge, then "Expected: Total: $24.00" next to "Observed: Total: $12.00", then the four steps the verifier replayed. The first screenshot is captioned "Verifier screenshot". It is the oracle's own check, and its crop shows quantity 2 and `Total: $12.00`. Smaller screenshots follow: "Verifier replay of the detector's steps", then "Detector screenshot".
 
 **Do:** in terminal 2, run `uv run --offline --no-sync python -m scripts.demo_pipeline`. It takes about 9 s. Open the `clean-report.md` path it prints.
 
@@ -94,7 +95,7 @@ The skipped test needs Linux.
 
 **Say what is not done:**
 - the matched real-model comparison;
-- live provider execution, which is **not ready for an API key**;
+- the isolated production launch of a live model, which is **not ready for an API key**. The optional AI segment is a local, opt-in demonstration path, not that launch;
 - the outside-user session, unless you have run it;
 - the production harness transport: #55's isolation design is approved for a fake-only transport, which isn't built yet.
 
@@ -110,9 +111,25 @@ Only if step 5 of December 3 was done and time allows.
 
 **Say:** this is real third-party shop code, unchanged. The detector's arithmetic checks and the verifier's oracles hold on it without a false alarm. The controls were written for Oscar's pages, so this does not mean the tool tests any URL.
 
+### Optional: the AI model (1 minute)
+
+Only if step 6 of December 3 was done and time allows. It makes paid calls to OpenAI `gpt-5.4-mini`, at most $0.50 per check and $5.00 in total.
+
+**Before the talk:** create the account for this run with `uv run --offline --no-sync python -m frontend.web.users demo --tenant team-a --db var/ai-run/web.sqlite3`. In terminal 4, run `./start.sh --ai-model --seed-cart --state-dir var/ai-run --api-port 8020 --shop-port 8021 --admin-port 8022 --web-port 8023`. Wait for "Mode: AI model (OpenAI gpt-5.4-mini), at most $0.50 per check and $5.00 in total".
+
+**Do:** sign in at http://127.0.0.1:8023, choose **Cart** and start the check.
+
+**You'll see:** the line "AI model (OpenAI gpt-5.4-mini) · paid model calls, capped." Within about 16 s, `VERIFYING` and then "1 confirmed problem", with the same expected `Total: $24.00` and observed `Total: $12.00` as step 2. "Model spend for this check" shows about $0.01 to $0.03. "Detector's raw output" lists the controls the model chose.
+
+**Say:** here a real model chose the steps, from a general cart test plan, with no expected values. The verifier and the gate are the same as before, so its claim counts only once a fresh browser reproduces it. We tuned that plan on this seeded shop, so this is a demonstration, not a detection rate. On the clean shop, one of three runs raised a false alarm, and the verifier rejected it.
+
+**Watch out:** a model's choices vary. If it reports a pass, say so and start one more check; in five seeded runs with this plan on 2026-12-03 it found the bug each time. A 64-second recording of this segment is `var/demo-recording/ai-model-segment.mp4` on the machine it was recorded on. It is not in git.
+
+**If it fails:** read out the error. `ai_key_file_*` errors name the key file. `provider_request_failed` means OpenAI refused the call. Then show the "First live AI-model runs" table in the development log.
+
 ## After
 
-Press Ctrl-C in terminal 1, and in terminal 3 if you started Oscar. Each prints "Stopped local QA services." and frees its ports.
+Press Ctrl-C in terminal 1, and in terminals 3 and 4 if you started Oscar or the AI model. Each prints "Stopped local QA services." and frees its ports.
 
 ## If the launcher won't start
 

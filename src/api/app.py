@@ -30,7 +30,7 @@ def create_app(
     concurrency: int | None = None,
     benchmark: Literal["login-fixture", "shop", "oscar"] | None = None,
     operator_tokens: Mapping[str, OperatorIdentity] | None = None,
-    shop_detector: Literal["baseline", "scripted-team"] | None = None,
+    shop_detector: Literal["baseline", "scripted-team", "ai-model"] | None = None,
 ) -> FastAPI:
     if operator_tokens is None:
         operator_tokens = load_operator_tokens()
@@ -38,8 +38,8 @@ def create_app(
     if kind not in ("login-fixture", "shop", "oscar"):
         raise ValueError("QA_BENCHMARK_KIND must be login-fixture, shop or oscar")
     detector = shop_detector or os.getenv("QA_SHOP_DETECTOR", "baseline")
-    if detector not in {"baseline", "scripted-team"} or (
-        detector == "scripted-team" and kind != "shop"
+    if detector not in {"baseline", "scripted-team", "ai-model"} or (
+        detector != "baseline" and kind != "shop"
     ):
         raise ValueError("invalid_shop_detector")
     # Shop mode runs the no-cost baseline detector for every journey. Oscar mode runs the
@@ -54,6 +54,8 @@ def create_app(
     }[kind]
     if detector == "scripted-team":
         factory, label = "src.harnesses.scripted_shop:scripted_factory", "scripted-team"
+    if detector == "ai-model":
+        factory, label = "src.harnesses.live_shop:live_factory", "ai-model"
     origin = benchmark_url or os.environ.get("QA_BENCHMARK_URL") or "http://127.0.0.1:8001"
     origin = JobRequest(target_url=origin, authorized=True).target_url
     database = db_path or os.environ.get("QA_DB") or "var/qa.sqlite3"
@@ -62,14 +64,12 @@ def create_app(
     slots = concurrency if concurrency is not None else int(os.getenv("QA_CONCURRENCY", "1"))
     root = (artifacts or Path(os.getenv("QA_ARTIFACTS", "var/artifacts"))).resolve()
     plane = ControlPlane(store, concurrency=slots)
+    config = {"origin": origin, "artifacts": str(root)}
+    if detector == "ai-model":
+        config.update(_ai_model_config(database))
     for number in range(1, slots + 1):
         plane.register(
-            ProcessWorker(
-                f"{label}-{number}",
-                factory=factory,
-                config={"origin": origin, "artifacts": str(root)},
-                artifacts=root,
-            )
+            ProcessWorker(f"{label}-{number}", factory=factory, config=config, artifacts=root)
         )
     verification = (
         _shop_verification(origin, root, reports)
@@ -178,6 +178,23 @@ def _shop_verification(origin: str, root: Path, reports: ReportStore) -> Verific
         return None
 
     return _verification(Scope(origin=origin), SECRETS, SHOP_ORACLES, no_reset, root, reports)
+
+
+def _ai_model_config(database: str) -> dict[str, str]:
+    """The key file's path (never the key) and the spending caps, for the worker process."""
+    from src.harnesses.live_openai import check_key_file
+
+    configured = os.environ.get("QA_AI_KEY_FILE")
+    if not configured:  # no default path: the launcher names the file explicitly
+        raise ValueError("ai_key_file_missing")
+    key_file = Path(configured).resolve()
+    check_key_file(key_file)
+    return {
+        "key_file": str(key_file),
+        "ledger": database,
+        "job_cap_microusd": os.environ.get("QA_AI_JOB_CAP_MICROUSD", "500000"),
+        "run_cap_microusd": os.environ.get("QA_AI_RUN_CAP_MICROUSD", "5000000"),
+    }
 
 
 def _oscar_verification(origin: str, root: Path, reports: ReportStore) -> VerificationService:
