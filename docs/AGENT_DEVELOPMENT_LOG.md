@@ -2386,3 +2386,22 @@ One finding, reproduced. The size check runs inside the reserved call, after the
 **Checks** (macOS, Python 3.12.12, on this branch). `uv run pytest -q` gave 678 passed, 58 skipped and 1 xfailed; the former xfail now passes. `uv run ruff check .`, `uv run ruff format --check .` (241 files) and `uv run mypy` (86 files) were clean.
 
 **Human review.** None yet.
+
+## Explain why a job ended (2026-12-04)
+
+**Specification.** The Dec 4 demo was called off. Elad asked for development to continue, including plain-language job errors. A job that ended without a result said only "This job ended without a result (FAILED)." and "Error: worker_failed". Waseem's #113 adds provider codes such as `provider_authentication_failed`, which a participant can't read either.
+
+**Red.** `frontend/web/job_errors.py` started as a stub that explains nothing. `uv run pytest -q tests/frontend/test_web_errors.py` gave 27 failed, 2 passed. Every `test_every_known_code_has_a_plain_explanation[...]` case failed (23 codes), and so did the four `test_a_failed_job_says_why_in_its_verdict[...]` cases, whose verdict stopped at "(TIMED_OUT)." The two that passed guard unknown codes and jobs without a code.
+
+**Change.**
+- `frontend/web/job_errors.py` gives one sentence for each code: the six the control plane sets, eight a model harness reports, and the nine #113 adds.
+- The verdict now reads, for example, "This job ended without a result (FAILED). The AI provider did not accept the API key. Check the key the stack was started with."
+- The `Error: <code>` line is unchanged, so #113's browser test still finds it. An unknown code is shown without a sentence.
+
+**Green.** The same file gave 29 passed. `tests/frontend` gave 174 passed.
+
+**Mutation.** With the verdict's lookup removed, the four verdict tests fail (4 failed, 25 passed).
+
+**Checks** (macOS, Python 3.12.12, on this branch). `uv run pytest -q` gave 712 passed, 53 skipped and 1 xfailed, with the Oscar shop installed, so its live tests ran. `uv run ruff check .`, `uv run ruff format --check .` (243 files) and `uv run mypy` (87 files) were clean.
+
+**Human review.** None yet.
