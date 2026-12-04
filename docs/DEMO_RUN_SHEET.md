@@ -133,7 +133,7 @@ Only if step 6 of December 3 was done and time allows. It makes paid calls to Op
 
 **Watch out:** a model's choices vary. If it reports a pass, say so and start one more check; in five seeded runs with this plan on 2026-12-03 it found the bug each time. A 64-second recording of this segment is `var/demo-recording/ai-model-segment.mp4` on the machine it was recorded on. It is not in git.
 
-**If it fails:** read out the error. `ai_key_file_*` errors name the key file. Until #113 is merged, a call that OpenAI refuses shows only `Error: worker_failed`, with "The worker stopped with an error before it reported anything." The cause is in the job's `agent.jsonl` under `var/ai-run/artifacts/`, as `provider_request_failed`. Don't retry: each attempt leaves another uncertain hold in the ledger. Play the recording, then show the "First live AI-model runs" table in the development log.
+**If it fails:** read out the error and the sentence after "This job ended without a result". `ai_key_file_*` errors name the key file. A call that OpenAI refuses shows the provider's category, for example `Error: provider_authentication_failed` with "The AI provider did not accept the API key. Check the key the stack was started with." Don't retry: each attempt leaves another uncertain hold in the ledger. Play the recording, then show the "First live AI-model runs" table in the development log.
 
 ## After
 

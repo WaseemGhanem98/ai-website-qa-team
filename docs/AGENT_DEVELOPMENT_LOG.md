@@ -2496,3 +2496,41 @@ The actual Web, API, subprocess, and browser regression substitutes a synthetic 
 **Checks** (macOS, Python 3.12.12, on #113 plus this commit). `uv run pytest -q` gave 692 passed, 58 skipped and 2 xfailed (#113 predates #112, so #112's former xfail is still one of them). `uv run ruff check .`, `uv run ruff format --check .` (244 files) and `uv run mypy` (87 files) were clean.
 
 **Human review.** None yet. Elad reviews this change and #113, not Waseem, and decides whether it merges into #113's branch. It is proposed as a PR from Elad's branch; nothing was pushed to Waseem's branch.
+
+## Take over #113 and #116 (2026-12-04)
+
+**Specification.** Elad asked for a review of #116, then said "Review #113 first" and "Take over all of waseem's work". This branch starts from #116's head, which is #113 at `9670f29` plus the `Accept-Encoding: identity` header, and merges main. It replaces both PRs. Nothing was pushed to Waseem's branch. Waseem's other open items need people, not code: #5 needs an approved run of a real production CLI on the Ubuntu host, and #12 needs the demo and each member's own reflection.
+
+**Agent review of #113, for Elad.** The design holds up.
+- A child can report only a code on a fixed list. The supervisor reads at most 65 bytes, from a regular file only, without following symlinks. No worker output reaches the job, the API or the logs.
+- A provider refusal is classified from its HTTP status, plus at most 4 KiB of a 429 body, and only when that body is uncompressed. The full hold stays uncertain, for `BudgetLedger.reconcile`.
+- Nothing in the control plane branches on the new codes, so job states and retries behave as before.
+
+The earlier findings, from "Review of #113, and uncompressed provider replies":
+- **Compressed 429s:** fixed by #116's header.
+- **The incident:** it has the same signature as the AI check that failed in today's rehearsal. There, the key now returns HTTP 401 `invalid_api_key`. The incident's own ledger and key are still unknown. If it ran under the same $25 approval, the worst case by the ledgers is $17.631: $17.547 settled, plus two uncertain holds of $0.042.
+- **The missing test names** are given below.
+
+**Red, reproduced.** #113's five changed source files were reverted to main's, keeping `worker_diagnostic.py` so the tests still import. Then `uv run pytest -q tests/control_plane/test_worker_diagnostics.py tests/harnesses/test_live_model.py -k 'child_failure or child_diagnostic or live_http_failure or compresses'` and `uv run pytest -q tests/integration/test_ai_model_web_diagnostics.py` gave 15 failures:
+- `test_child_failure_is_bounded_and_private`, all 3 cases: `provider_diagnostic`, `private_diagnostic` and `fail_first`.
+- `test_child_diagnostic_rejects_unbounded_content_and_symlinks`.
+- `test_live_http_failure_keeps_hold_and_reports_only_a_safe_category`, all 8 cases: 400, 401, 403, 404, three 429s and 503.
+- `test_a_429_is_classified_when_the_provider_compresses_what_the_client_accepts`, both cases (from #116).
+- `test_web_uses_process_worker_for_all_ai_journeys_and_shows_safe_failure`. The page never showed `Error: provider_authentication_failed`.
+
+**Green.** Those test files, plus `tests/frontend/test_web_errors.py`, gave 80 passed on this branch.
+
+**Added.**
+- `test_every_code_a_worker_can_report_has_a_plain_explanation` checks that every `Diagnostic.job_error` has a sentence in `frontend/web/job_errors.py`. It passed as soon as it was written, because #114 already covers every code, so it is a guard. Mutation check: with the `provider_authentication_failed` sentence removed, it fails, along with two existing tests.
+- `DEMO_RUN_SHEET.md`'s "If it fails" line now says the page shows the provider's code and its sentence, for example `provider_authentication_failed` with "The AI provider did not accept the API key."
+
+**Merge.** Main came in with one conflict, at the end of the log. Every entry was kept, main's first.
+
+**Not done.**
+- No live provider check, because the key is dead.
+- Whether OpenAI compresses its 429 bodies is still unconfirmed.
+- Waseem's Ubuntu run (121 passed) was not repeated.
+
+**Checks** (macOS, Python 3.12.12, on this branch). `uv run pytest -q` gave 754 passed, 53 skipped and 1 xfailed, with the Oscar shop installed, so its live tests ran. `uv run ruff check .`, `uv run ruff format --check .` (247 files) and `uv run mypy` (88 files) were clean.
+
+**Human review.** None yet. Elad reviews this change, including the API, integration and security parts, not Waseem.
