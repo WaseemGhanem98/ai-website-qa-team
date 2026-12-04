@@ -2371,4 +2371,4 @@ The actual Web, API, subprocess, and browser regression substitutes a synthetic 
 
 **Checks** (macOS, Python 3.12.12, on #113 plus this commit). `uv run pytest -q` gave 692 passed, 58 skipped and 2 xfailed (#113 predates #112, so #112's former xfail is still one of them). `uv run ruff check .`, `uv run ruff format --check .` (244 files) and `uv run mypy` (87 files) were clean.
 
-**Human review.** None yet. This change is proposed as a PR into #113's branch, for Waseem to take or leave.
+**Human review.** None yet. Elad reviews this change and #113, not Waseem, and decides whether it merges into #113's branch. It is proposed as a PR from Elad's branch; nothing was pushed to Waseem's branch.
