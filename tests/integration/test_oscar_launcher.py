@@ -21,7 +21,7 @@ from tests.control_plane.test_offline_startup import _command, _environment, _re
 pytestmark = pytest.mark.skipif(not serve.installed(), reason="Oscar shop not installed")
 
 
-async def test_the_launcher_checks_the_cart_of_a_real_oscar_shop(tmp_path):
+async def test_the_launcher_checks_search_and_the_cart_of_a_real_oscar_shop(tmp_path):
     with _reserved_ports() as listeners:
         ports = [listener.getsockname()[1] for listener in listeners]
     api_port, shop_port, _, web_port = ports
@@ -56,26 +56,28 @@ async def test_the_launcher_checks_the_cart_of_a_real_oscar_shop(tmp_path):
                     await page.get_by_label("Username").fill("oscar-tester")
                     await page.get_by_label("Password").fill(password)
                     await page.get_by_role("button", name="Log in").click()
-                    await page.get_by_role("link", name="New job").click()
-                    await page.get_by_role("radio", name="Cart").check()
-                    await page.get_by_label(
-                        "I own this target or am authorized to test it."
-                    ).check()
-                    await page.get_by_role("button", name="Start testing").click()
-                    await page.get_by_text("No problem confirmed", exact=True).wait_for(
-                        timeout=120_000
-                    )
-                    job_id = page.url.rsplit("/", 1)[-1]
-                    report = await page.request.get(
-                        f"http://127.0.0.1:{api_port}/jobs/{job_id}/report"
-                    )
-                    result = await page.request.get(
-                        f"http://127.0.0.1:{api_port}/jobs/{job_id}/result"
-                    )
-                    assert (await report.json())["counts"] == {"verified": 0, "unresolved": 0}
-                    body = await result.json()
-                    assert body["outcome"] == "passed"
-                    assert body["reproduction_steps"] == list(SCRIPTS["cart"])
+                    for journey in ("search", "cart"):
+                        await page.get_by_role("link", name="New job").click()
+                        await page.get_by_role("radio", name=journey.title()).check()
+                        await page.get_by_label(
+                            "I own this target or am authorized to test it."
+                        ).check()
+                        await page.get_by_role("button", name="Start testing").click()
+                        await page.get_by_text("No problem confirmed", exact=True).wait_for(
+                            timeout=120_000
+                        )
+                        job_id = page.url.rsplit("/", 1)[-1]
+                        report = await page.request.get(
+                            f"http://127.0.0.1:{api_port}/jobs/{job_id}/report"
+                        )
+                        result = await page.request.get(
+                            f"http://127.0.0.1:{api_port}/jobs/{job_id}/result"
+                        )
+                        counts = (await report.json())["counts"]
+                        assert counts == {"verified": 0, "unresolved": 0}
+                        body = await result.json()
+                        assert body["outcome"] == "passed"
+                        assert body["reproduction_steps"] == list(SCRIPTS[journey])
                 finally:
                     await browser.close()
         finally:

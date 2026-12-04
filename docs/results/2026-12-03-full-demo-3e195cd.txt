@@ -1,0 +1,77 @@
+Full demo receipt, 2026-12-03, macOS, Python 3.12.12, main at 3e195cd (after #110). Times are EST.
+Every segment of DEMO_RUN_SHEET.md was run against the three running stacks, the paid AI segment included.
+The web segments were driven in a visible, sandboxed Chromium window by a Playwright script that signed in as
+demo with the password piped from its file, started a Cart check, screenshotted each new state and logged out.
+The page reloads itself every 2 s, so a state that lasts less than one reload is not always seen. State times
+are measured from submitting the check. Synthetic data on localhost throughout.
+
+Stacks, started fresh after the run-through's reset, each printing the mode line the run sheet expects
+  ./start.sh --seed-cart                                         "Mode: scripted offline"
+  ./start.sh --site oscar --state-dir var/oscar-run ... 8013     "Mode: scripted, local Django Oscar shop"
+  ./start.sh --ai-model --seed-cart --state-dir var/ai-run ...   "Mode: AI model (OpenAI gpt-5.4-mini), at most
+                                                                  $0.50 per check and $5.00 in total"
+
+Segment 1, Cart check on 8003 (17:16), job 16b7443a1930
+  PENDING 0.2 s, VERIFYING 2.1 s, COMPLETED 6.2 s (RUNNING fell between two reloads)
+  "Offline benchmark · scripted detector (no model calls)."
+  "Problem found. 1 confirmed problem: Subtotal does not match line items."
+  1 verified finding, HIGH; 1 detector claim; detector run time 1.9 s
+
+Segment 2
+  Verified finding 1: Expected "Total: $24.00", Observed "Total: $12.00", four replayed steps.
+$ uv run --offline --no-sync python -m scripts.demo_pipeline   (9 s)
+  Scenario seeded: gate: {'verified': ['cart.total_reflects_quantity'], 'unresolved': []}
+  Scenario clean:  gate: {'verified': [], 'unresolved': ['not_reproduced']}
+  clean-report.md: "## Rejected by the verifier" / "- Cart total ignores quantity (cart): The claimed issue did not
+  reproduce in a fresh browser. ..."
+
+Segment 3
+$ uv run pytest -q tests/control_plane/test_lifecycle.py
+  14 passed, 1 skipped in 3.34s
+$ uv run --offline --no-sync python -m scripts.demo_escalation   (0.2 s)
+  approve: action True, approval consumed, job COMPLETED
+  deny: action False, approval denied, job FAILED
+  expire: action False, approval expired, job FAILED
+
+Segment 4
+  Not re-spoken. The numbers were rechecked against their sources the same day (development log, "Take over
+  Waseem's open work and audit the final claims").
+
+Optional: Oscar on 8013 (17:17), job 02a7402e8e3a
+  http://127.0.0.1:8011/catalogue/enamel-mug_1/ loaded: "Enamel Mug | Oscar test shop"
+  PENDING 0.2 s, RUNNING 2.1 s, COMPLETED 8.2 s
+  "Local Django Oscar shop (open source, unmodified) · scripted detector (no model calls)."
+  "No problem confirmed. No confirmed problems. The detector reported nothing to check."
+  0 verified findings, 0 detector claims, detector run time 7.8 s
+
+Optional: AI model on 8023 (17:18), job 90b0a66f6b4c, approved by Elad in chat before it ran
+  PENDING 0.2 s, RUNNING 2.1 s, VERIFYING 16.2 s, COMPLETED 18.3 s
+  "Offline benchmark · AI model (OpenAI gpt-5.4-mini) · paid model calls, capped."
+  "Problem found. 1 confirmed problem: Cart candidate."
+  1 verified finding, HIGH, oracle cart.total_reflects_quantity, Expected "Total: $24.00", Observed "Total: $12.00"
+  1 detector claim, detector run time 14.8 s. The model's steps added the notebook as well as the mug; the verifier
+  replayed seven steps.
+  Ledger (var/ai-run/qa.sqlite3): 8 requests, each reserved at 42,240 micro-USD before sending and settled,
+  10,293 input and 408 output tokens, 12,333 micro-USD ($0.0123). No uncertain hold.
+  The stack's ledger now holds 26,255 micro-USD ($0.026) of its $5.00 cap: this check and the $0.0139 smoke check
+  (job 74f0a6e3ef25) from the run-through.
+
+Spend
+  All live-model work: $17.55 of the $25 approved, by our conservative rate card:
+    $6.26 for the first runs ($0.262) and the 1-vs-3 pilot and study (ledger 6,001,105 micro-USD),
+    $11.26 for the 5/7 pilot and study (ledger 11,257,709 micro-USD),
+    $0.026 on the demo stack (ledger 26,255 micro-USD).
+  The sum is $17.547. Before this check it was $17.535, written $17.53.
+
+Notes
+  The AI finding's title is the model's generic "Cart candidate". The scripted detector names the same bug
+  "Subtotal does not match line items". The expected and observed values are the same.
+  A job page's see-through sticky header takes a pink tint while scrolling over the red summary. It stays readable.
+
+Not done
+  demo_check --isolated, which needs the Ubuntu host.
+
+Left for December 4
+  The run's state was moved to a private folder outside the repository, the demo accounts were recreated and the
+  stacks restarted. 8003 and 8013 show "No checks yet". 8023 lists the smoke check 74f0a6e3ef25 and this check
+  90b0a66f6b4c, either of which can be opened if a live AI check fails.

@@ -203,13 +203,9 @@ async def test_a_request_larger_than_the_reservation_is_refused_before_sending(t
     assert sent == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Known, found in the 2026-12-03 review: the size check runs after the reservation "
-    "is marked sent, so a request refused before sending keeps a full uncertain hold "
-    "(about $0.042). It errs toward overcounting, and no study run hit it.",
-)
 async def test_a_request_refused_before_sending_holds_no_budget(tmp_path):
+    # Found in the 2026-12-03 review: the size check ran after the reservation was marked
+    # sent, so a request refused before sending kept a full uncertain hold (about $0.042).
     ledger = BudgetLedger(str(tmp_path / "ledger.sqlite3"))
     account = Account("live-demo", "a" * 32, "live-test")
     ledger.configure(account, job_cap=10**6, run_cap=10**6)

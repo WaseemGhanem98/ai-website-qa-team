@@ -61,10 +61,10 @@ def oscar(tmp_path_factory):
         process.wait(timeout=10)
 
 
-def _job(origin: str) -> Job:
+def _job(origin: str, journey: str = "cart") -> Job:
     return Job(
         id="e" * 32,
-        request=JobRequest(target_url=origin, authorized=True, journey="cart"),
+        request=JobRequest(target_url=origin, authorized=True, journey=journey),
         state=State.RUNNING,
         attempt=1,
         worker="baseline",
@@ -74,20 +74,23 @@ def _job(origin: str) -> Job:
     )
 
 
-async def test_the_detector_runs_every_cart_control_and_reports_nothing(oscar, tmp_path):
-    result = await BaselineDetector(oscar, tmp_path, site=OSCAR).start(_job(oscar))
+@pytest.mark.parametrize("journey", ["search", "cart"])
+async def test_the_detector_runs_every_control_and_reports_nothing(oscar, tmp_path, journey):
+    result = await BaselineDetector(oscar, tmp_path, site=OSCAR).start(_job(oscar, journey))
     actions = [
         json.loads(line)
         for line in (tmp_path / ("e" * 32) / "1" / "actions.jsonl").read_text().splitlines()
     ]
     assert {action["outcome"] for action in actions} == {"ok"}, "a control was blocked or failed"
     shots = [a for a in actions if a["kind"] == "screenshot"]
-    assert len(shots) == len(SCRIPTS["cart"])
+    assert len(shots) == len(SCRIPTS[journey])
     assert result.outcome == "passed" and result.findings == []
 
 
-@pytest.mark.parametrize("oracle", OSCAR_ORACLES.for_journey("cart"))
-async def test_every_cart_oracle_passes_on_the_real_shop(oscar, tmp_path, oracle):
+@pytest.mark.parametrize(
+    "oracle", OSCAR_ORACLES.for_journey("search") + OSCAR_ORACLES.for_journey("cart")
+)
+async def test_every_oracle_passes_on_the_real_shop(oscar, tmp_path, oracle):
     async with Gateway(
         oscar_scope(oscar), job_id="f" * 32, attempt=1, artifacts=tmp_path
     ) as gateway:

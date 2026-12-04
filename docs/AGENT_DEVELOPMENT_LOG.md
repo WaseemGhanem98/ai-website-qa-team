@@ -2339,6 +2339,130 @@ One finding, reproduced. The size check runs inside the reserved call, after the
 
 **Human review.** None yet.
 
+## Full demo on main at `3e195cd` (2026-12-03)
+
+**Specification.** Elad asked for a full-scale demo on the live stacks, then approved the paid AI segment, then asked for the run to be recorded with the new spend total.
+
+**Ran.** Every segment of `DEMO_RUN_SHEET.md`, the optional Oscar and AI segments included, against the three stacks at `3e195cd`. The web segments ran in a visible, sandboxed Chromium window, driven by a Playwright script that read the demo password from its file and screenshotted each state. Timings and outputs are in `docs/results/2026-12-03-full-demo-3e195cd.txt`.
+- Cart on 8003: `VERIFYING` at 2.1 s, `COMPLETED` at 6.2 s, "1 confirmed problem: Subtotal does not match line items." ($24.00 expected, $12.00 observed).
+- The pipeline (9 s), the lifecycle tests (14 passed, 1 skipped) and the three escalation outcomes matched the sheet.
+- Oscar on 8013: "No problem confirmed" at 8.2 s, 0 detector claims.
+- AI model on 8023, approved in chat before it ran: `VERIFYING` at 16.2 s and `COMPLETED` at 18.3 s, one verified finding with the same oracle and values. Eight requests, each reserved before sending and settled, cost 12,333 micro-USD ($0.0123). No uncertain hold.
+
+**Spend.** The ledgers give $6.26 for the first runs and the 1-vs-3 study, $11.26 for the 5/7 study and $0.026 for the demo stack's two checks, $17.547 in all. `COURSE_REQUIREMENTS.md` and `FINAL_ASSESSMENT.md` now say $17.55 instead of $17.53. `MODEL_EVALUATION_WIDE.md` keeps its $17.52, which was the total when that study ended.
+
+**What it found.**
+- The run sheet's "not done" list said the fake-only production transport "isn't built yet". It is built: the fake executable completes the same Cart job (`tests/harnesses/test_executable_harness.py`), as `FINAL_ASSESSMENT.md` already says. The line now matches.
+- The AI finding's title is the model's generic "Cart candidate". The sheet now says so, so the presenter isn't surprised.
+- A job page's see-through sticky header turns pink while scrolling over the red summary. It stays readable, and nothing was changed the night before the demo.
+
+**Changes.** The new receipt, the cost row in `COURSE_REQUIREMENTS.md`, the budget line in `FINAL_ASSESSMENT.md`, two lines of `DEMO_RUN_SHEET.md` and a line in `DEMO_PLAN.md`. Documentation only, so there is no red or green test run.
+
+**Not done.** `demo_check --isolated`, which needs the Ubuntu host.
+
+**Checks** (macOS, Python 3.12.12, on this branch). `uv run pytest -q` gave 677 passed, 58 skipped and 2 xfailed. `uv run ruff check .`, `uv run ruff format --check .` (241 files) and `uv run mypy` (86 files) were clean.
+
+**Human review.** None yet.
+
+## Refuse an oversized model request before reserving budget (2026-12-03)
+
+**Specification.** Elad asked for the project to be made ready overnight. The one known code defect was the review finding from earlier that day: a live-model request refused for size kept a full uncertain hold (42,240 micro-USD, about $0.042), although nothing was sent. `src/harnesses/` is Waseem's area, and Elad took over his open work that day.
+
+**Red.** `tests/harnesses/test_live_model.py::test_a_request_refused_before_sending_holds_no_budget` had been a strict xfail. With the marker removed, `uv run pytest -q tests/harnesses/test_live_model.py` gave 1 failed, 34 passed: `assert (42240, 42240) == (0, 0)`.
+
+**Change.**
+- `LiveOpenAIModel.check_request` holds the size check. `call` still runs it before anything is sent.
+- `BudgetedModel.call` runs a model's `check_request`, if it has one, before reserving. Models without one are unchanged.
+
+**Green.** The same file gave 35 passed.
+
+**Mutations.**
+- Without the hook in `BudgetedModel`: the hold test fails again (1 failed).
+- Without the check in `LiveOpenAIModel.call`: all 35 pass, because the hook always runs first. Only `BudgetedModel` can open the reservation the live model's `call` needs, so the model's own check is a second line of defence.
+- Without both: the request is sent, and both size tests fail (2 failed).
+
+**Effect on recorded numbers.** None. Neither study and no demo check hit this path: no `model_request_too_large` appears among their journey failures.
+
+**Checks** (macOS, Python 3.12.12, on this branch). `uv run pytest -q` gave 678 passed, 58 skipped and 1 xfailed; the former xfail now passes. `uv run ruff check .`, `uv run ruff format --check .` (241 files) and `uv run mypy` (86 files) were clean.
+
+**Human review.** None yet.
+
+## Explain why a job ended (2026-12-04)
+
+**Specification.** The Dec 4 demo was called off. Elad asked for development to continue, including plain-language job errors. A job that ended without a result said only "This job ended without a result (FAILED)." and "Error: worker_failed". Waseem's #113 adds provider codes such as `provider_authentication_failed`, which a participant can't read either.
+
+**Red.** `frontend/web/job_errors.py` started as a stub that explains nothing. `uv run pytest -q tests/frontend/test_web_errors.py` gave 27 failed, 2 passed. Every `test_every_known_code_has_a_plain_explanation[...]` case failed (23 codes), and so did the four `test_a_failed_job_says_why_in_its_verdict[...]` cases, whose verdict stopped at "(TIMED_OUT)." The two that passed guard unknown codes and jobs without a code.
+
+**Change.**
+- `frontend/web/job_errors.py` gives one sentence for each code: the six the control plane sets, eight a model harness reports, and the nine #113 adds.
+- The verdict now reads, for example, "This job ended without a result (FAILED). The AI provider did not accept the API key. Check the key the stack was started with."
+- The `Error: <code>` line is unchanged, so #113's browser test still finds it. An unknown code is shown without a sentence.
+
+**Green.** The same file gave 29 passed. `tests/frontend` gave 174 passed.
+
+**Mutation.** With the verdict's lookup removed, the four verdict tests fail (4 failed, 25 passed).
+
+**Checks** (macOS, Python 3.12.12, on this branch). `uv run pytest -q` gave 712 passed, 53 skipped and 1 xfailed, with the Oscar shop installed, so its live tests ran. `uv run ruff check .`, `uv run ruff format --check .` (243 files) and `uv run mypy` (87 files) were clean.
+
+**Human review.** None yet.
+
+## Search on the real Django Oscar shop (2026-12-04)
+
+**Specification.** Same request as the entry before. `COURSE_REQUIREMENTS.md` listed "Oscar covers Cart only" against functional correctness. Login on Oscar would need its `/accounts/` pages, which the scope denies on purpose, so this adds Search only.
+
+**Fixtures.** Five accessibility snapshots of a fresh copy of the seeded Oscar 4.2.1 shop on loopback, each taken after typing a query into the header's search box: "mug", "MUG", "lamp", blank and "zzqx" (`tests/fixtures/oscar/search-*.txt`). They were captured with raw gateway actions, not the new controls. Two things turned up while capturing. The search box is a textbox, not a searchbox. And the "All products" page lists nothing, because Haystack's simple backend returns nothing for an empty query.
+
+**Red.** With a stub `read_search`, `uv run pytest -q tests/benchmark/test_oscar_search.py tests/benchmark/test_oscar.py tests/benchmark/test_oscar_wiring.py` gave 18 failed, 33 passed. The failures:
+- 14 tests in `test_oscar_search.py`: reading a results page, the three alteration checks, the script's queries, the six oracle verdicts, the two oracle failure cases and the suite's oracle names;
+- `test_oscar.py::test_every_scripted_control_exists`;
+- `test_the_api_runs_the_oscar_detector_on_search_and_the_cart`, `test_the_web_offers_search_and_the_cart_for_oscar` and `test_steps_are_written_out_with_the_site_s_own_controls`.
+
+**Change.**
+- `benchmark/oscar/controls.py`: `open_catalogue` and five searches through the header's search box.
+- `benchmark/oscar/detector.py`: the search script, `read_search`, and three generic checks. The page shows the typed query, the count matches the list, and every listed product mentions the query.
+- `benchmark/oscar/oracles.py`: three oracles. "mug" lists the Enamel Mug (high). "MUG" lists it too (medium). "zzqx" lists nothing, with a count of 0 (high). Each takes its query from its own control.
+- `src/api/app.py` accepts Search for Oscar and still refuses Login. `scripts/run_web.py` offers Search and Cart. README, `COURSE_REQUIREMENTS.md` and `FINAL_ASSESSMENT.md` say so.
+
+**Green.** `tests/benchmark` gave 106 passed. In live runs, real Chromium against a fresh real Oscar, both detector scripts report nothing and all six oracles pass (`tests/integration/test_oscar_live.py`, 8 passed). The launcher test now runs Search and then Cart from the web UI through `start.sh --site oscar`. Each ends "No problem confirmed" with zero claims.
+
+**Mutations.**
+- With the detector's search checks removed, 3 alteration tests fail.
+- With the oracles ignoring which query the page shows, 1 fails.
+- With the "nothing listed" condition removed from the unmatched oracle, at first no test failed, because every case also had a non-zero count. `test_the_unmatched_oracle_fails_when_the_count_hides_a_listed_product` was added, and the mutation now fails it.
+
+**Flake.** One run of the two live files reported 1 failed, 8 passed. Its output was cut to the last line, so which test failed is unknown. Three later runs gave 9 passed each.
+
+**Checks** (macOS, Python 3.12.12, on this branch). `uv run pytest -q` gave 709 passed, 53 skipped and 1 xfailed, with the Oscar shop installed, so its live tests ran. `uv run ruff check .`, `uv run ruff format --check .` (242 files) and `uv run mypy` (86 files) were clean.
+
+**Human review.** None yet. Elad reviews this change, including the API change in `src/api/app.py`, not Waseem.
+
+## Demo rehearsal on main at `a52d51d` (2026-12-04)
+
+**Specification.** The Dec 4 demo had been called off. Elad then asked whether it could happen after all, asked for a rehearsal on main once #115 was merged, and approved one paid AI-model Cart check as part of it. After that check failed, he approved free requests to OpenAI to check the key.
+
+**Ran.** The three stacks were stopped and started again on `a52d51d`. Every segment of `DEMO_RUN_SHEET.md` that runs a command was rehearsed, including the optional Oscar and AI segments. Oscar Search ran too, as an extra outside the run sheet. Timings and outputs are in `docs/results/2026-12-04-demo-rehearsal-a52d51d.txt`.
+- `demo_check`, Cart on 8003, `demo_pipeline`, the lifecycle tests and `demo_escalation` matched the run sheet. Cart showed `VERIFYING` at 2.0 s and "1 confirmed problem" at 6.1 s.
+- Oscar Cart and Oscar Search on 8013 each ended "No problem confirmed" with 0 detector claims, at 8.1 s and 6.1 s.
+- The AI Cart check on 8023 failed at 2.1 s with `worker_failed`. The worker reserved 42,240 micro-USD for its first request and then logged `provider_request_failed`, with no browser actions. It was not retried.
+
+**What it found.**
+- **The key is dead.** OpenAI no longer accepts the key in `var/openai-api-key`. Two free requests (`GET /v1/models` and the model's own entry) both returned HTTP 401 `invalid_api_key`. The AI segment cannot run live until a new key is in place. Revoking or replacing the key was left to Elad.
+- **The page hides the provider's refusal.** It says only `Error: worker_failed`, with "The worker stopped with an error before it reported anything." #113's provider codes would have named the cause. The run sheet's "If it fails" line said `provider_request_failed` would show; it now says where that code really is.
+- **#113's incident looks the same.** It reports a first Responses request that failed, one 42,240 micro-USD uncertain hold and no browser actions. That incident's key isn't recorded. If it was this key, the 401 explains it. Unconfirmed.
+
+**Spend.** The settled total is unchanged at $17.547. The demo stack's ledger now also holds one uncertain reservation of 42,240 micro-USD, with a provider request digest and no actual cost. A request refused at authentication is most likely not billed, but that is not confirmed, so the worst case by the ledgers is $17.589. The hold was left for `BudgetLedger.reconcile`, which needs an actor and a receipt. The cost rows in `COURSE_REQUIREMENTS.md` and `FINAL_ASSESSMENT.md` still say $17.55.
+
+**Changes.** The new receipt, plus two edits to the AI segment of `DEMO_RUN_SHEET.md`: a status line saying the key is rejected and to show the recording, and the corrected failure text. Documentation only, so there is no red or green test run.
+
+**Not done.**
+- `demo_check --isolated`, which needs the Ubuntu host.
+- The reset in "30 minutes before": `var/` was not moved aside, so the job lists were not empty.
+- Segment 4, which has no command.
+
+**Checks** (macOS, Python 3.12.12, on this branch). `uv run pytest -q` gave 738 passed, 53 skipped and 1 xfailed, with the Oscar shop installed, so its live tests ran. `uv run ruff check .`, `uv run ruff format --check .` (244 files) and `uv run mypy` (87 files) were clean.
+
+**Human review.** None yet. Elad reviews this record.
+
 ## AI detector worker failure diagnostics (2026-12-04)
 
 The local Login incident stopped during its first Responses request. The durable ledger retained one 42,240 micro-USD uncertain hold with an upstream request-ID digest and no settled usage. The trace had no browser actions. The trace reported only `provider_request_failed`. The historical HTTP status and response details were never persisted. No retry or real provider call was made during this investigation.
