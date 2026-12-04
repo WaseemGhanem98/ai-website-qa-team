@@ -2573,5 +2573,6 @@ The earlier findings, from "Review of #113, and uncompressed provider replies":
 - The cited names exist: `ResponsesBroker._handle` maps any exception that isn't a `cli_*` code to `cli_protocol_denied` at line 357, and the `Diagnostic` enum, `frontend/web/job_errors.py` and the plain-explanation test are all present.
 - It now says how to build and test in the container, and that Waseem gives his own go-ahead for the image's downloads on his machine.
 - It says no task needs a paid call or the key, asks for each PR by 2026-12-09, and gives the status of E1 to E6.
+- Elad then said "tell waseem its his job to run CI on 120 to make sure its good". The handoff now opens Waseem's part with that check. It covers GitHub CI on #120's last commit and on main, the sandbox tests in the Linux container (they skip on GitHub's runners) and the four checks on macOS. Any failure gets fixed in Waseem's own PR, and the results go in a comment on #120.
 
 **Human review.** None yet. Elad reviews it.

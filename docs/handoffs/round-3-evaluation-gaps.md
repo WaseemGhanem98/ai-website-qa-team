@@ -3,7 +3,7 @@
 Read [README.md](README.md) and [AGENTS.md](../../AGENTS.md) first. For the picture of the system, read [ARCHITECTURE.md](../ARCHITECTURE.md), then [CODEX_CLI_HARNESS.md](../CODEX_CLI_HARNESS.md) for the Codex worker. Both open with a diagram.
 
 **Split.** On 2026-12-04 Elad decided that his side does about 90% of this round and Waseem the last 10%.
-- **Waseem's part** is the three tasks under "Waseem's tasks". Each one is small, sits in his own code (`src/harnesses/`, `tests/control_plane/`, `tests/evaluation/`) and blocks nothing else.
+- **Waseem's part** is everything under "Waseem's tasks": making sure #120 is good, then three small tasks. Each one sits in his own code (`src/harnesses/`, `tests/control_plane/`, `tests/evaluation/`) and blocks nothing else.
 - **Elad's side** covers everything under "Elad's side". It's already in progress, so don't start any of it.
 - **Reviews.** Elad reviews and merges every PR. Nobody pushes to the other person's branch.
 
@@ -52,6 +52,26 @@ scripts/codex_host.sh test
 `test` runs offline (`--network none`) on a read-only checkout. With no arguments it runs the whole suite, which takes about 10 minutes.
 
 ## Waseem's tasks (the last 10%)
+
+### First: make sure #120 is good
+
+Elad decided on 2026-12-04 that running CI on [#120](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/120) and making sure it's good is Waseem's job. #120 adds the Codex CLI worker. Its last commit, `3391ec4`, only redrew two diagrams, and the commit before it, `60285d2`, passed CI.
+
+- **GitHub CI.** Check that the CI workflow (`.github/workflows/ci.yml`) passed on #120's last commit and passes on main after the merge. It runs `ruff check`, `ruff format --check`, `mypy` and `pytest -q`.
+- **Linux host.** CI runs on GitHub's Ubuntu runners, which have neither bubblewrap nor the Codex binary, so the sandbox and Codex conformance tests skip there. Run them in the container (see "Setup for tasks 1 and 2"):
+
+  ```bash
+  scripts/codex_host.sh test tests/harnesses/test_codex_cli.py tests/integration/test_codex_cli_conformance.py tests/control_plane/test_sandbox_portability.py
+  ```
+
+  Elad's run gave 28 passed.
+- **macOS.** Run the four checks from AGENTS.md on main.
+- **If something fails.** Reproduce it with the same command, then fix it test-first on a new branch from main, in one PR for Elad's review. Don't push to #120's branch.
+- **Done means.** A comment on #120 with:
+  - the links to the CI runs;
+  - the container result;
+  - the macOS result;
+  - a link to any fix PR.
 
 ### 1. A clear code for broker-internal errors in the Codex worker
 
