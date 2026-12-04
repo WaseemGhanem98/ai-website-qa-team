@@ -1,0 +1,63 @@
+Demo rehearsal receipt, 2026-12-04, macOS, Python 3.12.12, main at a52d51d (after #114 and #115). Times are EST.
+The three stacks were stopped and started again on a52d51d. var/ was not moved aside, so the job lists were not
+empty. The web segments were driven in headless, sandboxed Chromium (1280x900) by a Playwright script that
+signed in as demo with the password read from its file (never printed), started a check, read the page every
+0.1 s and screenshotted the final state. The page reloads itself every 2 s, so a state shorter than one reload is
+not always seen. State times are measured from submitting the check. Synthetic data on localhost throughout.
+
+Stacks, each printing the mode line the run sheet expects
+  ./start.sh --seed-cart                                         "Mode: scripted offline"
+  ./start.sh --site oscar --state-dir var/oscar-run ... 8013     "Mode: scripted, local Django Oscar shop"
+  ./start.sh --ai-model --seed-cart --state-dir var/ai-run ...   "Mode: AI model (OpenAI gpt-5.4-mini), at most
+                                                                  $0.50 per check and $5.00 in total"
+
+December 3 step 2
+$ uv run --offline --no-sync python -m scripts.demo_check   (23 s)
+  Sandboxed Chromium launch: OK
+  19 passed, 1 skipped
+  seeded gate: {'verified': ['cart.total_reflects_quantity'], 'unresolved': []}
+  clean gate:  {'verified': [], 'unresolved': ['not_reproduced']}
+
+Segment 1, Cart check on 8003 (10:42), job da8d09ea7eb2
+  VERIFYING 2.0 s, COMPLETED 6.1 s
+  "Problem found. 1 confirmed problem: Subtotal does not match line items."
+  Expected "Total: $24.00", Observed "Total: $12.00"
+
+Segment 2
+$ uv run --offline --no-sync python -m scripts.demo_pipeline   (8 s)
+  Scenario seeded: gate: {'verified': ['cart.total_reflects_quantity'], 'unresolved': []}
+  Scenario clean:  gate: {'verified': [], 'unresolved': ['not_reproduced']}
+  clean-report.md: "## Rejected by the verifier" / "- Cart total ignores quantity (cart): The claimed issue did not
+  reproduce in a fresh browser. ..."
+
+Segment 3
+$ uv run pytest -q tests/control_plane/test_lifecycle.py   (3 s)
+  14 passed, 1 skipped in 3.35s
+$ uv run --offline --no-sync python -m scripts.demo_escalation
+  approve: action True, approval consumed, job COMPLETED
+  deny: action False, approval denied, job FAILED
+  expire: action False, approval expired, job FAILED
+
+Segment 4
+  Not rehearsed: spoken only, with no command to run.
+
+Optional: Oscar Cart on 8013 (10:42), job a283c4a2bf28
+  COMPLETED 8.1 s. "No problem confirmed", 0 detector claims.
+  "Local Django Oscar shop (open source, unmodified) · scripted detector (no model calls)."
+
+Extra, not in the run sheet: Oscar Search on 8013 (10:42), job 815f10c951ec
+  COMPLETED 6.1 s. "No problem confirmed", 0 detector claims.
+
+Optional: AI model on 8023 (10:43), job 4178408e5fe7, approved in chat before it ran (one Cart check)
+  FAILED at 2.1 s. The page: "This job ended without a result (FAILED). The worker stopped with an error before it
+  reported anything." and "Error: worker_failed".
+  The worker's agent.jsonl: started 15:43:08.33 UTC, model_reserved turn 1 for 42240 micro-USD at 15:43:08.62,
+  failed with provider_request_failed at 15:43:09.29. No browser actions, no network records.
+  Ledger (var/ai-run/qa.sqlite3), before: 17 reservations settled, 26255 micro-USD. After: the same 17, plus
+  one uncertain hold of 42240 micro-USD, with a provider request digest and no actual cost. Not retried.
+
+Key check, approved in chat after the failure (11:12)
+  Two free requests to OpenAI with the key from var/openai-api-key, printing only status and error codes:
+  GET /v1/models                            -> HTTP 401, invalid_request_error / invalid_api_key
+  GET /v1/models/gpt-5.4-mini-2026-03-17    -> HTTP 401, invalid_request_error / invalid_api_key
+  OpenAI no longer accepts the key. The AI segment cannot run live until a new key is in place.

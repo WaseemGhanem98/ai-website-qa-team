@@ -2435,3 +2435,30 @@ One finding, reproduced. The size check runs inside the reserved call, after the
 **Checks** (macOS, Python 3.12.12, on this branch). `uv run pytest -q` gave 709 passed, 53 skipped and 1 xfailed, with the Oscar shop installed, so its live tests ran. `uv run ruff check .`, `uv run ruff format --check .` (242 files) and `uv run mypy` (86 files) were clean.
 
 **Human review.** None yet. Elad reviews this change, including the API change in `src/api/app.py`, not Waseem.
+
+## Demo rehearsal on main at `a52d51d` (2026-12-04)
+
+**Specification.** The Dec 4 demo had been called off. Elad then asked whether it could happen after all, asked for a rehearsal on main once #115 was merged, and approved one paid AI-model Cart check as part of it. After that check failed, he approved free requests to OpenAI to check the key.
+
+**Ran.** The three stacks were stopped and started again on `a52d51d`. Every segment of `DEMO_RUN_SHEET.md` that runs a command was rehearsed, including the optional Oscar and AI segments. Oscar Search ran too, as an extra outside the run sheet. Timings and outputs are in `docs/results/2026-12-04-demo-rehearsal-a52d51d.txt`.
+- `demo_check`, Cart on 8003, `demo_pipeline`, the lifecycle tests and `demo_escalation` matched the run sheet. Cart showed `VERIFYING` at 2.0 s and "1 confirmed problem" at 6.1 s.
+- Oscar Cart and Oscar Search on 8013 each ended "No problem confirmed" with 0 detector claims, at 8.1 s and 6.1 s.
+- The AI Cart check on 8023 failed at 2.1 s with `worker_failed`. The worker reserved 42,240 micro-USD for its first request and then logged `provider_request_failed`, with no browser actions. It was not retried.
+
+**What it found.**
+- **The key is dead.** OpenAI no longer accepts the key in `var/openai-api-key`. Two free requests (`GET /v1/models` and the model's own entry) both returned HTTP 401 `invalid_api_key`. The AI segment cannot run live until a new key is in place. Revoking or replacing the key was left to Elad.
+- **The page hides the provider's refusal.** It says only `Error: worker_failed`, with "The worker stopped with an error before it reported anything." #113's provider codes would have named the cause. The run sheet's "If it fails" line said `provider_request_failed` would show; it now says where that code really is.
+- **#113's incident looks the same.** It reports a first Responses request that failed, one 42,240 micro-USD uncertain hold and no browser actions. That incident's key isn't recorded. If it was this key, the 401 explains it. Unconfirmed.
+
+**Spend.** The settled total is unchanged at $17.547. The demo stack's ledger now also holds one uncertain reservation of 42,240 micro-USD, with a provider request digest and no actual cost. A request refused at authentication is most likely not billed, but that is not confirmed, so the worst case by the ledgers is $17.589. The hold was left for `BudgetLedger.reconcile`, which needs an actor and a receipt. The cost rows in `COURSE_REQUIREMENTS.md` and `FINAL_ASSESSMENT.md` still say $17.55.
+
+**Changes.** The new receipt, plus two edits to the AI segment of `DEMO_RUN_SHEET.md`: a status line saying the key is rejected and to show the recording, and the corrected failure text. Documentation only, so there is no red or green test run.
+
+**Not done.**
+- `demo_check --isolated`, which needs the Ubuntu host.
+- The reset in "30 minutes before": `var/` was not moved aside, so the job lists were not empty.
+- Segment 4, which has no command.
+
+**Checks** (macOS, Python 3.12.12, on this branch). `uv run pytest -q` gave 738 passed, 53 skipped and 1 xfailed, with the Oscar shop installed, so its live tests ran. `uv run ruff check .`, `uv run ruff format --check .` (244 files) and `uv run mypy` (87 files) were clean.
+
+**Human review.** None yet. Elad reviews this record.
