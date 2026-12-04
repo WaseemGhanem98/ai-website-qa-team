@@ -2564,9 +2564,14 @@ The earlier findings, from "Review of #113, and uncompressed provider replies":
 - **Elad's side, E1 to E6:** assertions for every journey, blind plans, the isolated path, reconciliation, and Study 3 at ten repetitions.
 - **Waseem, three small tasks in his own code:**
   1. A clear code for broker-internal errors in the Codex worker, found in #120's dry run.
-  2. Two Linux-host test failures that also happen on main.
+  2. Three Linux-host test failures that also happen on main: two startup tests and one dry run.
   3. His own #12 reflection.
 
 `docs/handoffs/README.md` points to it. Docs only, no code.
+
+**Before publishing.** Elad said "Prep the handoff for Waseem". The handoff was then checked against the code and brought up to date:
+- The cited names exist: `ResponsesBroker._handle` maps any exception that isn't a `cli_*` code to `cli_protocol_denied` at line 357, and the `Diagnostic` enum, `frontend/web/job_errors.py` and the plain-explanation test are all present.
+- It now says how to build and test in the container, and that Waseem gives his own go-ahead for the image's downloads on his machine.
+- It says no task needs a paid call or the key, asks for each PR by 2026-12-09, and gives the status of E1 to E6.
 
 **Human review.** None yet. Elad reviews it.
