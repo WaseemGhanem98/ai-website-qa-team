@@ -57,6 +57,9 @@ class OpenAIModel:
                     headers={
                         "Authorization": f"Bearer {api_key}",
                         "X-Client-Request-Id": reservation.key,
+                        # Uncompressed replies: http_failure reads only an uncompressed error
+                        # envelope, and size limits then count the bytes actually received.
+                        "Accept-Encoding": "identity",
                     },
                 ) as response,
             ):

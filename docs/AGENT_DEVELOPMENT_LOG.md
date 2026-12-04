@@ -2346,3 +2346,29 @@ The local Login incident stopped during its first Responses request. The durable
 Red: `uv run pytest -q tests/control_plane/test_worker_diagnostics.py tests/harnesses/test_live_model.py -k 'child_failure or live_http_failure'` reproduced the generic worker failure and loss of provider failure categories in ten cases. The supervisor now reads at most 65 bytes from a private per-attempt diagnostic file and accepts fixed codes only. Free-form subprocess stdout and stderr remain discarded. The API and existing browser report surface the safe error code. Live HTTP failures distinguish authentication, permission, resource/model availability, request rejection, quota, rate limits and service errors. The ledger keeps uncertainty and the original retry policy. No worker stdout, credential, provider message, or raw response enters the diagnostic log.
 
 The actual Web, API, subprocess, and browser regression substitutes a synthetic Responses transport at the trusted worker factory. It exercises Login, Search, Cart and provider authentication rejection. Green on Ubuntu: 121 passed with one existing strict XFAIL in the focused suite. The Chromium web regression passed Login and Search with zero verified findings, one independently verified seeded Cart finding, and an authentication rejection that surfaced a fixed code and retained the full hold. Gstack was unavailable, so test-first and review were manual. Joint security review pending.
+
+## Review of #113, and uncompressed provider replies (2026-12-04)
+
+**Specification.** Elad asked for Waseem's #113 to be checked and for the AI path to be hardened.
+
+**Review of `9670f29`.**
+- **Checks.** Merged locally with main, which by then had #111 and #112. Ruff, the format check and mypy were clean, and `uv run pytest -q` gave 691 passed, 58 skipped and 1 xfailed. A first run reported 28 failures in `tests/control_plane/test_mock_broker.py`. They came from my long `--basetemp` path (`OSError: AF_UNIX path too long`), not from the code, and all 30 passed with a short path.
+- **Finding (reproduced with a synthetic response).** httpx asks for gzip by default, and `http_failure` reads only an uncompressed 429 body. A gzip-encoded 429 stand-in gave `provider_limit_exceeded` for both `insufficient_quota` and `rate_limit_exceeded`. Whether OpenAI compresses its 429 bodies is unconfirmed. The fallback stays a safe category.
+- **Open questions.** The incident's 42,240 micro-USD uncertain hold isn't in any ledger on Elad's machine, so it is not in the recorded $17.55. Which key and approval did it use? The entry's red run doesn't name its failing tests.
+- **Checked and fine.**
+  - The child's diagnostic is read safely: at most 65 bytes, no symlinks, a regular file, allowlisted codes only.
+  - Nothing in the control plane branches on the new codes.
+  - Budget refusals keep their codes.
+  - The web page escapes the code.
+
+**Red.** `tests/harnesses/test_live_model.py::test_a_429_is_classified_when_the_provider_compresses_what_the_client_accepts` (2 cases) failed. Its stand-in provider compresses whenever the client accepts gzip, and both codes came out `provider_limit_exceeded`.
+
+**Change.** `OpenAIModel.call` asks for `Accept-Encoding: identity`.
+
+**Green.** The same file gave 44 passed and 1 xfailed. `tests/harnesses` and `tests/control_plane` gave 267 passed, 38 skipped and 1 xfailed.
+
+**Not changed.** The full uncertain hold after a provider rejection stays. `BudgetedModel` never releases a hold once the request is sent. Releasing it inside the worker would let a worker give itself budget back. `BudgetLedger.reconcile`, with a receipt and an operator, is the way to clear it.
+
+**Checks** (macOS, Python 3.12.12, on #113 plus this commit). `uv run pytest -q` gave 692 passed, 58 skipped and 2 xfailed (#113 predates #112, so #112's former xfail is still one of them). `uv run ruff check .`, `uv run ruff format --check .` (244 files) and `uv run mypy` (87 files) were clean.
+
+**Human review.** None yet. This change is proposed as a PR into #113's branch, for Waseem to take or leave.
