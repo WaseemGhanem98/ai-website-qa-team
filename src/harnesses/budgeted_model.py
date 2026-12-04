@@ -141,6 +141,11 @@ class BudgetedModel:
     async def call(
         self, system: str, history: list[JsonObject], tools: list[JsonObject]
     ) -> ModelCall:
+        # A model may refuse a request before anything is reserved, for example one that
+        # could exceed the reservation. Nothing is sent then, so nothing should be held.
+        check_request = getattr(self._model, "check_request", None)
+        if check_request is not None:
+            check_request(system, history, tools)
         try:
             key = self._ledger.reserve(
                 self.account,
