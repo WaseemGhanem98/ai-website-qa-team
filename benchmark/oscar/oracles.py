@@ -1,4 +1,5 @@
-"""Expected-behavior oracles for the Oscar shop's cart. Verifier-side: detectors never see it.
+"""Expected-behavior oracles for the Oscar shop's search and cart. Verifier-side: detectors
+never see it.
 
 Each oracle drives a fresh gateway (fresh browser, so a fresh cart) through a fixed script and
 checks one behavior the shop promises. It is `inconclusive` when its own script cannot run, so
@@ -9,7 +10,7 @@ page, so it can be tested on captured pages.
 from collections.abc import Awaitable, Callable
 
 from benchmark.oscar.controls import OSCAR_CONTROLS, oscar_scope
-from benchmark.oscar.detector import read_cart
+from benchmark.oscar.detector import read_cart, read_search
 from src.browser.gateway import ActionRequest, Gateway
 from src.verification.models import OracleVerdict, Severity
 
@@ -20,13 +21,17 @@ class _Inconclusive(Exception):
     pass
 
 
+# Control names are unique across journeys (a test checks this), so one lookup serves all.
+_CONTROLS = {name: c for controls in OSCAR_CONTROLS.values() for name, c in controls.items()}
+
+
 class _Run:
     def __init__(self, gateway: Gateway):
         self.gateway = gateway
         self.ids: list[int] = []
 
     async def control(self, name: str) -> None:
-        for request in OSCAR_CONTROLS["cart"][name]:
+        for request in _CONTROLS[name]:
             result = await self.gateway.perform(request)
             self.ids.append(result.action_id)
             if result.outcome != "ok":
@@ -44,6 +49,9 @@ def _order(text: str) -> str:
 
 
 _SCRIPTS: dict[str, tuple[str, ...]] = {
+    "search.finds_product_by_name": ("open_catalogue", "search_mug"),
+    "search.ignores_letter_case": ("open_catalogue", "search_mug_capitals"),
+    "search.unmatched_lists_nothing": ("open_catalogue", "search_unmatched"),
     "cart.total_reflects_quantity": (
         "open_enamel_mug",
         "add_to_cart",
@@ -66,8 +74,39 @@ _SCRIPTS: dict[str, tuple[str, ...]] = {
 }
 
 
+def _search_term(oracle: str) -> str:
+    """What the oracle's script typed: the value of its last control's fill."""
+    fill = _CONTROLS[_SCRIPTS[oracle][-1]][0]
+    assert fill.kind == "fill" and fill.value is not None
+    return fill.value
+
+
+def _listed(text: str, term: str) -> tuple[list[str], str]:
+    """The names listed for `term`, and what the page shows, in words."""
+    page = read_search(text)
+    if page is None:
+        return [], "no search results page"
+    if page.query != term:
+        return [], f'Results for "{page.query}" instead'
+    names = [name for name, _ in page.results]
+    if not names:
+        return [], f'No results for "{term}"'
+    noun = "result" if len(names) == 1 else "results"
+    return names, f'{len(names)} {noun} for "{term}": {", ".join(names)}'
+
+
 def judge(oracle: str, text: str) -> tuple[bool, str, str]:
     """The oracle's verdict on its final page: (passed, expected, observed)."""
+    if oracle in ("search.finds_product_by_name", "search.ignores_letter_case"):
+        term = _search_term(oracle)
+        names, observed = _listed(text, term)
+        return "Enamel Mug" in names, f'Enamel Mug listed for "{term}"', observed
+    if oracle == "search.unmatched_lists_nothing":
+        term = _search_term(oracle)
+        page = read_search(text)
+        names, observed = _listed(text, term)
+        passed = page is not None and page.query == term and not names and page.count == 0
+        return passed, f'No results for "{term}"', observed
     if oracle == "cart.total_reflects_quantity":
         observed = _order(text)
         return observed == "$24.00", "Order total $24.00", f"Order total {observed}"
@@ -82,7 +121,9 @@ def judge(oracle: str, text: str) -> tuple[bool, str, str]:
 
 
 Check = Callable[[_Run], Awaitable[tuple[bool, str, str]]]
-_SEVERITY: dict[str, Severity] = {name: "high" for name in _SCRIPTS}
+_SEVERITY: dict[str, Severity] = {
+    name: "medium" if name == "search.ignores_letter_case" else "high" for name in _SCRIPTS
+}
 
 
 async def run_oracle(oracle: str, gateway: Gateway) -> OracleVerdict:
@@ -109,7 +150,7 @@ async def run_oracle(oracle: str, gateway: Gateway) -> OracleVerdict:
 
 
 class OscarOracleSuite:
-    """The Oscar cart's oracles in the shape the verifier expects."""
+    """The Oscar shop's search and cart oracles in the shape the verifier expects."""
 
     def for_journey(self, journey: str) -> tuple[str, ...]:
         return tuple(sorted(name for name in _SCRIPTS if name.startswith(f"{journey}.")))

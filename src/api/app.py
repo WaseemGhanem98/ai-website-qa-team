@@ -113,8 +113,8 @@ def create_app(
             raise HTTPException(422, "Target differs from configured benchmark")
         if kind == "login-fixture" and request.journey != "login":
             raise HTTPException(422, "The login fixture only supports the login journey")
-        if kind == "oscar" and request.journey != "cart":
-            raise HTTPException(422, "The Oscar shop only supports the cart journey")
+        if kind == "oscar" and request.journey not in ("search", "cart"):
+            raise HTTPException(422, "The Oscar shop supports the search and cart journeys")
         return store.create(request, retry_safe=detector == "baseline")
 
     @app.get("/jobs/{identifier}", response_model=Job)
