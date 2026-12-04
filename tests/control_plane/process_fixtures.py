@@ -11,6 +11,7 @@ from src.control_plane.engine import ControlPlane
 from src.control_plane.models import Job, Result
 from src.control_plane.process_worker import ProcessWorker
 from src.control_plane.store import Store
+from src.harnesses.contracts import HarnessError
 
 
 class Fixture:
@@ -21,6 +22,12 @@ class Fixture:
 
     async def start(self, job: Job) -> Result:
         assert "OPENAI_API_KEY" not in os.environ
+        if self.behavior == "provider_diagnostic":
+            print("private-fixture-marker" * 10000, file=sys.stderr)
+            print("private-fixture-marker", file=sys.stdout)
+            raise HarnessError("provider_authentication_failed")
+        if self.behavior == "private_diagnostic":
+            raise ValueError("private-fixture-marker")
         if self.behavior == "hang":
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
         if self.behavior == "fail_first" and job.attempt == 1:

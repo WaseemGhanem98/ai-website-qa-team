@@ -66,7 +66,8 @@ class OpenAIModel:
                         raise HarnessError("invalid_provider_request_id")
                     # Retain identity if a response arrives but usable accounting does not.
                     reservation.bind_provider_request(request_ids[0])
-                response.raise_for_status()
+                if not response.is_success:
+                    raise await self.http_failure(response)
                 body = bytearray()
                 async for chunk in response.aiter_bytes(chunk_size=8192):
                     body.extend(chunk)
@@ -78,6 +79,9 @@ class OpenAIModel:
             raise HarnessError("provider_request_failed") from None
 
         return self.decode(body)
+
+    async def http_failure(self, response: httpx.Response) -> HarnessError:
+        return HarnessError("provider_request_failed")
 
     def payload(
         self, system: str, history: list[JsonObject], tools: list[JsonObject]

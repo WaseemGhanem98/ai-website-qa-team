@@ -25,6 +25,7 @@ from typing import Any, cast
 
 import httpx
 
+from src.control_plane.worker_diagnostic import Diagnostic
 from src.harnesses.agent import _unique_keys
 from src.harnesses.contracts import HarnessError, JsonObject, ModelCall, Pricing
 from src.harnesses.openai_model import _MODEL, OpenAIModel
@@ -123,6 +124,54 @@ class LiveOpenAIModel(OpenAIModel):
             "service_tier": "default",
             "store": False,
         }
+
+    async def http_failure(self, response: httpx.Response) -> HarnessError:
+        status = response.status_code
+        if status == 429:
+            # Inspect only a small identity-encoded envelope. Never retain the response text.
+            limit = 4096
+            code = None
+            if response.headers.get("content-encoding", "identity") == "identity":
+                try:
+                    if response.is_stream_consumed:
+                        body = response.content[: limit + 1]
+                    else:
+                        buffer = bytearray()
+                        async for chunk in response.aiter_raw():
+                            buffer.extend(chunk[: limit + 1 - len(buffer)])
+                            if len(buffer) > limit:
+                                break
+                        body = bytes(buffer)
+                    if len(body) <= limit:
+                        code = json.loads(body, object_pairs_hook=_unique_keys)["error"]["code"]
+                except (ValueError, KeyError, TypeError, RecursionError, httpx.HTTPError):
+                    pass
+            category = (
+                Diagnostic.PROVIDER_QUOTA
+                if code
+                in (
+                    "insufficient_quota",
+                    "credit_balance_exhausted",
+                    "organization_usage_limit_exceeded",
+                )
+                else Diagnostic.PROVIDER_RATE_LIMIT
+                if code == "rate_limit_exceeded"
+                else Diagnostic.PROVIDER_LIMIT
+            )
+        else:
+            category = {
+                400: Diagnostic.PROVIDER_REQUEST_REJECTED,
+                401: Diagnostic.PROVIDER_AUTHENTICATION,
+                403: Diagnostic.PROVIDER_PERMISSION,
+                404: Diagnostic.PROVIDER_MODEL,
+                422: Diagnostic.PROVIDER_REQUEST_REJECTED,
+            }.get(
+                status,
+                Diagnostic.PROVIDER_UNAVAILABLE
+                if status >= 500
+                else Diagnostic.PROVIDER_REQUEST_FAILED,
+            )
+        return HarnessError(category.value)
 
     def decode(self, body: bytes | bytearray) -> ModelCall:
         """Exactly one function call from a completed response of the pinned model."""

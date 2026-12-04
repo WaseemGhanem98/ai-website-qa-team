@@ -2338,3 +2338,11 @@ One finding, reproduced. The size check runs inside the reserved call, after the
 - `scripts.demo_check` on `1d30482`: 19 passed and 1 skipped. The seeded gate verified `cart.total_reflects_quantity`, and the clean gate gave `not_reproduced`.
 
 **Human review.** None yet.
+
+## AI detector worker failure diagnostics (2026-12-04)
+
+The local Login incident stopped during its first Responses request. The durable ledger retained one 42,240 micro-USD uncertain hold with an upstream request-ID digest and no settled usage. The trace had no browser actions. The trace reported only `provider_request_failed`. The historical HTTP status and response details were never persisted. No retry or real provider call was made during this investigation.
+
+Red: `uv run pytest -q tests/control_plane/test_worker_diagnostics.py tests/harnesses/test_live_model.py -k 'child_failure or live_http_failure'` reproduced the generic worker failure and loss of provider failure categories in ten cases. The supervisor now reads at most 65 bytes from a private per-attempt diagnostic file and accepts fixed codes only. Free-form subprocess stdout and stderr remain discarded. The API and existing browser report surface the safe error code. Live HTTP failures distinguish authentication, permission, resource/model availability, request rejection, quota, rate limits and service errors. The ledger keeps uncertainty and the original retry policy. No worker stdout, credential, provider message, or raw response enters the diagnostic log.
+
+The actual Web, API, subprocess, and browser regression substitutes a synthetic Responses transport at the trusted worker factory. It exercises Login, Search, Cart and provider authentication rejection. Green on Ubuntu: 121 passed with one existing strict XFAIL in the focused suite. The Chromium web regression passed Login and Search with zero verified findings, one independently verified seeded Cart finding, and an authentication rejection that surfaced a fixed code and retained the full hold. Gstack was unavailable, so test-first and review were manual. Joint security review pending.
