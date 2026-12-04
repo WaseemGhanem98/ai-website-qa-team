@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from frontend.web.job_errors import EXPLANATIONS, explain
+from src.control_plane.worker_diagnostic import Diagnostic
 from tests.conftest import benchmark_server
 from tests.frontend.test_web import ALICE, _fake_jobs_api, _timed_job, _web_with, login
 
@@ -33,7 +34,7 @@ HARNESS_CODES = (
     "cost_budget_exhausted",
     "model_request_too_large",
 )
-# Codes Waseem's #113 adds for provider failures and dependencies.
+# Codes #113 adds for provider failures and dependencies.
 DIAGNOSTIC_CODES = (
     "provider_request_rejected",
     "provider_authentication_failed",
@@ -45,6 +46,12 @@ DIAGNOSTIC_CODES = (
     "provider_unavailable",
     "dependency_failed",
 )
+
+
+def test_every_code_a_worker_can_report_has_a_plain_explanation():
+    # The job gets Diagnostic.job_error. A new code must come with a sentence for the page.
+    unexplained = sorted({d.job_error for d in Diagnostic} - set(EXPLANATIONS))
+    assert unexplained == []
 
 
 def _verdict_on_page(page: str) -> str:

@@ -2,15 +2,20 @@
 
 import asyncio
 import json
+import logging
 import os
 import re
 import signal
+import stat
 import sys
 from contextlib import suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from src.control_plane.models import Job, Result
+from src.control_plane.worker_diagnostic import Diagnostic, WorkerFailure
+
+_LOG = logging.getLogger(__name__)
 
 _RESULT_LIMIT = 256 * 1024
 _FACTORY = re.compile(r"(?:[A-Za-z_][A-Za-z0-9_]*\.)*[A-Za-z_][A-Za-z0-9_]*:[A-Za-z_][A-Za-z0-9_]*")
@@ -23,6 +28,17 @@ _ENV_NAMES = {
     "XDG_CACHE_HOME",
     "PLAYWRIGHT_BROWSERS_PATH",
 }
+
+
+def _child_diagnostic(path: Path) -> Diagnostic:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                return Diagnostic.PROCESS_FAILED
+            return Diagnostic(handle.read(65).decode("ascii"))
+    except (OSError, ValueError):
+        return Diagnostic.PROCESS_FAILED
 
 
 class ProcessWorker:
@@ -49,6 +65,15 @@ class ProcessWorker:
         self._tasks[task.id] = current
         try:
             return await self._start_attempt(task)
+        except WorkerFailure as error:
+            _LOG.warning(
+                "Worker failed job=%s attempt=%d diagnostic=%s exit=%s",
+                task.id,
+                task.attempt,
+                error.diagnostic.value,
+                error.returncode,
+            )
+            raise
         finally:
             self._tasks.pop(task.id, None)
 
@@ -67,19 +92,34 @@ class ProcessWorker:
                 ),
                 encoding="utf-8",
             )
-            await self._run_process(
-                sys.executable, "-m", "src.control_plane.process_entry", str(request), str(output)
-            )
-            with output.open("rb") as handle:
-                payload = handle.read(_RESULT_LIMIT + 1)
-            if len(payload) > _RESULT_LIMIT:
-                raise ValueError("worker_result_too_large")
-            result = Result.model_validate_json(payload)
-            attempt_dir = self.artifacts / task.id / str(task.attempt)
-            for reference in result.artifacts:
-                path = Path(reference).resolve(strict=True)
-                if not path.is_relative_to(attempt_dir) or not path.is_file():
-                    raise ValueError("artifact_outside_attempt")
+            failure = Path(scratch) / "diagnostic"
+            try:
+                await self._run_process(
+                    sys.executable,
+                    "-m",
+                    "src.control_plane.process_entry",
+                    str(request),
+                    str(output),
+                    str(failure),
+                )
+            except WorkerFailure as error:
+                diagnostic = (
+                    error.diagnostic if error.returncode is None else _child_diagnostic(failure)
+                )
+                raise WorkerFailure(diagnostic, error.returncode) from None
+            try:
+                with output.open("rb") as handle:
+                    payload = handle.read(_RESULT_LIMIT + 1)
+                if len(payload) > _RESULT_LIMIT:
+                    raise ValueError("worker_result_too_large")
+                result = Result.model_validate_json(payload)
+                attempt_dir = self.artifacts / task.id / str(task.attempt)
+                for reference in result.artifacts:
+                    path = Path(reference).resolve(strict=True)
+                    if not path.is_relative_to(attempt_dir) or not path.is_file():
+                        raise ValueError("artifact_outside_attempt")
+            except (OSError, ValueError):
+                raise WorkerFailure(Diagnostic.RESULT_FAILED) from None
             return result
 
     async def _run_process(self, *command: str) -> None:
@@ -95,8 +135,11 @@ class ProcessWorker:
         )
         try:
             process = await asyncio.shield(launch)
-            if await process.wait() != 0:
-                raise RuntimeError("worker_process_failed")
+            returncode = await process.wait()
+            if returncode:
+                raise WorkerFailure(Diagnostic.PROCESS_FAILED, returncode)
+        except OSError:
+            raise WorkerFailure(Diagnostic.SETUP_FAILED) from None
         except asyncio.CancelledError:
             cleanup = asyncio.create_task(self._terminate(launch))
             while not cleanup.done():

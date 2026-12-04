@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from src.control_plane.attempts import Attempt, Batch
 from src.control_plane.models import Job, JobRequest, Journey, Result, State
 from src.control_plane.store import Store
+from src.control_plane.worker_diagnostic import WorkerFailure
 from src.harnesses.base import Worker
 
 
@@ -85,6 +86,8 @@ class ControlPlane:
             except TimeoutError:
                 await self._notify_cancel(worker, job.id)
                 state, result, error = State.TIMED_OUT, None, "worker_timeout"
+            except WorkerFailure as failure:
+                state, result, error = State.FAILED, None, failure.diagnostic.job_error
             except Exception:
                 state, result, error = State.FAILED, None, "worker_failed"
             else:

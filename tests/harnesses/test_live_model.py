@@ -4,6 +4,7 @@ Every test here replaces the provider with httpx.MockTransport. Nothing reaches 
 and no model is paid for. The one live run is an operator step (README, --ai-model).
 """
 
+import gzip
 import json
 import os
 import re
@@ -540,3 +541,65 @@ def test_the_job_page_shows_what_the_model_spent():
     ) in page
     scripted = _job_summary(job, None, "completed")  # type: ignore[arg-type]
     assert "Model spend" not in scripted and "scripted detector (no model calls)." in scripted
+
+
+@pytest.mark.parametrize(
+    ("status", "provider_code", "diagnostic"),
+    [
+        (400, "unknown", "provider_request_rejected"),
+        (401, "invalid_api_key", "provider_authentication_failed"),
+        (403, "unknown", "provider_permission_denied"),
+        (404, "model_not_found", "provider_model_unavailable"),
+        (429, "insufficient_quota", "provider_quota_exhausted"),
+        (429, "rate_limit_exceeded", "provider_rate_limited"),
+        (429, "unknown", "provider_limit_exceeded"),
+        (503, "unknown", "provider_unavailable"),
+    ],
+)
+async def test_live_http_failure_keeps_hold_and_reports_only_a_safe_category(
+    tmp_path, status, provider_code, diagnostic
+):
+    seen = []
+
+    def refuse(request):
+        seen.append(request.method)
+        return httpx.Response(
+            status,
+            headers={"x-request-id": "synthetic-provider-id"},
+            json={"error": {"code": provider_code, "message": "private-fixture-marker"}},
+        )
+
+    with pytest.raises(HarnessError, match=f"^{diagnostic}$"):
+        await _one_call(tmp_path, [], httpx.MockTransport(refuse))
+    ledger = BudgetLedger(str(tmp_path / "ledger.sqlite3"))
+    account = Account("live-demo", "a" * 32, "live-test")
+    hold = LiveOpenAIModel.pricing.reservation
+    assert seen == ["POST"]
+    assert ledger.totals(account) == (hold, hold)
+
+
+@pytest.mark.parametrize(
+    ("provider_code", "diagnostic"),
+    [
+        ("insufficient_quota", "provider_quota_exhausted"),
+        ("rate_limit_exceeded", "provider_rate_limited"),
+    ],
+)
+async def test_a_429_is_classified_when_the_provider_compresses_what_the_client_accepts(
+    tmp_path, provider_code, diagnostic
+):
+    # A server may compress any response in an encoding the client accepts. http_failure
+    # reads only an uncompressed envelope, so the client must ask for one.
+    accepted = []
+
+    def refuse(request):
+        accepted.append(request.headers.get("accept-encoding", ""))
+        body = json.dumps({"error": {"code": provider_code, "message": "m"}}).encode()
+        headers = {"x-request-id": "synthetic-provider-id", "content-type": "application/json"}
+        if "gzip" in accepted[-1]:
+            body, headers["content-encoding"] = gzip.compress(body), "gzip"
+        return httpx.Response(429, headers=headers, content=body)
+
+    with pytest.raises(HarnessError, match=f"^{diagnostic}$"):
+        await _one_call(tmp_path, [], httpx.MockTransport(refuse))
+    assert accepted == ["identity"]
