@@ -1,0 +1,307 @@
+{
+  "description": "Live Codex CLI production-harness runs (issue #5), 2026-12-04. Approved by Elad: OpenAI gpt-5.4-mini-2026-03-17, loopback shop only, at most $1 per run and $3 in total. One fresh shop per run, seeded with cart.total_ignores_quantity or clean. Credit basis replay_assertion. Costs are at the project's rate card (1 microdollar per input token, 5 per output token). No prompt, page text or model output is recorded.",
+  "runs": [
+    {
+      "issue": 5,
+      "harness": "Codex CLI: OpenAI gpt-5.4-mini",
+      "codex_cli": "0.153.0",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "shop": "seeded: cart.total_ignores_quantity",
+      "started": "2026-12-04T20:11:18+0000",
+      "seconds": 10.3,
+      "job_state": "COMPLETED",
+      "job_error": null,
+      "worker_code": null,
+      "cli_exit_code": 1,
+      "provider_requests": 4,
+      "input_tokens": 15901,
+      "output_tokens": 372,
+      "settled_microusd": 17761,
+      "uncertain_microusd": 0,
+      "run_total_microusd": 17761,
+      "steps": [
+        "Activate find_ceramic_mug",
+        "Activate add_ceramic_mug",
+        "Activate set_mug_quantity_two"
+      ],
+      "findings": 1,
+      "verdicts": [
+        {
+          "verdict": "reproduced",
+          "reason": null
+        }
+      ],
+      "verified": 1
+    },
+    {
+      "issue": 5,
+      "harness": "Codex CLI: OpenAI gpt-5.4-mini",
+      "codex_cli": "0.153.0",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "shop": "clean",
+      "started": "2026-12-04T20:11:34+0000",
+      "seconds": 11.7,
+      "job_state": "COMPLETED",
+      "job_error": null,
+      "worker_code": null,
+      "cli_exit_code": 1,
+      "provider_requests": 5,
+      "input_tokens": 19903,
+      "output_tokens": 385,
+      "settled_microusd": 21828,
+      "uncertain_microusd": 0,
+      "run_total_microusd": 39589,
+      "steps": [
+        "Activate add_ceramic_mug",
+        "Activate find_ceramic_mug",
+        "Activate add_ceramic_mug",
+        "Activate set_mug_quantity_two"
+      ],
+      "findings": 0,
+      "verdicts": [],
+      "verified": 0
+    },
+    {
+      "issue": 5,
+      "harness": "Codex CLI: OpenAI gpt-5.4-mini",
+      "codex_cli": "0.153.0",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "shop": "seeded: cart.total_ignores_quantity",
+      "started": "2026-12-04T20:11:59+0000",
+      "seconds": 10.3,
+      "job_state": "COMPLETED",
+      "job_error": null,
+      "worker_code": null,
+      "cli_exit_code": 1,
+      "provider_requests": 4,
+      "input_tokens": 15835,
+      "output_tokens": 323,
+      "settled_microusd": 17450,
+      "uncertain_microusd": 0,
+      "run_total_microusd": 57039,
+      "steps": [
+        "Activate find_ceramic_mug",
+        "Activate add_ceramic_mug",
+        "Activate set_mug_quantity_two"
+      ],
+      "findings": 1,
+      "verdicts": [
+        {
+          "verdict": "reproduced",
+          "reason": null
+        }
+      ],
+      "verified": 1
+    },
+    {
+      "issue": 5,
+      "harness": "Codex CLI: OpenAI gpt-5.4-mini",
+      "codex_cli": "0.153.0",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "shop": "clean",
+      "started": "2026-12-04T20:12:10+0000",
+      "seconds": 8.3,
+      "job_state": "COMPLETED",
+      "job_error": null,
+      "worker_code": null,
+      "cli_exit_code": 1,
+      "provider_requests": 5,
+      "input_tokens": 19709,
+      "output_tokens": 314,
+      "settled_microusd": 21279,
+      "uncertain_microusd": 0,
+      "run_total_microusd": 78318,
+      "steps": [
+        "Observe benchmark",
+        "Activate find_ceramic_mug",
+        "Activate add_ceramic_mug",
+        "Activate set_mug_quantity_two"
+      ],
+      "findings": 0,
+      "verdicts": [],
+      "verified": 0
+    },
+    {
+      "issue": 5,
+      "harness": "Codex CLI: OpenAI gpt-5.4-mini",
+      "codex_cli": "0.153.0",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "shop": "seeded: cart.total_ignores_quantity",
+      "started": "2026-12-04T20:12:19+0000",
+      "seconds": 8.2,
+      "job_state": "COMPLETED",
+      "job_error": null,
+      "worker_code": null,
+      "cli_exit_code": 1,
+      "provider_requests": 3,
+      "input_tokens": 11264,
+      "output_tokens": 231,
+      "settled_microusd": 12419,
+      "uncertain_microusd": 0,
+      "run_total_microusd": 90737,
+      "steps": [
+        "Activate find_ceramic_mug",
+        "Activate add_ceramic_mug"
+      ],
+      "findings": 0,
+      "verdicts": [],
+      "verified": 0
+    },
+    {
+      "issue": 5,
+      "harness": "Codex CLI: OpenAI gpt-5.4-mini",
+      "codex_cli": "0.153.0",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "shop": "clean",
+      "started": "2026-12-04T20:12:28+0000",
+      "seconds": 5.7,
+      "job_state": "COMPLETED",
+      "job_error": null,
+      "worker_code": null,
+      "cli_exit_code": 1,
+      "provider_requests": 4,
+      "input_tokens": 15839,
+      "output_tokens": 272,
+      "settled_microusd": 17199,
+      "uncertain_microusd": 0,
+      "run_total_microusd": 107936,
+      "steps": [
+        "Activate find_ceramic_mug",
+        "Activate add_ceramic_mug",
+        "Activate set_mug_quantity_two"
+      ],
+      "findings": 0,
+      "verdicts": [],
+      "verified": 0
+    },
+    {
+      "issue": 5,
+      "harness": "Codex CLI: OpenAI gpt-5.4-mini",
+      "codex_cli": "0.153.0",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "shop": "seeded: cart.total_ignores_quantity",
+      "started": "2026-12-04T20:12:34+0000",
+      "seconds": 5.7,
+      "job_state": "COMPLETED",
+      "job_error": null,
+      "worker_code": null,
+      "cli_exit_code": 1,
+      "provider_requests": 4,
+      "input_tokens": 15806,
+      "output_tokens": 334,
+      "settled_microusd": 17476,
+      "uncertain_microusd": 0,
+      "run_total_microusd": 125412,
+      "steps": [
+        "Activate find_ceramic_mug",
+        "Activate add_ceramic_mug",
+        "Activate set_mug_quantity_two"
+      ],
+      "findings": 1,
+      "verdicts": [
+        {
+          "verdict": "reproduced",
+          "reason": null
+        }
+      ],
+      "verified": 1
+    },
+    {
+      "issue": 5,
+      "harness": "Codex CLI: OpenAI gpt-5.4-mini",
+      "codex_cli": "0.153.0",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "shop": "clean",
+      "started": "2026-12-04T20:12:41+0000",
+      "seconds": 5.1,
+      "job_state": "COMPLETED",
+      "job_error": null,
+      "worker_code": null,
+      "cli_exit_code": 1,
+      "provider_requests": 4,
+      "input_tokens": 15814,
+      "output_tokens": 266,
+      "settled_microusd": 17144,
+      "uncertain_microusd": 0,
+      "run_total_microusd": 142556,
+      "steps": [
+        "Activate find_ceramic_mug",
+        "Activate add_ceramic_mug",
+        "Activate set_mug_quantity_two"
+      ],
+      "findings": 0,
+      "verdicts": [],
+      "verified": 0
+    },
+    {
+      "issue": 5,
+      "harness": "Codex CLI: OpenAI gpt-5.4-mini",
+      "codex_cli": "0.153.0",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "shop": "seeded: cart.total_ignores_quantity",
+      "started": "2026-12-04T20:12:47+0000",
+      "seconds": 5.4,
+      "job_state": "COMPLETED",
+      "job_error": null,
+      "worker_code": null,
+      "cli_exit_code": 1,
+      "provider_requests": 4,
+      "input_tokens": 15865,
+      "output_tokens": 349,
+      "settled_microusd": 17610,
+      "uncertain_microusd": 0,
+      "run_total_microusd": 160166,
+      "steps": [
+        "Activate find_ceramic_mug",
+        "Activate add_ceramic_mug",
+        "Activate set_mug_quantity_two"
+      ],
+      "findings": 1,
+      "verdicts": [
+        {
+          "verdict": "reproduced",
+          "reason": null
+        }
+      ],
+      "verified": 1
+    },
+    {
+      "issue": 5,
+      "harness": "Codex CLI: OpenAI gpt-5.4-mini",
+      "codex_cli": "0.153.0",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "shop": "clean",
+      "started": "2026-12-04T20:12:53+0000",
+      "seconds": 4.2,
+      "job_state": "COMPLETED",
+      "job_error": null,
+      "worker_code": null,
+      "cli_exit_code": 1,
+      "provider_requests": 4,
+      "input_tokens": 15843,
+      "output_tokens": 251,
+      "settled_microusd": 17098,
+      "uncertain_microusd": 0,
+      "run_total_microusd": 177264,
+      "steps": [
+        "Activate find_ceramic_mug",
+        "Activate add_ceramic_mug",
+        "Activate set_mug_quantity_two"
+      ],
+      "findings": 0,
+      "verdicts": [],
+      "verified": 0
+    }
+  ],
+  "totals": {
+    "runs": 10,
+    "completed": 10,
+    "seeded_verified": "4/5",
+    "clean_with_published_finding": "0/5",
+    "provider_requests": 41,
+    "input_tokens": 161779,
+    "output_tokens": 3097,
+    "settled_microusd": 177264,
+    "uncertain_microusd": 0
+  }
+}

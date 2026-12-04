@@ -2555,3 +2555,89 @@ The earlier findings, from "Review of #113, and uncompressed provider replies":
 **Checks** (macOS, Python 3.12.12, on this branch). `uv run pytest -q` gave 754 passed, 53 skipped and 1 xfailed, with the Oscar shop installed, so its live tests ran. `uv run ruff check .`, `uv run ruff format --check .` (247 files) and `uv run mypy` (88 files) were clean.
 
 **Human review.** None yet. Elad reviews this change, including the API, integration and security parts, not Waseem.
+
+## Codex CLI production harness: a real production CLI on the Linux host (issue #5, 2026-12-04)
+
+**Specification.** Elad asked to "work on 4 5 6" as top priority; #5 is a real production CLI run. He took over Waseem's #5 work on 2026-12-04 and made these decisions in this session:
+- **Host.** An Ubuntu 24.04 arm64 Docker container on his Mac, with bubblewrap inside and Docker's seccomp filter relaxed for that container. This overrides the #55 record's "ARM64 does not qualify".
+- **Downloads.** Only Ubuntu's bubblewrap package, the Codex CLI Linux arm64 build from OpenAI's npm package (pinned 0.153.0, 122 MB), and the locked Python wheels.
+- **Paid calls.** OpenAI `gpt-5.4-mini-2026-03-17`, loopback shop only, at most $1 per run and $3 in total, inside the approved $25. No paid call before the offline tests pass.
+
+**Built.**
+- `docker/codex-host/Dockerfile` and `scripts/codex_host.sh` (`build`, `test`, `shell`, `live`).
+- `src/harnesses/codex_cli.py`: the sandbox command, Codex configuration and catalog, the Responses broker, the MCP tool gateway, the event monitor and the session the harness drives.
+- `src/harnesses/_codex_sandbox.py`: the launcher inside the sandbox, standard library only.
+- `src/harnesses/codex_worker.py`: the control-plane worker `production-codex`.
+- `scripts/codex_run.py`: one live run, with the key on stdin.
+- `docs/CODEX_CLI_HARNESS.md`.
+- `src/control_plane/isolated_team.py` now mounts `/usr/lib64` only where it exists, plus the arm64 loader. Before this, every isolated test failed on arm64 Ubuntu.
+
+**What probing Codex 0.153.0 showed.**
+- Without a custom catalog entry, MCP tools hide behind client-side tool search. The entry for `gpt-5.4-mini-2026-03-17` sets `supports_search_tool: false` and `apply_patch_tool_type: null`, so the tools arrive directly in the `mcp__qa` namespace.
+- MCP calls need `default_tools_approval_mode = "approve"`.
+- Codex rejects a response without the full usage shape.
+
+**Test-first, honestly.** `codex_cli.py` and `codex_worker.py` were drafted before their tests, while probing what Codex sends. The red evidence for them is therefore the mutation checks below and the failures the tests found during development, not a red run before the code. The arm64 fix was test-first.
+- **Red, arm64 mounts.** `tests/control_plane/test_sandbox_portability.py::test_sandbox_does_not_require_x86_only_loader_paths`: 1 failed. **Green:** 1 passed. In the container, the isolated suites went from 39 skipped to 47 passed.
+- **Failures the conformance test found, each fixed:**
+  - Teardown read the CLI's stdout while the event reader was reading it.
+  - A provider reply calling an unoffered tool cost 2 requests instead of 1, because Codex saw the call before the response completed. The fix checks each streamed item before delivery and closes the broker on a violation.
+  - A hung provider request survived the attempt's deadline.
+- **A test corrected, not the code.** `test_an_attempt_that_runs_out_of_time_is_reaped` asserted the worker status `timed_out`. The engine's deadline starts before the worker's, so the engine cancels first, and the worker reports `cancelled`, like `ExperimentalProductionWorker`. The job's state is `TIMED_OUT`. The test now asserts that, and also that the sandboxed CLI was killed and reaped (an exit code is recorded).
+- **A test added for a protection that had none.** `test_an_unoffered_tool_call_never_reaches_codex`: the end-of-response check alone would still catch the call, but only after Codex had seen it.
+
+**Mutation checks.** Each mutant was applied, the named tests were run, and the file was restored (checksum unchanged).
+
+| Protection removed | Killed by |
+|---|---|
+| The broker forwards all of Codex's tools, not just the gateway namespace | `test_broker_sends_only_the_gateway_tools_with_the_key_and_settles_usage` |
+| Tool names inside the namespace are not checked | `test_broker_refuses_an_extra_tool_inside_the_gateway_namespace` |
+| Streamed items are not checked before delivery | `test_an_unoffered_tool_call_never_reaches_codex` |
+| Any function call is allowed | `test_a_completed_response_calling_another_tool_is_a_violation` |
+| A stream that never completes settles at zero | `test_a_stream_without_a_completed_response_keeps_the_full_hold` |
+| The broker stays open after the report | `test_real_codex_cli_runs_the_cart_job_through_the_gateway_and_gate[clean]`: Codex sent a fifth paid request, `(5, 0) == (4, 0)` |
+
+**Dry run, no network, no cost.** `scripts/codex_run.py` in the container with `--network none` and a dummy key.
+- The first attempt failed closed with `cli_protocol_denied` and no request. The attempt-bound hold looks up the attempt in the ledger's own database, and the script had given the ledger a separate file. The script now keeps jobs and ledger in one persistent file, which also lets the $3 run cap span every run.
+- The misleading code is left for Waseem (Round 3, W7).
+- The second attempt reached the provider call. It held $0.030 on a scratch ledger, then failed closed with `dependency_failed`.
+
+**Live runs (paid, approved above).** `scripts/codex_host.sh live seeded|clean`, ten runs alternating seeded and clean, each on a fresh shop. The first two were the planned pair. Elad's approval capped money, not the number of runs, so eight more were added to measure reliability, at about $0.14.
+- **All 10 runs completed**, with no failure code and no uncertain hold.
+- **Seeded:** the defect was found, then reproduced by the verifier under `replay_assertion` and published by the signed gate, in 4 of 5 runs. In the fifth, Codex reported a pass after adding the mug, without setting the quantity to 2, so the defect could not show. That is a model miss.
+- **Clean:** 0 of 5 runs published a finding.
+- **Spend:** 41 requests, 161,779 input and 3,097 output tokens, $0.177 at the rate card, all settled. That is far below the $1 per run and $3 caps, which the ledger enforced before each request.
+- The receipts are in `docs/results/2026-12-04-codex-cli-live.json`. They hold no prompt, page text or model output.
+- **Project total:** $17.74 settled ($17.561 + $0.177). The worst case is $17.82, counting the two uncertain holds of $0.042 (#113's incident), out of the $25 Elad approved.
+
+**Checks.**
+- **macOS**, Python 3.12.12: `uv run pytest -q --basetemp /tmp/qa-cx` gave 777 passed, 57 skipped and 1 xfailed. `uv run ruff check .`, `uv run ruff format --check .` and `uv run mypy` (91 files) were clean.
+- **Container**, Ubuntu 24.04 arm64, offline: the Codex and sandbox tests gave 28 passed, and the isolated suites gave 47 passed. The whole suite in the container gave 819 passed, 11 skipped, 1 xfailed and 4 failed. None of the four is caused by this change:
+  - `test_webrtc_cannot_send_udp_around_the_gateway` cannot finish ICE gathering without a network interface. Its leak assertion passes, and this change does not touch the browser gateway.
+  - Two tests in `test_offline_startup.py` need `uv`, which the image does not have.
+  - `test_the_dry_run_at_widths_five_and_seven_counts_a_duplicate_finding_once` records an unreliable trial on this host, for a reason not yet known.
+  - The last three fail the same way on main in the same container. They are Waseem's task 2 in the Round 3 handoff. The WebRTC test stays with Elad.
+
+**Also prepared.** `docs/handoffs/round-3-evaluation-gaps.md` (separate PR) covers the evaluation's other weak spots. Elad decided to fix them rather than only disclose them, with his side doing about 90% (E1 to E6) and Waseem three small tasks.
+
+**Human review.** None yet. Elad reviews this change, including the security parts, not Waseem.
+
+## Architecture and Codex harness diagrams (2026-12-04)
+
+**Specification.** Elad asked for the harness and architecture diagrams to be "clear and elaborated, eye catchy".
+
+**Changes.**
+- **`docs/ARCHITECTURE.md`.** The system diagram showed only the scripted detector. It now shows:
+  - the control plane's five parts: supervisor, job store, budget ledger, approvals and key broker;
+  - the three workers: scripted detector, AI model team and Codex CLI;
+  - the scoped browser gateway, the verifier, the signed gate and the report.
+- **Colour.** Teal marks the parts that hold authority, purple the workers that only propose, and gray the interfaces, the target and the provider.
+- **Job path.** A nine-step walk through one job follows the diagram.
+- **The model study worker.** The diagram says it reaches the broker only through the mock broker today. Task E4 moves it behind a live broker.
+- **A stale sentence.** "The project has no approved live run" now points to the two model studies and the ten Codex runs.
+- **`docs/CODEX_CLI_HARNESS.md`.** The wiring diagram now nests the sandbox and the supervisor side inside the Linux host. It lists the broker's six checks, adds the event monitor and the verification path, and is followed by the same nine steps.
+- **Development log.** This log's Codex entry still described the handoff before the 90/10 split (tasks W2 to W7). It now matches the handoff.
+
+**Check.** Both diagrams were rendered with Mermaid 11 in a local page: no parse errors. The layout was then fixed after a look at the render. In the first version Mermaid ignored the subgraph directions, so the system diagram now relies on the edges for its layers. No code changed. No test reads these files.
+
+**Human review.** None yet.

@@ -51,7 +51,7 @@ All of them use the same hidden manifest with journey-level credit. The wide arm
 
 ## Where it falls short
 
-1. **The production harness has run only a fake executable.** Two harness types exist and share one contract, but only the team harness has run with a real model. A real production CLI run waits on Linux isolation and its own approval (#96, [FIRST_MODEL_LAUNCH_READINESS.md](FIRST_MODEL_LAUNCH_READINESS.md)).
+1. **The production harness has run for real only on Cart, and only ten times.** On 2026-12-04, OpenAI's Codex CLI 0.153.0 ran as a control-plane worker in a bubblewrap sandbox on the Linux host, with a supervisor-side broker holding the key ([CODEX_CLI_HARNESS.md](CODEX_CLI_HARNESS.md)). It found and verified the seeded Cart defect in 4 of 5 runs, and published nothing in 5 clean runs, for $0.177. It is not yet an arm of the evaluation on the hidden manifest (Round 3, W7).
 2. **The live AI path is not the isolated launch.** Its worker process reads the key, nothing restricts its network to OpenAI, and spend is our rate-card estimate rather than OpenAI's records. The isolation evidence that exists comes from Waseem's Linux host and the mock path.
 3. **Credit is journey-level by default.** A claim gets credit for any defect in its journey. The discrimination rates and the claim audit above are the check on that. Replay-assertion credit exists only as an opt-in Cart pilot.
 4. **Small samples and a simplified wide layout.** 21 scenarios, three repetitions per width and one participant. Widths five and seven kept the extra workers on fixed journeys, with three repetitions. The draft recommended rotating the extra workers between matched groups and running ten or more repetitions. Elad chose the layout without Waseem.
@@ -73,6 +73,6 @@ Two people worked with coding agents test-first. Behaviour changes are recorded 
 
 ## What we would do next
 
-- Run the production harness for real on the Linux host, under the isolated launch gates, so the comparison can include a second harness type.
+- Add the Codex CLI harness as an arm of the next study on the hidden manifest, so the comparison includes a second harness type on the same scenarios.
 - Make replay-assertion credit the default for Cart and extend it to Search and Login, so recall stops crediting vague claims.
 - Grow the evidence: more repetitions, a held-out set of new defects the plans were never tuned on, and more outside participants.

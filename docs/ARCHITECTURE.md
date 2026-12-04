@@ -2,28 +2,74 @@
 
 ## System and communication
 
+Teal parts hold authority: they schedule, spend, check and publish. Purple workers only propose. Gray parts are interfaces, the target and the provider.
+
 ```mermaid
-flowchart TD
-  UI[Authenticated local web] --> API[Loopback FastAPI]
-  API --> CP[Control Plane]
-  CP --> Q[(SQLite jobs and leased attempts)]
-  CP --> L[Supervised process workers]
-  L --> D[Scripted shop detector]
-  D --> G[Scoped Browser Gateway]
-  G --> W[Local synthetic shop]
-  D --> A[Attempt evidence]
-  A --> V[Independent verifier in a fresh browser context]
-  V --> R[Signed gate and report]
-  R --> API
-  CP --> C[Cost Ledger and scoped operator approvals]
-  E[Offline evaluation] --> CP
+flowchart TB
+  web["Operator web<br/>signed-in tenant"] --> api["Loopback FastAPI<br/>validates, persists"]
+
+  subgraph CP["Control plane (L4): owns scheduling, spend and authority"]
+    sup["Supervisor<br/>claims, leases, deadlines"]
+    store[("Job store<br/>SQLite, fenced attempts")]
+    ledger["Budget ledger<br/>holds against job and run caps"]
+    appr["Approvals<br/>scoped human sign-off"]
+    broker["Key broker<br/>only holder of the key"]
+    sup -->|"claims, fences writes"| store
+    sup -->|"caps"| ledger
+    ledger -->|"over budget or scope"| appr
+    ledger -->|"approves each hold"| broker
+  end
+
+  subgraph WK["Workers: propose, never decide"]
+    scripted["Scripted detector<br/>baseline, knows answers"]
+    team["AI model team<br/>1 to 7 specialists, gpt-5.4-mini"]
+    codex["Codex CLI 0.153.0<br/>bubblewrap, no network, no key"]
+  end
+
+  api --> sup
+  sup --> scripted
+  sup -->|"one journey per specialist"| team
+  sup --> codex
+  broker -.->|"per-attempt bearer"| codex
+  broker -.->|"mock broker today, live in E4"| team
+  broker <-->|"HTTPS, metered"| openai[("OpenAI Responses API")]
+  team -->|"observe, activate, report"| bgw["Scoped browser gateway<br/>loopback only, named controls"]
+  scripted --> bgw
+  codex --> bgw
+  bgw --> shop["Loopback shop<br/>seeded or clean"]
+  bgw -->|"recorded evidence"| ver["Independent verifier<br/>fresh browser replay"]
+  ver --> gate["Signed gate<br/>exact assertion match"]
+  gate --> rep["Report in the operator web<br/>verified findings only"]
+
+  classDef auth fill:#E1F5EE,stroke:#0F6E56,color:#04342C
+  classDef prop fill:#EEEDFE,stroke:#534AB7,color:#26215C
+  classDef ext fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
+  class sup,store,ledger,broker,appr,bgw,ver,gate auth
+  class scripted,team,codex prop
+  class web,api,openai,shop,rep ext
+  style CP fill:none,stroke:#1D9E75,stroke-dasharray:5 4
+  style WK fill:none,stroke:#7F77DD,stroke-dasharray:5 4
 ```
+
+How a job moves through it:
+
+1. **Submit.** An operator submits a job. The API accepts only the loopback benchmark and stores it as PENDING.
+2. **Claim.** The supervisor claims it in one SQLite transaction and opens a leased attempt. A run splits into specialists, one journey each (Login, Search, Cart).
+3. **Budget.** Before any paid call, the ledger reserves a hold against the job cap and the run cap, bound to the live attempt. Anything over budget or out of scope escalates to a human.
+4. **Propose.** A worker explores: the scripted detector, the AI model team or the Codex CLI. All three share one contract, and none has authority.
+5. **Act.** Every page action goes through the scoped browser gateway: loopback only, named controls, secrets by reference. Each action is recorded as evidence.
+6. **Think.** Codex reaches the model only through the key broker, with a per-attempt bearer. The isolated Cart path uses the same pattern with a mock-only broker. The model study worker still reads the key itself; Round 3 task E4 moves it behind a live broker.
+7. **Record.** The worker reports. The lease and deadline are checked again before the result is written, so a stale attempt can't overwrite it.
+8. **Verify.** The independent verifier replays the recorded actions in a fresh browser context and probes the assertion the worker committed to.
+9. **Publish.** Only a verified finding passes the signed gate into the report.
+
+The Codex worker's own wiring is in [CODEX_CLI_HARNESS.md](CODEX_CLI_HARNESS.md).
 
 FastAPI validates the configured loopback benchmark and persists the job. One supervisor runs a configurable number of dispatch lanes. The Store atomically claims each job and records its attempt. The supported shop configuration registers the deterministic baseline, with the scripted team harness available as an explicit offline opt-in. Internal specialist dispatch is bounded at three workers. Evaluation keeps assigned denominators, completed-only metrics and missing usage separate.
 
 The shop verifier runs beside the dispatcher and independently checks candidates in a fresh browser context. The signed gate determines report findings. The web uses the report's availability to display verification progress. Its raw request endpoint retains the worker lifecycle state. The original Login fixture returns execution evidence only.
 
-The isolated mock comparison has an additional Linux namespace boundary and a leased, mock-only broker. The fake executable is a separate demonstration fixture. The project has no approved live run. See [boundary of trust](BOUNDARY_OF_TRUST.md) and [first-model readiness](FIRST_MODEL_LAUNCH_READINESS.md).
+The isolated mock comparison has an additional Linux namespace boundary and a leased, mock-only broker. The fake executable is a separate demonstration fixture. Live runs so far: the two model studies on gpt-5.4-mini ([MODEL_EVALUATION.md](MODEL_EVALUATION.md), [MODEL_EVALUATION_WIDE.md](MODEL_EVALUATION_WIDE.md)) and ten Codex CLI runs ([CODEX_CLI_HARNESS.md](CODEX_CLI_HARNESS.md)), each on Elad's approval of provider, model and budget. See [boundary of trust](BOUNDARY_OF_TRUST.md) and [first-model readiness](FIRST_MODEL_LAUNCH_READINESS.md).
 
 ## Worker contract
 
