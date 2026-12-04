@@ -2363,3 +2363,26 @@ One finding, reproduced. The size check runs inside the reserved call, after the
 **Checks** (macOS, Python 3.12.12, on this branch). `uv run pytest -q` gave 677 passed, 58 skipped and 2 xfailed. `uv run ruff check .`, `uv run ruff format --check .` (241 files) and `uv run mypy` (86 files) were clean.
 
 **Human review.** None yet.
+
+## Refuse an oversized model request before reserving budget (2026-12-03)
+
+**Specification.** Elad asked for the project to be made ready overnight. The one known code defect was the review finding from earlier that day: a live-model request refused for size kept a full uncertain hold (42,240 micro-USD, about $0.042), although nothing was sent. `src/harnesses/` is Waseem's area, and Elad took over his open work that day.
+
+**Red.** `tests/harnesses/test_live_model.py::test_a_request_refused_before_sending_holds_no_budget` had been a strict xfail. With the marker removed, `uv run pytest -q tests/harnesses/test_live_model.py` gave 1 failed, 34 passed: `assert (42240, 42240) == (0, 0)`.
+
+**Change.**
+- `LiveOpenAIModel.check_request` holds the size check. `call` still runs it before anything is sent.
+- `BudgetedModel.call` runs a model's `check_request`, if it has one, before reserving. Models without one are unchanged.
+
+**Green.** The same file gave 35 passed.
+
+**Mutations.**
+- Without the hook in `BudgetedModel`: the hold test fails again (1 failed).
+- Without the check in `LiveOpenAIModel.call`: all 35 pass, because the hook always runs first. Only `BudgetedModel` can open the reservation the live model's `call` needs, so the model's own check is a second line of defence.
+- Without both: the request is sent, and both size tests fail (2 failed).
+
+**Effect on recorded numbers.** None. Neither study and no demo check hit this path: no `model_request_too_large` appears among their journey failures.
+
+**Checks** (macOS, Python 3.12.12, on this branch). `uv run pytest -q` gave 678 passed, 58 skipped and 1 xfailed; the former xfail now passes. `uv run ruff check .`, `uv run ruff format --check .` (241 files) and `uv run mypy` (86 files) were clean.
+
+**Human review.** None yet.

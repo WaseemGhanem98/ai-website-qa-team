@@ -144,10 +144,16 @@ class LiveOpenAIModel(OpenAIModel):
         except (AttributeError, KeyError, IndexError, TypeError, ValueError):
             raise HarnessError("malformed_provider_response") from None
 
-    async def call(
+    def check_request(
         self, system: str, history: list[JsonObject], tools: list[JsonObject]
-    ) -> ModelCall:
+    ) -> None:
+        """Refuse a request that could exceed the reservation. BudgetedModel calls this first."""
         size = len(json.dumps(self.payload(system, history, tools)).encode())
         if size + _FRAMING_TOKENS > self.pricing.max_input_tokens:
             raise HarnessError("model_request_too_large")
+
+    async def call(
+        self, system: str, history: list[JsonObject], tools: list[JsonObject]
+    ) -> ModelCall:
+        self.check_request(system, history, tools)
         return await super().call(system, history, tools)
