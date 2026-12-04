@@ -61,3 +61,14 @@ Key check, approved in chat after the failure (11:12)
   GET /v1/models                            -> HTTP 401, invalid_request_error / invalid_api_key
   GET /v1/models/gpt-5.4-mini-2026-03-17    -> HTTP 401, invalid_request_error / invalid_api_key
   OpenAI no longer accepts the key. The AI segment cannot run live until a new key is in place.
+
+New key and smoke check, approved in chat (13:37)
+  Elad replaced var/openai-api-key himself, through the clipboard. The key never passed through chat. The file is
+  one line, mode 600, and read_key_file accepts it.
+  GET /v1/models                            -> HTTP 200, 100 models listed
+  GET /v1/models/gpt-5.4-mini-2026-03-17    -> HTTP 200
+  Cart on 8023, job 723553dabbf0: VERIFYING 18.2 s, COMPLETED 22.2 s.
+  "Problem found. 1 confirmed problem: Cart candidate." Expected "Total: $24.00", Observed "Total: $12.00".
+  "Model spend for this check: $0.0143 (11,107 input and 630 output tokens, at a rate above list price)."
+  Ledger after: 26 reservations settled, 40512 micro-USD (9 new ones, 14257 micro-USD). The morning's uncertain
+  hold of 42240 micro-USD is unchanged.
