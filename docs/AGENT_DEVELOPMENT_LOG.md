@@ -2555,3 +2555,48 @@ The earlier findings, from "Review of #113, and uncompressed provider replies":
 **Checks** (macOS, Python 3.12.12, on this branch). `uv run pytest -q` gave 754 passed, 53 skipped and 1 xfailed, with the Oscar shop installed, so its live tests ran. `uv run ruff check .`, `uv run ruff format --check .` (247 files) and `uv run mypy` (88 files) were clean.
 
 **Human review.** None yet. Elad reviews this change, including the API, integration and security parts, not Waseem.
+
+## Public assertions for every journey (Round 3, E1, 2026-12-04)
+
+**Specification.**
+- **Request.** Elad said "No weak spots - work on all", then "Start E1".
+- **The weak spot.** The model studies used journey-level credit: any failing oracle in the journey credits the finding, so a vague or wrong claim can still score. Replay-bound credit (`credit_basis="replay_assertion"`) fixes that, but it had one public property, for Cart only.
+- **E1.** One public property per seeded defect, across Login, Search and Cart. Each must fail only when its own defect is the sole explanation. The table is in `docs/VERIFICATION.md`.
+
+**Design decisions** (made by Elad's agent; Elad hasn't reviewed them yet):
+- **The probe sees the replayed actions.** `AssertionSuite.probe` now takes the replayed actions as well as the page text. Page text alone can't tell "a wrong password was accepted" from a valid login: both end on "Signed in as qa-user". The actions are the candidate's own, already checked against its log. The probe still never acts.
+- **Optional operands.** `Assertion.item` and `Assertion.quantity` are now optional. The suite, on the trusted side, decides which operands each property takes, and any other combination is `operands_mismatch`. The harness's report tool builds its own schema, so it is unchanged until E2.
+- **Ambiguity is inconclusive.**
+  - The two search properties compare the listed results with both the case-insensitive and the exact-case matches. A list that both defects explain is `ambiguous_state`.
+  - The discount property checks the total against the subtotal the page shows, not the line items.
+  - The persistence property refuses any replay with a removal.
+- **Deferred.** Decoy properties, which no seeded defect breaks, come next. Each needs its own non-scoring id, so scoring changes first.
+
+**Test first.**
+- **Red.** `uv run pytest -q tests/verification/test_journey_assertions.py`: 53 failed. Two causes, as expected:
+  - `Assertion` still required `item` and `quantity`, a pydantic "Field required" error;
+  - the new properties and `properties()` didn't exist.
+- **Green.** The new file and `tests/verification/test_replay_assertion.py`: 65 passed.
+- **A vacuous case.** Printing each cross-defect verdict showed that the remove property's replay just diverged. `cart.not_persisted` empties the cart before the Remove click. The cross test then changed from "all other defects at once" to one other defect at a time: 34 pairs, all `not_reproduced` or `inconclusive`. The only intended `ambiguous_state` among the all-at-once cases was `search.ignores_letter_case` on "MUG" with the drop-last defect.
+
+**Mutation checks.** Each protection was removed in turn, and a test failed each time. The files were restored after each run.
+
+| Mutant | Killed by |
+|---|---|
+| The verifier passes no actions to the probe | `test_property_is_reproduced_only_on_its_own_defect` |
+| The wrong-password probe ignores what was submitted | `test_login_probes_use_the_replayed_submission` |
+| The letter-case probe ignores the drop-last explanation | `test_a_count_both_search_defects_explain_is_inconclusive` |
+| The every-match probe ignores the letter-case explanation | `test_a_count_both_search_defects_explain_is_inconclusive` |
+| The discount is checked against the line items, not the shown subtotal | `test_the_discount_property_ignores_a_wrong_subtotal` |
+| Persistence credits a cart after a removal | `test_persistence_probe_does_not_credit_a_removed_item` |
+| Operands aren't checked | `test_each_property_takes_exactly_its_operands` |
+| The remove probe accepts any last action | `test_remove_probe_needs_the_remove_click_to_be_last` |
+
+**Checks** (macOS):
+- **Wrong interpreter first.** The first full run gave 2 failures, both in `test_offline_startup.py`. The new worktree's virtualenv had been built on Python 3.14, because the repo has no `.python-version`, and the launcher refuses anything but 3.12.
+- **Rebuilt.** `uv sync --frozen --offline --python 3.12`, then `uv run pytest -q`: 821 passed, 62 skipped and 1 xfailed. `uv run ruff check .`, `uv run ruff format --check .` (248 files) and `uv run mypy` (88 files) were clean.
+
+**What this doesn't change yet.** The published study numbers still use journey-level credit. E2 makes the AI harness commit to these properties, and E6 reruns the study with them.
+
+**Human review.** None yet.
+
