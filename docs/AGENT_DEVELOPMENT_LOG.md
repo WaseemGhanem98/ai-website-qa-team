@@ -2574,5 +2574,6 @@ The earlier findings, from "Review of #113, and uncompressed provider replies":
 - It now says how to build and test in the container, and that Waseem gives his own go-ahead for the image's downloads on his machine.
 - It says no task needs a paid call or the key, asks for each PR by 2026-12-09, and gives the status of E1 to E6.
 - Elad then said "tell waseem its his job to run CI on 120 to make sure its good". The handoff now opens Waseem's part with that check. It covers GitHub CI on #120's last commit and on main, the sandbox tests in the Linux container (they skip on GitHub's runners) and the four checks on macOS. Any failure gets fixed in Waseem's own PR, and the results go in a comment on #120.
+- Elad then said Waseem takes over the check that was still running on #120. At 20:45 UTC one of the two checks on `3391ec4` had passed and the other was still running. Branch protection had refused Elad's merge, and his admin merge too, while a required check ran. Elad's agent stopped its own wait. The handoff now tells Waseem to merge #120 on green, pinned to `3391ec4`, before #121. Elad has already approved that merge.
 
 **Human review.** None yet. Elad reviews it.

@@ -55,9 +55,18 @@ scripts/codex_host.sh test
 
 ### First: make sure #120 is good
 
-Elad decided on 2026-12-04 that running CI on [#120](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/120) and making sure it's good is Waseem's job. #120 adds the Codex CLI worker. Its last commit, `3391ec4`, only redrew two diagrams, and the commit before it, `60285d2`, passed CI.
+Elad decided on 2026-12-04 that running CI on [#120](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/120) and making sure it's good is Waseem's job, including the run still in progress when he handed it over. #120 adds the Codex CLI worker. Its last commit, `3391ec4`, only redrew two diagrams, and the commit before it, `60285d2`, passed CI.
 
-- **GitHub CI.** Check that the CI workflow (`.github/workflows/ci.yml`) passed on #120's last commit and passes on main after the merge. It runs `ruff check`, `ruff format --check`, `mypy` and `pytest -q`.
+- **The running check.** At 20:45 UTC on 2026-12-04, one of the two CI checks on `3391ec4` had passed and the other was still running. Branch protection refuses the merge until both pass, even with `--admin`. Elad has already approved the merge, so it waits only on CI.
+  - **If both pass,** merge it yourself, pinned to the commit Elad approved. Never use `--auto`:
+
+    ```bash
+    gh pr merge 120 --merge --match-head-commit 3391ec42ee4bce606d5496d3d6ad8b6950be14a1
+    ```
+
+  - **If one fails, or the head commit has changed,** don't merge. Tell Elad, and follow "If something fails" below.
+  - **Order.** Merge #120 before this handoff (#121). Both add a development log entry at the end of the file, so whichever lands second needs main merged in. If #121 lands first, ask Elad to update #120's branch: it's his.
+- **GitHub CI on main.** Check that the CI workflow (`.github/workflows/ci.yml`) passes on main after the merge. It runs `ruff check`, `ruff format --check`, `mypy` and `pytest -q`.
 - **Linux host.** CI runs on GitHub's Ubuntu runners, which have neither bubblewrap nor the Codex binary, so the sandbox and Codex conformance tests skip there. Run them in the container (see "Setup for tasks 1 and 2"):
 
   ```bash
@@ -67,7 +76,7 @@ Elad decided on 2026-12-04 that running CI on [#120](https://github.com/WaseemGh
   Elad's run gave 28 passed.
 - **macOS.** Run the four checks from AGENTS.md on main.
 - **If something fails.** Reproduce it with the same command, then fix it test-first on a new branch from main, in one PR for Elad's review. Don't push to #120's branch.
-- **Done means.** A comment on #120 with:
+- **Done means.** #120 is merged, or its failure is reported to Elad. Then a comment on #120 with:
   - the links to the CI runs;
   - the container result;
   - the macOS result;
