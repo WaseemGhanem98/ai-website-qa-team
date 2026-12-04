@@ -19,6 +19,7 @@ The command prints the rehearsed Git revision and dirty status, then checks pyte
 Last rehearsal: macOS, 2026-12-03, main at `17933c2` (after #106). [Receipt](results/2026-12-03-demo-rehearsal-17933c2.txt). It reran the scripts but not the live walkthrough. The 2026-11-29 rehearsals at `66282a1` ([receipt](results/2026-11-29-demo-rehearsal-66282a1.txt)), `ae4decf` ([receipt](results/2026-11-29-demo-rehearsal-ae4decf.txt)) and `876ccb7` gave the same results, and the one at `66282a1` included the live walkthrough.
 
 - Later on 2026-12-03, at `d260b2b`, every segment of the run sheet, the optional ones included, was run over HTTP ([run-through receipt](results/2026-12-03-demo-run-through-d260b2b.txt)). It matched the sheet once the main stack was restarted with `--seed-cart`. Nobody watched it on screen.
+- Later still, at `3e195cd`, the full demo ran again with the web segments in a visible Chromium window, and the paid AI segment found and verified the Cart bug for $0.0123 ([full demo receipt](results/2026-12-03-full-demo-3e195cd.txt)). Every segment matched the sheet.
 - `scripts.demo_check` passed with 19 tests passed and only the approved Linux parent-death skip.
 - At `66282a1`, the live run-sheet walkthrough with `./start.sh --seed-cart` matched the sheet, including `VERIFYING` on screen: one verified Cart finding with the verifier's screenshot, and a clean stop on Ctrl-C. It wasn't repeated at `17933c2`.
 - In the pipeline, the seeded scenario was verified (`cart.total_reflects_quantity`), and the clean scenario stayed `not_reproduced`.
