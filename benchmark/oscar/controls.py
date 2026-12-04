@@ -1,4 +1,7 @@
-"""Named cart controls for the Oscar shop, each a fixed, pre-authorized gateway sequence.
+"""Named search and cart controls for the Oscar shop, each a fixed, pre-authorized sequence.
+
+Searches type into the search box in Oscar's page header and press its button, as a person
+would. Control names are unique across journeys, because the oracles look them up by name.
 
 Oscar's cart quantity boxes have no accessible name, and every line has its own "Update"
 button, so `set_quantity_two` is only unambiguous while the cart holds one line. The detector
@@ -25,7 +28,22 @@ def _click(name: str, role: str = "button") -> ActionRequest:
     return ActionRequest(kind="click", locator=Locator(role=role, name=name))
 
 
+def _search(term: str) -> Control:
+    return (
+        ActionRequest(kind="fill", locator=Locator(role="textbox", name="Search"), value=term),
+        _click("Search"),
+    )
+
+
 OSCAR_CONTROLS: dict[str, dict[str, Control]] = {
+    "search": {
+        "open_catalogue": _go("/catalogue/"),
+        "search_mug": _search("mug"),
+        "search_mug_capitals": _search("MUG"),
+        "search_lamp": _search("lamp"),
+        "search_blank": _search(""),
+        "search_unmatched": _search("zzqx"),
+    },
     "cart": {
         **{f"open_{name}": _go(path) for name, path in PRODUCTS.items()},
         "add_to_cart": (_click("Add to cart"),),
@@ -41,7 +59,7 @@ OSCAR_CONTROLS: dict[str, dict[str, Control]] = {
             ),
             _click("Add coupon"),
         ),
-    }
+    },
 }
 
 

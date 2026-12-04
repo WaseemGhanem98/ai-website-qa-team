@@ -29,17 +29,20 @@ def _job(journey: str) -> dict[str, object]:
     return {"target_url": ORIGIN, "authorized": True, "journey": journey}
 
 
-def test_the_api_runs_the_oscar_detector_on_the_cart_only(tmp_path):
+def test_the_api_runs_the_oscar_detector_on_search_and_the_cart(tmp_path):
     app = _api(tmp_path)
     workers = list(app.state.plane.workers.values())
     assert [w.factory for w in workers] == ["benchmark.oscar.detector:baseline_factory"]
     with TestClient(app) as client:
-        assert client.post("/jobs", json=_job("login")).status_code == 422
-        assert client.post("/jobs", json=_job("search")).status_code == 422
-        created = client.post("/jobs", json=_job("cart"))
-        assert created.status_code == 201
-        # Verification is configured (409: not yet), unlike the login fixture (501).
-        assert client.get(f"/jobs/{created.json()['id']}/report").status_code == 409
+        # Signing in would need Oscar's /accounts/ pages, which the scope denies.
+        refused = client.post("/jobs", json=_job("login"))
+        assert refused.status_code == 422
+        assert refused.json()["detail"] == "The Oscar shop supports the search and cart journeys"
+        for journey in ("search", "cart"):
+            created = client.post("/jobs", json=_job(journey))
+            assert created.status_code == 201
+            # Verification is configured (409: not yet), unlike the login fixture (501).
+            assert client.get(f"/jobs/{created.json()['id']}/report").status_code == 409
 
 
 def test_the_scripted_team_is_not_offered_for_oscar(tmp_path):
@@ -53,9 +56,9 @@ def test_the_scripted_team_is_not_offered_for_oscar(tmp_path):
         )
 
 
-def test_the_web_offers_the_cart_for_oscar():
+def test_the_web_offers_search_and_the_cart_for_oscar():
     args = run_web._parse([], {"QA_BENCHMARK_KIND": "oscar"})
-    assert args.journeys == ("cart",)
+    assert args.journeys == ("search", "cart")
     assert run_web.site_controls("oscar") is OSCAR_CONTROLS
 
 
@@ -65,6 +68,11 @@ def test_steps_are_written_out_with_the_site_s_own_controls():
         "Navigate to /basket/",
         'Fill textbox "Code *" with "SAVE10"',
         'Click button "Add coupon"',
+    ]
+    assert _readable_steps("search", ["open_catalogue", "search_mug"], OSCAR_CONTROLS) == [
+        "Navigate to /catalogue/",
+        'Fill textbox "Search" with "mug"',
+        'Click button "Search"',
     ]
 
 

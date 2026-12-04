@@ -93,8 +93,9 @@ def test_the_quantity_is_changed_while_the_mug_is_the_only_line():
 
 
 def test_every_scripted_control_exists():
-    assert set(SCRIPTS["cart"]) <= set(OSCAR_CONTROLS["cart"])
-    assert set(SCRIPTS) == {"cart"}
+    for journey, script in SCRIPTS.items():
+        assert set(script) <= set(OSCAR_CONTROLS[journey])
+    assert set(SCRIPTS) == {"search", "cart"}
 
 
 def test_the_detector_never_sees_the_oracles():
@@ -133,7 +134,7 @@ def test_the_coupon_oracle_expects_ten_percent_off_the_lamp():
     assert (passed, expected) == (False, "Order total $30.60")
 
 
-def test_the_oracle_suite_covers_the_cart_only():
+def test_the_oracle_suite_covers_the_cart():
     assert OSCAR_ORACLES.for_journey("cart") == (
         "cart.coupon_takes_ten_percent",
         "cart.persists_across_pages",

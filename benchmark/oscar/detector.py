@@ -1,9 +1,11 @@
-"""Baseline detector for the Oscar shop's cart: the same generic QA checks any tester would use.
+"""Baseline detector for the Oscar shop: the same generic QA checks any tester would use.
 
-Reads the cart from the page's accessibility snapshot and checks that it adds up: each line is
-unit price times quantity, the lines make the cart total, coupons make the discounted total,
-and shipping makes the order total. Also flags server errors, negative amounts and items that
-vanish. It never imports the oracles (a test enforces this). No model, no cost.
+Reads each page's accessibility snapshot. A cart must add up: each line is unit price times
+quantity, the lines make the cart total, coupons make the discounted total, and shipping makes
+the order total. A search results page must show the query that was typed, a count that
+matches its list, and only products that mention the query. Also flags server errors, negative
+amounts and items that vanish. It never imports the oracles (a test enforces this). No model,
+no cost.
 """
 
 import re
@@ -15,6 +17,14 @@ from benchmark.oscar.controls import OSCAR_CONTROLS, oscar_scope
 from benchmark.shop.detector import BaselineDetector, Site
 
 SCRIPTS: dict[str, tuple[str, ...]] = {
+    "search": (
+        "open_catalogue",
+        "search_mug",
+        "search_mug_capitals",
+        "search_lamp",
+        "search_blank",
+        "search_unmatched",
+    ),
     "cart": (
         "open_enamel_mug",
         "add_to_cart",
@@ -28,7 +38,7 @@ SCRIPTS: dict[str, tuple[str, ...]] = {
         "open_dot_grid_notebook",
         "add_to_cart",
         "open_cart",
-    )
+    ),
 }
 
 _MONEY = r"(-?)\$([\d,]+)\.(\d\d)"
@@ -45,6 +55,20 @@ _AFTER = re.compile(rf'row "Cart total \(after discounts\) ({_MONEY})"')
 _DISCOUNT = re.compile(rf'row "[^"]*\) Remove ({_MONEY})"')
 _SHIPPING = re.compile(rf'row "[^"]*[Ss]hipping ({_MONEY})"')
 _ORDER = re.compile(rf'row "Order total ({_MONEY})"')
+# The snapshot escapes quotes inside a name: Products matching \"mug\".
+_QUERY = re.compile(r'- heading "Products matching \\"(?P<query>.*)\\"" \[level=1\]')
+_COUNT = re.compile(r'- text: Found\n\s*- strong: "(?P<count>\d+)"')
+_RESULT = re.compile(
+    r'- heading "(?P<name>[^"]+)" \[level=3\]:\n'
+    r"(?:(?!\s*- heading ).*\n)*?"
+    rf"\s*- paragraph: (?P<price>{_MONEY})"
+)
+# The term each search control types, as the detector's own script knows it.
+_TERMS = {
+    name: control[0].value or ""
+    for name, control in OSCAR_CONTROLS["search"].items()
+    if control[0].kind == "fill"
+}
 
 
 def _cents(amount: str) -> int:
@@ -83,6 +107,62 @@ def read_cart(text: str) -> Cart:
         shipping=_one(_SHIPPING, text),
         order=_one(_ORDER, text),
     )
+
+
+@dataclass
+class SearchPage:
+    query: str
+    count: int | None
+    results: list[tuple[str, int]]
+
+
+def read_search(text: str) -> SearchPage | None:
+    """The query, the stated count and the listed (name, price cents), or None if not a
+    search results page."""
+    query = _QUERY.search(text)
+    if query is None:
+        return None
+    count = _COUNT.search(text)
+    return SearchPage(
+        query=query["query"].replace('\\"', '"'),
+        count=int(count["count"]) if count else None,
+        results=[(m["name"], _cents(m["price"])) for m in _RESULT.finditer(text)],
+    )
+
+
+def _search_checks(control: str, text: str) -> list[tuple[str, str, str]]:
+    page = read_search(text)
+    term = _TERMS.get(control)
+    if page is None or term is None:
+        return []
+    found: list[tuple[str, str, str]] = []
+    if page.query != term:
+        found.append(
+            (
+                "search_term_changed",
+                "Results are for a different search",
+                f'Searched for "{term}", but the page shows results for "{page.query}".',
+            )
+        )
+    if page.count is not None and page.count != len(page.results):
+        found.append(
+            (
+                "result_count_mismatch",
+                "Result count does not match the list",
+                f'The search for "{term}" says it found {page.count} but lists '
+                f"{len(page.results)}.",
+            )
+        )
+    unrelated = [name for name, _ in page.results if term and term.lower() not in name.lower()]
+    if unrelated:
+        found.append(
+            (
+                "unrelated_result",
+                "Search lists a product that does not match",
+                f'The search for "{term}" lists {", ".join(unrelated)}.',
+            )
+        )
+    return found
 
 
 def _money(cents: int) -> str:
@@ -148,6 +228,7 @@ def site_checks(control: str, text: str, state: Any) -> list[tuple[str, str, str
                     f"an order total of {_money(cart.order)}.",
                 )
             )
+    found.extend(_search_checks(control, text))
     if control == "open_cart":
         names = {line[0] for line in cart.lines}
         missing = sorted(state.in_cart - names)

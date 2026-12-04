@@ -1,0 +1,52 @@
+- navigation:
+  - list:
+    - listitem:
+      - link "Login or register":
+        - /url: /accounts/login/
+- banner:
+  - link "Oscar test shop":
+    - /url: /catalogue/
+  - strong: "Cart total:"
+  - text: $0.00
+  - button "View cart"
+  - button "Toggle Dropdown"
+  - navigation:
+    - list:
+      - listitem:
+        - button "Browse store"
+    - textbox "Search"
+    - button "Search"
+- navigation "breadcrumb":
+  - list:
+    - listitem:
+      - link "Home":
+        - /url: /catalogue/
+    - listitem: / Search
+    - listitem: / "mug"
+- complementary
+- heading "Products matching \"mug\"" [level=1]
+- text: Found
+- strong: "1"
+- text: result. Sort by
+- combobox "Sort by":
+  - option "Relevancy" [selected]
+  - option "Customer rating"
+  - option "Newest"
+  - option "Price high to low"
+  - option "Price low to high"
+  - option "Title A to Z"
+  - option "Title Z to A"
+- list:
+  - listitem:
+    - article:
+      - link "Enamel Mug":
+        - /url: /catalogue/enamel-mug_1/
+        - img "Enamel Mug"
+      - paragraph
+      - heading "Enamel Mug" [level=3]:
+        - link "Enamel Mug":
+          - /url: /catalogue/enamel-mug_1/
+      - paragraph: $12.00
+      - paragraph: In stock
+      - button "Add to cart"
+- contentinfo

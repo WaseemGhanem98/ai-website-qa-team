@@ -2405,3 +2405,33 @@ One finding, reproduced. The size check runs inside the reserved call, after the
 **Checks** (macOS, Python 3.12.12, on this branch). `uv run pytest -q` gave 712 passed, 53 skipped and 1 xfailed, with the Oscar shop installed, so its live tests ran. `uv run ruff check .`, `uv run ruff format --check .` (243 files) and `uv run mypy` (87 files) were clean.
 
 **Human review.** None yet.
+
+## Search on the real Django Oscar shop (2026-12-04)
+
+**Specification.** Same request as the entry before. `COURSE_REQUIREMENTS.md` listed "Oscar covers Cart only" against functional correctness. Login on Oscar would need its `/accounts/` pages, which the scope denies on purpose, so this adds Search only.
+
+**Fixtures.** Five accessibility snapshots of a fresh copy of the seeded Oscar 4.2.1 shop on loopback, each taken after typing a query into the header's search box: "mug", "MUG", "lamp", blank and "zzqx" (`tests/fixtures/oscar/search-*.txt`). They were captured with raw gateway actions, not the new controls. Two things turned up while capturing. The search box is a textbox, not a searchbox. And the "All products" page lists nothing, because Haystack's simple backend returns nothing for an empty query.
+
+**Red.** With a stub `read_search`, `uv run pytest -q tests/benchmark/test_oscar_search.py tests/benchmark/test_oscar.py tests/benchmark/test_oscar_wiring.py` gave 18 failed, 33 passed. The failures:
+- 14 tests in `test_oscar_search.py`: reading a results page, the three alteration checks, the script's queries, the six oracle verdicts, the two oracle failure cases and the suite's oracle names;
+- `test_oscar.py::test_every_scripted_control_exists`;
+- `test_the_api_runs_the_oscar_detector_on_search_and_the_cart`, `test_the_web_offers_search_and_the_cart_for_oscar` and `test_steps_are_written_out_with_the_site_s_own_controls`.
+
+**Change.**
+- `benchmark/oscar/controls.py`: `open_catalogue` and five searches through the header's search box.
+- `benchmark/oscar/detector.py`: the search script, `read_search`, and three generic checks. The page shows the typed query, the count matches the list, and every listed product mentions the query.
+- `benchmark/oscar/oracles.py`: three oracles. "mug" lists the Enamel Mug (high). "MUG" lists it too (medium). "zzqx" lists nothing, with a count of 0 (high). Each takes its query from its own control.
+- `src/api/app.py` accepts Search for Oscar and still refuses Login. `scripts/run_web.py` offers Search and Cart. README, `COURSE_REQUIREMENTS.md` and `FINAL_ASSESSMENT.md` say so.
+
+**Green.** `tests/benchmark` gave 106 passed. In live runs, real Chromium against a fresh real Oscar, both detector scripts report nothing and all six oracles pass (`tests/integration/test_oscar_live.py`, 8 passed). The launcher test now runs Search and then Cart from the web UI through `start.sh --site oscar`. Each ends "No problem confirmed" with zero claims.
+
+**Mutations.**
+- With the detector's search checks removed, 3 alteration tests fail.
+- With the oracles ignoring which query the page shows, 1 fails.
+- With the "nothing listed" condition removed from the unmatched oracle, at first no test failed, because every case also had a non-zero count. `test_the_unmatched_oracle_fails_when_the_count_hides_a_listed_product` was added, and the mutation now fails it.
+
+**Flake.** One run of the two live files reported 1 failed, 8 passed. Its output was cut to the last line, so which test failed is unknown. Three later runs gave 9 passed each.
+
+**Checks** (macOS, Python 3.12.12, on this branch). `uv run pytest -q` gave 709 passed, 53 skipped and 1 xfailed, with the Oscar shop installed, so its live tests ran. `uv run ruff check .`, `uv run ruff format --check .` (242 files) and `uv run mypy` (86 files) were clean.
+
+**Human review.** None yet. Elad reviews this change, including the API change in `src/api/app.py`, not Waseem.

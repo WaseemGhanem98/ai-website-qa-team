@@ -3,7 +3,7 @@
     uv run python -m frontend.web.users alice --tenant team-a     # once, prompts for a password
     uv run python -m scripts.run_web --port 8003 --api http://127.0.0.1:8000
     QA_BENCHMARK_KIND=shop uv run python -m scripts.run_web    # offers Login, Search and Cart
-    QA_BENCHMARK_KIND=oscar uv run python -m scripts.run_web   # local Oscar shop: Cart only
+    QA_BENCHMARK_KIND=oscar uv run python -m scripts.run_web   # local Oscar shop: Search, Cart
 
 Bind to loopback only: there is no TLS here. Use --secure-cookies behind an HTTPS proxy.
 
@@ -33,7 +33,7 @@ from src.control_plane.models import Journey
 
 _JOURNEYS = frozenset(get_args(Journey))
 # Match the API: shop mode runs every journey, the login fixture only Login.
-_DEFAULT_JOURNEYS = {"shop": "login,search,cart", "oscar": "cart", "login-fixture": "login"}
+_DEFAULT_JOURNEYS = {"shop": "login,search,cart", "oscar": "search,cart", "login-fixture": "login"}
 
 
 def build_web(
