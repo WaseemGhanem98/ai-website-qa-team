@@ -103,7 +103,7 @@ The skipped test needs Linux.
 - a held-out set of defects the plans were never tuned on;
 - the isolated production launch of a live model, which is **not ready for an API key**. The optional AI segment is a local, opt-in demonstration path, not that launch;
 - more outside users: P1's session on 2026-11-30 is the only one;
-- the production harness transport: #55's isolation design is approved for a fake-only transport, which isn't built yet.
+- a real production harness run: #55's isolation design is approved for a fake-only transport, and that fake executable completes the same Cart job offline. A real CLI run needs Linux isolation and its own approval.
 
 ### Optional: a real open-source shop (1 minute)
 
@@ -125,7 +125,7 @@ Only if step 6 of December 3 was done and time allows. It makes paid calls to Op
 
 **Do:** sign in at http://127.0.0.1:8023, choose **Cart** and start the check.
 
-**You'll see:** the line "AI model (OpenAI gpt-5.4-mini) · paid model calls, capped." Within about 16 s, `VERIFYING` and then "1 confirmed problem", with the same expected `Total: $24.00` and observed `Total: $12.00` as step 2. "Model spend for this check" shows about $0.01 to $0.03. "Detector's raw output" lists the controls the model chose.
+**You'll see:** the line "AI model (OpenAI gpt-5.4-mini) · paid model calls, capped." Within about 16 s, `VERIFYING` and then "1 confirmed problem", with the same expected `Total: $24.00` and observed `Total: $12.00` as step 2. "Model spend for this check" shows about $0.01 to $0.03. "Detector's raw output" lists the controls the model chose. The finding's title is the model's own, often a generic "Cart candidate", where the scripted detector says "Subtotal does not match line items".
 
 **Say:** here a real model chose the steps, from a general cart test plan, with no expected values. The verifier and the gate are the same as before, so its claim counts only once a fresh browser reproduces it. We tuned that plan on this seeded shop, so this is a demonstration, not a detection rate. On the clean shop, one of three runs raised a false alarm, and the verifier rejected it.
 

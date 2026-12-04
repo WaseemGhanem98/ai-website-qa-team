@@ -2339,6 +2339,31 @@ One finding, reproduced. The size check runs inside the reserved call, after the
 
 **Human review.** None yet.
 
+## Full demo on main at `3e195cd` (2026-12-03)
+
+**Specification.** Elad asked for a full-scale demo on the live stacks, then approved the paid AI segment, then asked for the run to be recorded with the new spend total.
+
+**Ran.** Every segment of `DEMO_RUN_SHEET.md`, the optional Oscar and AI segments included, against the three stacks at `3e195cd`. The web segments ran in a visible, sandboxed Chromium window, driven by a Playwright script that read the demo password from its file and screenshotted each state. Timings and outputs are in `docs/results/2026-12-03-full-demo-3e195cd.txt`.
+- Cart on 8003: `VERIFYING` at 2.1 s, `COMPLETED` at 6.2 s, "1 confirmed problem: Subtotal does not match line items." ($24.00 expected, $12.00 observed).
+- The pipeline (9 s), the lifecycle tests (14 passed, 1 skipped) and the three escalation outcomes matched the sheet.
+- Oscar on 8013: "No problem confirmed" at 8.2 s, 0 detector claims.
+- AI model on 8023, approved in chat before it ran: `VERIFYING` at 16.2 s and `COMPLETED` at 18.3 s, one verified finding with the same oracle and values. Eight requests, each reserved before sending and settled, cost 12,333 micro-USD ($0.0123). No uncertain hold.
+
+**Spend.** The ledgers give $6.26 for the first runs and the 1-vs-3 study, $11.26 for the 5/7 study and $0.026 for the demo stack's two checks, $17.547 in all. `COURSE_REQUIREMENTS.md` and `FINAL_ASSESSMENT.md` now say $17.55 instead of $17.53. `MODEL_EVALUATION_WIDE.md` keeps its $17.52, which was the total when that study ended.
+
+**What it found.**
+- The run sheet's "not done" list said the fake-only production transport "isn't built yet". It is built: the fake executable completes the same Cart job (`tests/harnesses/test_executable_harness.py`), as `FINAL_ASSESSMENT.md` already says. The line now matches.
+- The AI finding's title is the model's generic "Cart candidate". The sheet now says so, so the presenter isn't surprised.
+- A job page's see-through sticky header turns pink while scrolling over the red summary. It stays readable, and nothing was changed the night before the demo.
+
+**Changes.** The new receipt, the cost row in `COURSE_REQUIREMENTS.md`, the budget line in `FINAL_ASSESSMENT.md`, two lines of `DEMO_RUN_SHEET.md` and a line in `DEMO_PLAN.md`. Documentation only, so there is no red or green test run.
+
+**Not done.** `demo_check --isolated`, which needs the Ubuntu host.
+
+**Checks** (macOS, Python 3.12.12, on this branch). `uv run pytest -q` gave 677 passed, 58 skipped and 2 xfailed. `uv run ruff check .`, `uv run ruff format --check .` (241 files) and `uv run mypy` (86 files) were clean.
+
+**Human review.** None yet.
+
 ## Refuse an oversized model request before reserving budget (2026-12-03)
 
 **Specification.** Elad asked for the project to be made ready overnight. The one known code defect was the review finding from earlier that day: a live-model request refused for size kept a full uncertain hold (42,240 micro-USD, about $0.042), although nothing was sent. `src/harnesses/` is Waseem's area, and Elad took over his open work that day.
