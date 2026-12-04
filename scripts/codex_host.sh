@@ -34,7 +34,10 @@ case "${1:-}" in
     ;;
   test)
     shift
+    # Importing the API constructs its default store, even when tests inject their own.
     exec docker run --rm --network none "${isolation[@]}" \
+      --env QA_DB=/tmp/qa-codex-test/qa.sqlite3 \
+      --env QA_ARTIFACTS=/tmp/qa-codex-test/artifacts \
       -v "$root:/work:ro" "$image" \
       python -m pytest -q -p no:cacheprovider --basetemp /tmp/pt "$@"
     ;;

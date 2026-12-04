@@ -2556,6 +2556,16 @@ The earlier findings, from "Review of #113, and uncompressed provider replies":
 
 **Human review.** None yet. Elad reviews this change, including the API, integration and security parts, not Waseem.
 
+## Round 3 task 2: offline-host test setup (2026-12-04, Waseem, Codex)
+
+**Startup tests.** On merged `main` at `59cb583`, ran `env PATH=/usr/bin:/bin .venv/bin/python -m pytest -q -rs tests/control_plane/test_offline_startup.py --basetemp /tmp/qa-r3-startup-red`. Both `test_occupied_port_fails_before_launching_and_leaves_owner_alive` and `test_launcher_starts_and_stops_a_verified_local_cart_workflow` failed with `Startup needs uv`. With the module skip in place, the same test module gave 2 skips without `uv` and 2 passes with `uv`, including the real Chromium Cart workflow.
+
+**Read-only test checkout.** The Linux x86-64 run using bubblewrap with a read-only worktree, loopback-only network and four CPUs initially stopped during collection with 18 errors. The default API import attempted to create `var` on a read-only filesystem. Added `test_offline_host_keeps_test_state_off_the_read_only_checkout`, which failed with no Docker environment arguments, then passed when `scripts/codex_host.sh test` set `QA_DB` and `QA_ARTIFACTS` under its existing writable `/tmp`. The Docker invocation check uses a stub. The full-suite reproduction uses real pytest and Chromium. The Dockerfile requires no new dependencies.
+
+**Widths 5 and 7.** Ran `tests/evaluation/test_run_model_eval.py::test_the_dry_run_at_widths_five_and_seven_counts_a_duplicate_finding_once` unchanged on Linux x86-64 with the normal host, four-CPU affinity, and four-CPU affinity plus a read-only checkout and loopback-only network. The three runs passed. Each inspected receipt reported one reliable trial per arm, `failure: null` for each trial, and every worker completed. The original ARM64 failure category is still unknown. No timeout adjustment was made without a failing receipt. The test's output and receipt files stayed in temporary storage.
+
+**Review and environment.** Used available gstack plan and review guidance and ran the AGENTS.md checks directly. The full Codex gstack setup and a standalone verify skill were unavailable. The diff was checked against the host launcher and the API's default state paths. Human review pending. The exact ARM64 image and macOS remain to be verified. Elad owns the WebRTC failure.
+
 ## Codex CLI production harness: a real production CLI on the Linux host (issue #5, 2026-12-04)
 
 **Specification.** Elad asked to "work on 4 5 6" as top priority; #5 is a real production CLI run. He took over Waseem's #5 work on 2026-12-04 and made these decisions in this session:
