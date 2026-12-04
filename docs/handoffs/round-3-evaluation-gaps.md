@@ -9,6 +9,8 @@ Read [README.md](README.md) and [AGENTS.md](../../AGENTS.md) first. For the pict
 
 **When.** The submission is due 2026-12-11. Open each PR by 2026-12-09 so there's time to review it.
 
+**Order.** Tasks 1 and 2 need the Codex worker and the Linux host from [#120](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/120). Start them on a branch from main once #120 is merged. Task 3 can start now.
+
 **Cost.** None of these tasks needs a paid model call, the OpenAI key or network access beyond building the image. Don't run `scripts/codex_host.sh live`.
 
 Give an agent one of Waseem's tasks like this:
