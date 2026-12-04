@@ -2463,6 +2463,27 @@ One finding, reproduced. The size check runs inside the reserved call, after the
 
 **Human review.** None yet. Elad reviews this record.
 
+## New OpenAI key and a live smoke check (2026-12-04)
+
+**Specification.** After the rehearsal showed the old key was rejected, Elad asked whether a demo could still happen within the hour. He chose to add a new key for the AI segment and approved one smoke check.
+
+**Key.** Elad replaced `var/openai-api-key` himself at 13:37 EST, through the clipboard (`pbpaste` into an owner-only file). He offered to paste the key into chat. The agent asked him not to, because chat is stored with the conversation. The file is one line, mode 600, and `read_key_file` accepts it. Two free requests confirmed OpenAI accepts it: `GET /v1/models` returned HTTP 200 with 100 models, and the pinned `gpt-5.4-mini-2026-03-17` returned HTTP 200. The old key needs no revoking, since OpenAI already rejects it.
+
+**Smoke check.** One Cart check on the demo stack (8023), job 723553dabbf0. `VERIFYING` at 18.2 s, `COMPLETED` at 22.2 s, "1 confirmed problem: Cart candidate.", expected `Total: $24.00` and observed `Total: $12.00`. It cost $0.0143: nine requests, 14,257 micro-USD, all reserved before sending and settled. The receipt is appended to `docs/results/2026-12-04-demo-rehearsal-a52d51d.txt`.
+
+**Spend.** The ledgers now give $17.561 settled: $6.26, $11.26 and $0.041 for the demo stack's three Cart checks. The morning's uncertain hold of 42,240 micro-USD, from the call sent with the revoked key, is unchanged, which gives $17.603 at worst. `COURSE_REQUIREMENTS.md` and `FINAL_ASSESSMENT.md` now say $17.56 and mention the hold. `MODEL_EVALUATION_WIDE.md` keeps its $17.52, which was the total when that study ended.
+
+**Changes.**
+- The AI segment's status line in `DEMO_RUN_SHEET.md` now says the key was replaced and checked, and to show the recording only if the live check fails.
+- The spend sentences in the two documents.
+- The receipt.
+
+Documentation only, so there is no red or green test run.
+
+**Checks** (macOS, Python 3.12.12, on this branch). `uv run ruff check .`, `uv run ruff format --check .` (244 files) and `uv run mypy` (87 files) were clean. `uv run pytest -q` was not run locally, because only documentation changed and no test reads these files. CI runs it.
+
+**Human review.** None yet. Elad reviews this record.
+
 ## AI detector worker failure diagnostics (2026-12-04)
 
 The local Login incident stopped during its first Responses request. The durable ledger retained one 42,240 micro-USD uncertain hold with an upstream request-ID digest and no settled usage. The trace had no browser actions. The trace reported only `provider_request_failed`. The historical HTTP status and response details were never persisted. No retry or real provider call was made during this investigation.
@@ -2508,7 +2529,7 @@ The actual Web, API, subprocess, and browser regression substitutes a synthetic 
 
 The earlier findings, from "Review of #113, and uncompressed provider replies":
 - **Compressed 429s:** fixed by #116's header.
-- **The incident:** it has the same signature as the AI check that failed in today's rehearsal. There, the key now returns HTTP 401 `invalid_api_key`. The incident's own ledger and key are still unknown. If it ran under the same $25 approval, the worst case by the ledgers is $17.631: $17.547 settled, plus two uncertain holds of $0.042.
+- **The incident:** it has the same signature as the AI check that failed in today's rehearsal. There, the key now returns HTTP 401 `invalid_api_key`. The incident's own ledger and key are still unknown. If it ran under the same $25 approval, the worst case by the ledgers is $17.646: $17.561 settled (after the smoke check with the new key), plus two uncertain holds of $0.042.
 - **The missing test names** are given below.
 
 **Red, reproduced.** #113's five changed source files were reverted to main's, keeping `worker_diagnostic.py` so the tests still import. Then `uv run pytest -q tests/control_plane/test_worker_diagnostics.py tests/harnesses/test_live_model.py -k 'child_failure or child_diagnostic or live_http_failure or compresses'` and `uv run pytest -q tests/integration/test_ai_model_web_diagnostics.py` gave 15 failures:
