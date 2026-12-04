@@ -2548,7 +2548,7 @@ The earlier findings, from "Review of #113, and uncompressed provider replies":
 **Merge.** Main came in with one conflict, at the end of the log. Every entry was kept, main's first.
 
 **Not done.**
-- No live provider check, because the key is dead.
+- No live provider check on this branch. The key was dead during the review, and a check with the new key would be a paid call that needs approval.
 - Whether OpenAI compresses its 429 bodies is still unconfirmed.
 - Waseem's Ubuntu run (121 passed) was not repeated.
 
