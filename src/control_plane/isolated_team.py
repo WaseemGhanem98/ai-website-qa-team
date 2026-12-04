@@ -86,9 +86,14 @@ def detector_sandbox_command() -> list[str]:
         "--ro-bind",
         f"/usr/lib/{sysconfig.get_config_var('MULTIARCH')}",
         f"/usr/lib/{sysconfig.get_config_var('MULTIARCH')}",
-        "--ro-bind",
+        # x86_64 Ubuntu has /usr/lib64. arm64 Ubuntu has none, and reaches its loader through
+        # this symlink outside the multiarch directory. Each is mounted only where it exists.
+        "--ro-bind-try",
         "/usr/lib64",
         "/usr/lib64",
+        "--ro-bind-try",
+        "/usr/lib/ld-linux-aarch64.so.1",
+        "/usr/lib/ld-linux-aarch64.so.1",
         "--symlink",
         "usr/lib",
         "/lib",
