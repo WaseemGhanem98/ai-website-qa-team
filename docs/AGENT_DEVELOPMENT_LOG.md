@@ -2555,3 +2555,18 @@ The earlier findings, from "Review of #113, and uncompressed provider replies":
 **Checks** (macOS, Python 3.12.12, on this branch). `uv run pytest -q` gave 754 passed, 53 skipped and 1 xfailed, with the Oscar shop installed, so its live tests ran. `uv run ruff check .`, `uv run ruff format --check .` (247 files) and `uv run mypy` (88 files) were clean.
 
 **Human review.** None yet. Elad reviews this change, including the API, integration and security parts, not Waseem.
+
+## Round 3 handoff: close the evaluation's weak spots (2026-12-04)
+
+**Specification.** Asked how the agents are evaluated, Elad was given the evaluation's weak spots: journey-level credit, tuned plans, three repetitions against the instructor's ten, no isolated launch or spend reconciliation, and no Codex CLI in the numbers. He answered "No weak spots - work on all". He then said Waseem would work on it too, and finally "Make sure we do 90% of the work and Waseem does the last 10%".
+
+**Change.** `docs/handoffs/round-3-evaluation-gaps.md` maps each weak spot to its fix:
+- **Elad's side, E1 to E6:** assertions for every journey, blind plans, the isolated path, reconciliation, and Study 3 at ten repetitions.
+- **Waseem, three small tasks in his own code:**
+  1. A clear code for broker-internal errors in the Codex worker, found in #120's dry run.
+  2. Two Linux-host test failures that also happen on main.
+  3. His own #12 reflection.
+
+`docs/handoffs/README.md` points to it. Docs only, no code.
+
+**Human review.** None yet. Elad reviews it.

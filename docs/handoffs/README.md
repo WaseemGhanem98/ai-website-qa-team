@@ -1,6 +1,8 @@
 # Handoffs for Waseem's coding agents
 
-This is the historical Round 2 handoff. See [the consolidation inventory](../REPOSITORY_CONSOLIDATION.md) for current integration status and [the current demo plan](../DEMO_PLAN.md) for the supported workflow.
+**Current: [Round 3 (2026-12-04), close the evaluation's weak spots](round-3-evaluation-gaps.md).** Elad's side does about 90%; Waseem has three small tasks.
+
+Below is the historical Round 2 handoff. See [the consolidation inventory](../REPOSITORY_CONSOLIDATION.md) for current integration status and [the current demo plan](../DEMO_PLAN.md) for the supported workflow.
 
 Waseem asked for these on 2026-11-24, for his Codex agents. There is one brief per issue he owns. Each one has the same sections:
 
