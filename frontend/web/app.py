@@ -29,6 +29,7 @@ from starlette.responses import Response
 
 from benchmark.shop.controls import SHOP_CONTROLS, Control
 from frontend.web.client import ApiError, ControlPlaneClient
+from frontend.web.job_errors import explain
 from frontend.web.operators import valid_token
 from frontend.web.users import LoginLimits, Session, UserStore
 from src.reporting.report import describe_action
@@ -995,6 +996,9 @@ def _verdict(
         )
     elif state != "COMPLETED" or report is None:
         text = f"This job ended without a result ({escape(state)})."
+        reason = explain(job.get("error_code"))
+        if reason:
+            text = f"{text} {escape(reason)}"
     elif report.get("configured") is False:
         text = (
             "The detector finished, but nothing on this page is confirmed: independent "
