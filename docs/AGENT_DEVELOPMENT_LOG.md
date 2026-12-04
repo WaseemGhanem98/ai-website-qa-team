@@ -2462,3 +2462,24 @@ One finding, reproduced. The size check runs inside the reserved call, after the
 **Checks** (macOS, Python 3.12.12, on this branch). `uv run pytest -q` gave 738 passed, 53 skipped and 1 xfailed, with the Oscar shop installed, so its live tests ran. `uv run ruff check .`, `uv run ruff format --check .` (244 files) and `uv run mypy` (87 files) were clean.
 
 **Human review.** None yet. Elad reviews this record.
+
+## New OpenAI key and a live smoke check (2026-12-04)
+
+**Specification.** After the rehearsal showed the old key was rejected, Elad asked whether a demo could still happen within the hour. He chose to add a new key for the AI segment and approved one smoke check.
+
+**Key.** Elad replaced `var/openai-api-key` himself at 13:37 EST, through the clipboard (`pbpaste` into an owner-only file). He offered to paste the key into chat. The agent asked him not to, because chat is stored with the conversation. The file is one line, mode 600, and `read_key_file` accepts it. Two free requests confirmed OpenAI accepts it: `GET /v1/models` returned HTTP 200 with 100 models, and the pinned `gpt-5.4-mini-2026-03-17` returned HTTP 200. The old key needs no revoking, since OpenAI already rejects it.
+
+**Smoke check.** One Cart check on the demo stack (8023), job 723553dabbf0. `VERIFYING` at 18.2 s, `COMPLETED` at 22.2 s, "1 confirmed problem: Cart candidate.", expected `Total: $24.00` and observed `Total: $12.00`. It cost $0.0143: nine requests, 14,257 micro-USD, all reserved before sending and settled. The receipt is appended to `docs/results/2026-12-04-demo-rehearsal-a52d51d.txt`.
+
+**Spend.** The ledgers now give $17.561 settled: $6.26, $11.26 and $0.041 for the demo stack's three Cart checks. The morning's uncertain hold of 42,240 micro-USD, from the call sent with the revoked key, is unchanged, which gives $17.603 at worst. `COURSE_REQUIREMENTS.md` and `FINAL_ASSESSMENT.md` now say $17.56 and mention the hold. `MODEL_EVALUATION_WIDE.md` keeps its $17.52, which was the total when that study ended.
+
+**Changes.**
+- The AI segment's status line in `DEMO_RUN_SHEET.md` now says the key was replaced and checked, and to show the recording only if the live check fails.
+- The spend sentences in the two documents.
+- The receipt.
+
+Documentation only, so there is no red or green test run.
+
+**Checks** (macOS, Python 3.12.12, on this branch). `uv run ruff check .`, `uv run ruff format --check .` (244 files) and `uv run mypy` (87 files) were clean. `uv run pytest -q` was not run locally, because only documentation changed and no test reads these files. CI runs it.
+
+**Human review.** None yet. Elad reviews this record.

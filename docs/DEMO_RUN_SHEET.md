@@ -121,7 +121,7 @@ Only if step 5 of December 3 was done and time allows.
 
 Only if step 6 of December 3 was done and time allows. It makes paid calls to OpenAI `gpt-5.4-mini`, at most $0.50 per check and $5.00 in total.
 
-**Status on 2026-12-04:** OpenAI rejects the key in `var/openai-api-key` (HTTP 401, `invalid_api_key`), so this segment cannot run live. Show the recording named under "Watch out" instead, until a new key is in place. See [the 2026-12-04 rehearsal receipt](results/2026-12-04-demo-rehearsal-a52d51d.txt).
+**Status on 2026-12-04:** OpenAI rejected the old key (HTTP 401, `invalid_api_key`). Elad replaced it at 13:37. A smoke check with the new key then verified the bug in 22 s, for $0.0143. See [the 2026-12-04 rehearsal receipt](results/2026-12-04-demo-rehearsal-a52d51d.txt). If the live check fails, show the recording named under "Watch out".
 
 **Before the talk:** create the account for this run with `uv run --offline --no-sync python -m frontend.web.users demo --tenant team-a --db var/ai-run/web.sqlite3`, unless you brought back `var/ai-run`. In terminal 4, run `./start.sh --ai-model --seed-cart --state-dir var/ai-run --api-port 8020 --shop-port 8021 --admin-port 8022 --web-port 8023`. Wait for "Mode: AI model (OpenAI gpt-5.4-mini), at most $0.50 per check and $5.00 in total".
 
