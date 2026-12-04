@@ -82,6 +82,7 @@ One run, step by step:
   - **Refused before sending, with no spend:** a wrong bearer (401), a closed attempt (403), the request limit (403), a request outside policy (400), or a hold the ledger cannot fit (402). Outside policy means another model, a request that does not stream, a missing gateway namespace, or an extra tool inside it.
   - **Rewrite.** It keeps the prompt and replaces everything else that grants a capability or spends. Only the `mcp__qa` namespace is sent, with at most 2,048 output tokens, no parallel tool calls and `store: false`. `client_metadata` is dropped.
   - **Hold.** Each request reserves its body size plus 2,000 input tokens, and 2,048 output tokens, at the rate card. The hold is reserved against the job cap and run cap before the request is sent.
+  - **Ledger failure.** An unexpected reservation error closes the broker, sends no provider request and reports `broker_budget_failed` to the control plane.
   - **Stream check.** Each streamed event is checked before Codex sees it. Codex never receives a call to an unoffered tool, and the attempt stops with `cli_tool_denied`.
   - **Settlement.** The broker settles from `response.completed` only. Any other ending keeps the full hold as uncertain.
   - **Close.** After the harness accepts the report, the broker closes, so Codex cannot keep spending.
