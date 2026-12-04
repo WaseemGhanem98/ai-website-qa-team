@@ -2616,8 +2616,28 @@ The earlier findings, from "Review of #113, and uncompressed provider replies":
   - `test_webrtc_cannot_send_udp_around_the_gateway` cannot finish ICE gathering without a network interface. Its leak assertion passes, and this change does not touch the browser gateway.
   - Two tests in `test_offline_startup.py` need `uv`, which the image does not have.
   - `test_the_dry_run_at_widths_five_and_seven_counts_a_duplicate_finding_once` records an unreliable trial on this host, for a reason not yet known.
-  - The last three fail the same way on main in the same container. They are in Round 3, task W4.
+  - The last three fail the same way on main in the same container. They are Waseem's task 2 in the Round 3 handoff. The WebRTC test stays with Elad.
 
-**Also prepared.** `docs/handoffs/round-3-evaluation-gaps.md` (separate PR) gives Waseem tasks W2 to W7 for the evaluation's other weak spots. Elad decided to fix those weak spots rather than only disclose them.
+**Also prepared.** `docs/handoffs/round-3-evaluation-gaps.md` (separate PR) covers the evaluation's other weak spots. Elad decided to fix them rather than only disclose them, with his side doing about 90% (E1 to E6) and Waseem three small tasks.
 
 **Human review.** None yet. Elad reviews this change, including the security parts, not Waseem.
+
+## Architecture and Codex harness diagrams (2026-12-04)
+
+**Specification.** Elad asked for the harness and architecture diagrams to be "clear and elaborated, eye catchy".
+
+**Changes.**
+- **`docs/ARCHITECTURE.md`.** The system diagram showed only the scripted detector. It now shows:
+  - the control plane's five parts: supervisor, job store, budget ledger, approvals and key broker;
+  - the three workers: scripted detector, AI model team and Codex CLI;
+  - the scoped browser gateway, the verifier, the signed gate and the report.
+- **Colour.** Teal marks the parts that hold authority, purple the workers that only propose, and gray the interfaces, the target and the provider.
+- **Job path.** A nine-step walk through one job follows the diagram.
+- **The model study worker.** The diagram says it reaches the broker only through the mock broker today. Task E4 moves it behind a live broker.
+- **A stale sentence.** "The project has no approved live run" now points to the two model studies and the ten Codex runs.
+- **`docs/CODEX_CLI_HARNESS.md`.** The wiring diagram now nests the sandbox and the supervisor side inside the Linux host. It lists the broker's six checks, adds the event monitor and the verification path, and is followed by the same nine steps.
+- **Development log.** This log's Codex entry still described the handoff before the 90/10 split (tasks W2 to W7). It now matches the handoff.
+
+**Check.** Both diagrams were rendered with Mermaid 11 in a local page: no parse errors. The layout was then fixed after a look at the render. In the first version Mermaid ignored the subgraph directions, so the system diagram now relies on the edges for its layers. No code changed. No test reads these files.
+
+**Human review.** None yet.

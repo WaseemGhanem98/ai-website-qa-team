@@ -4,18 +4,68 @@ A real production agent CLI, OpenAI's Codex CLI 0.153.0, runs the Cart journey a
 
 ## How a run is wired
 
+Teal parts hold the key and every check. Purple parts sit in the sandbox and only propose. Codex's requests leave the sandbox only through two Unix sockets that the supervisor owns.
+
 ```mermaid
-flowchart LR
-  subgraph S[bubblewrap sandbox: no network, no key]
-    C[Codex CLI 0.153.0] -->|HTTP to 127.0.0.1:17771| I[ingress relay]
-    C -->|MCP over stdio| B[bridge]
+flowchart TB
+  openai[("OpenAI Responses API<br/>the only egress")]
+
+  subgraph HOST["Linux host: Docker, Ubuntu 24.04 arm64, read-only root, CPU, memory and process limits"]
+    direction TB
+    subgraph SB["bubblewrap sandbox: no network, no key, no shell"]
+      direction TB
+      relay["Ingress relay<br/>TCP 127.0.0.1:17771"]
+      cli["Codex CLI 0.153.0<br/>exec, read-only, never asks"]
+      bridge["MCP bridge<br/>stdio"]
+      cli -->|"model request + bearer"| relay
+      cli -->|"tool call"| bridge
+    end
+
+    subgraph SUP["Supervisor side: holds the key and every check"]
+      direction TB
+      broker["<b>Responses broker</b><br/>only holder of the key<br/>checks bearer, policy<br/>sends only mcp__qa tools<br/>holds budget, else 402<br/>checks each stream item<br/>settles on completion<br/>closes after the report"]
+      gw["MCP tool gateway<br/>observe, activate, report"]
+      mon["Event monitor<br/>reads codex exec --json"]
+      harness["Agent harness<br/>one tool call, one action"]
+      bgw["Scoped browser gateway<br/>loopback only, named controls"]
+      gw --> harness --> bgw
+    end
+
+    shop["Loopback shop<br/>fresh per run, clean or seeded"]
+    ver["Independent verifier<br/>fresh browser replay"]
+    gate["Signed gate<br/>exact assertion match"]
+    rep["Report<br/>verified findings only"]
   end
-  I -->|Unix socket| R[Responses broker: holds key, ledger]
-  B -->|Unix socket| G[MCP tool gateway]
-  R -->|HTTPS| O[OpenAI Responses API]
-  G --> H[AgentHarness] --> W[scoped browser gateway] --> Shop[loopback shop]
-  H --> V[verifier and signed gate]
+
+  relay -->|"Unix socket"| broker
+  bridge -->|"Unix socket"| gw
+  cli -.->|"JSON events"| mon
+  broker <-->|"HTTPS"| openai
+  bgw --> shop
+  bgw -->|"recorded evidence"| ver --> gate --> rep
+
+  classDef auth fill:#E1F5EE,stroke:#0F6E56,color:#04342C
+  classDef prop fill:#EEEDFE,stroke:#534AB7,color:#26215C
+  classDef ext fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
+  class broker,gw,mon,harness,bgw,ver,gate auth
+  class relay,cli,bridge prop
+  class openai,shop,rep ext
+  style HOST fill:none,stroke:#888780,stroke-dasharray:6 4
+  style SB fill:none,stroke:#7F77DD,stroke-dasharray:5 4
+  style SUP fill:none,stroke:#1D9E75,stroke-dasharray:5 4
 ```
+
+One run, step by step:
+
+1. **Seal.** Codex starts inside bubblewrap: every namespace unshared, a cleared environment, read-only mounts. No network, no key, no shell.
+2. **Ask.** Codex sends a model request to 127.0.0.1:17771 with a per-attempt bearer. The relay carries it over a Unix socket to the broker.
+3. **Check.** Before anything leaves, the broker refuses a wrong bearer (401), a closed attempt or the request limit (403), a request outside policy (400) or a hold the budget can't fit (402). A refusal costs nothing.
+4. **Send.** The broker rewrites the request to the gateway tools only, reserves the hold, then calls OpenAI over HTTPS.
+5. **Stream.** Each streamed item is checked before Codex sees it. A call to a tool that was never offered stops the attempt.
+6. **Act.** Codex calls `observe` or `activate` over MCP. The harness turns the call into one browser action on the loopback shop and records it.
+7. **Watch.** The event monitor reads every Codex event. A shell command, file change or web search stops the attempt with its own code.
+8. **Report.** Codex files its report. The harness accepts it, the broker closes, and the cost settles from `response.completed` only.
+9. **Verify.** The verifier replays the steps in a fresh browser and probes the committed assertion. The signed gate publishes only an exact match.
 
 - **Sandbox** (`sandbox_command` in `src/harnesses/codex_cli.py`).
   - Bubblewrap with every namespace unshared, a new session and a cleared environment.
