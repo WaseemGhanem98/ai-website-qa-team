@@ -31,7 +31,7 @@ flowchart TD
 
 With `credit_basis="replay_assertion"`, the verifier skips the journey's oracles. It replays the candidate's actions and probes only the public assertion the candidate committed to. The probe is read-only: it gets the page the replay ended on and the replayed actions, so it knows what was submitted. It never acts. The assertion is signed into the verdict, and the gate requires an exact match.
 
-Every seeded defect has one public property. Each property takes exactly the operands listed; anything else is `operands_mismatch`.
+Every seeded defect has one public property. Each property takes exactly the operands listed; anything else is `operands_mismatch`. Five more properties are decoys, listed under "Decoys" below.
 
 | Journey | Public property | Operands | Fails when |
 |---|---|---|---|
@@ -69,12 +69,34 @@ Enter counts as submitting a form only from that form's own fields: Username or 
 
 Review of #122 found each of these rules by earning credit on the clean shop.
 
+### Decoys
+
+Five more public properties are decoys: each one stays true under every seeded defect, so a detector that claims one is wrong. A detector can't tell them from the other properties: the names are public, and what they map to stays on the trusted side. A decoy takes no operands and follows the same probe rules as the rest.
+
+| Journey | Public property | Holds when | Fails when |
+|---|---|---|---|
+| Login | `login.signed_out_account_shows_login` | the last action opens `/account`, no action submitted the login form, and the page is the login page | that page shows "Signed in as qa-user" |
+| Search | `search.results_show_prices` | every listed result shows its catalog price | a listed result shows no price, or another price |
+| Search | `search.query_kept_in_box` | the search box holds the query the last action submitted | the box is empty or holds other text |
+| Cart | `cart.prices_match_catalog` | every line of a freshly loaded cart shows its product's catalog price | a line shows another price |
+| Cart | `cart.item_count_matches_quantities` | the "Items: N" line of a freshly loaded cart equals the sum of the line quantities | N is any other number |
+
+What each decoy leaves out, and why:
+- **Signed-out account.** Any login submit in the replay makes it `subject_mismatch`, whether by the button or by Enter in a login field. `login.wrong_password_accepted` and `login.logout_keeps_session` both leave a session signed in after one.
+- **Query kept in the box.** It covers only a query of printable ASCII words with single spaces. A blank query is left out because `search.empty_query_error` answers it with an error page that has no search box. A padded query is left out because the snapshot trims it. A query that contains the fixture password is left out because the gateway redacts it. The gateway redacts any other secret it's given the same way, so a box that shows a `[secret:...]` marker the query didn't have is `unexpected_page`.
+- **Result prices.** A search that lists nothing is `subject_mismatch`. The summary must count the listed results for the very term the replay searched, or it's `count_not_shown`.
+- **Both Cart decoys.** They need the last step to load the cart afresh, like the Cart total property. An empty cart is `subject_not_found`. Every cart line must read as one product's row, for a product in the catalog, or the page is `unexpected_page`.
+
+**Oracle ids.** A decoy maps to `decoy.<property>`, for example `decoy.cart.prices_match_catalog`. No seeded defect uses such an id, and no oracle script exists for one, so journey-level verification never runs a decoy. `ShopOracleSuite.severity` gives a decoy oracle "low" and still raises `KeyError` for an unknown id. A reproduced decoy would mean the shop broke in a way nobody seeded: it's published like any verified finding, and the scorer counts it as incorrect (`docs/EVALUATION_SCORING.md`).
+
 **Tests.** `tests/verification/test_journey_assertions.py` covers this in real browsers:
 - each property is reproduced on its own seeded shop and holds on the clean shop;
 - replayed against each other defect of its journey, alone (34 pairs), no property is reproduced;
-- thirteen claims built from steps a probe can't follow, or from values the server never got, earn no credit on the clean shop.
-
-Decoy properties, which no seeded defect breaks, come next.
+- thirteen claims built from steps a probe can't follow, or from values the server never got, earn no credit on the clean shop;
+- each decoy holds on the clean shop and under each of the 12 seeded defects, alone (65 claims, all `not_reproduced`);
+- claimed on the page each seeded defect breaks, no decoy of that journey is reproduced (19 pairs);
+- four clean-shop pages that only look like a broken decoy earn no credit: the account page after a login, a quantity typed but never submitted, a query typed over the one searched, and a padded query;
+- a query equal to the fixture password, which the gateway redacts in the observation, earns no credit.
 
 ## What the harness is offered (`benchmark/shop/properties.py`)
 
@@ -82,7 +104,7 @@ The public catalog has one entry per property: its name, its journey, its operan
 
 **What the catalog does give away.**
 - **Five names are also oracle ids.** `cart.discount_applied_once`, `cart.rejects_non_positive_quantity`, `login.logout_ends_session`, `search.empty_query_prompts` and `search.no_results_message` equal their internal oracle id character for character. They aren't renamed, because #122 and the decoys build on them. A test pins the set, so a sixth coincidence fails. An oracle id scores nothing by itself: the verifier maps a property to its oracle on the trusted side whatever the names are.
-- **Until the decoys land, the offered list is the list of what can break.** Every property in the catalog today has one seeded defect behind it. So each journey's offered list is exactly the set of behaviors that can be broken there, and a detector could guess. No scored run should offer properties before the decoys are in the catalog.
+- **The offered list is not the list of what can break.** Each journey's list holds its seeded properties and its decoys together, in name order, and an entry has no field that could mark a decoy. Before the decoys were in the catalog, every offered property had one seeded defect behind it, so a detector could have guessed.
 
 **What a sentence may say.** It states the behavior. The tests refuse a digit, a number word such as "ten" or "once", quoted text, any message the shop shows and a paraphrase that uses all of a message's words. They also refuse a defect's or an oracle's words. This is a word check, not proof that a sentence gives nothing away.
 
