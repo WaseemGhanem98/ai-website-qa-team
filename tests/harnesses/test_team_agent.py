@@ -12,7 +12,7 @@ from src.control_plane.budget import Account, BudgetLedger, RateCard
 from src.control_plane.engine import ControlPlane
 from src.control_plane.models import JobRequest, State
 from src.control_plane.store import Store
-from src.harnesses.agent import AgentHarness
+from src.harnesses.agent import AgentHarness, parse_report
 from src.harnesses.base import Worker
 from src.harnesses.budgeted_model import BudgetedModel
 from src.harnesses.contracts import (
@@ -436,3 +436,11 @@ async def test_observations_change_which_control_is_used(tmp_path, screen, contr
     result = await harness.run(assignment)
     assert browser.actions == [control]
     assert result.outcome == "passed"
+
+
+def test_a_cart_assertion_report_still_needs_its_item_and_quantity():
+    # The model may now leave out operands for other properties, but the harness offers only the
+    # Cart total property until E2, and that one needs both.
+    offered = ("cart.line_quantity_total",)
+    with pytest.raises(HarnessError, match="^invalid_report$"):
+        parse_report("report_assertion", {"property": offered[0], "evidence_action": 1}, offered)

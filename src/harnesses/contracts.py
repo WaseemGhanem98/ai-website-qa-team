@@ -92,6 +92,10 @@ class Report(Strict):
 
 
 class AssertionReport(Assertion):
+    """The harness offers only the Cart total property until E2, and it needs both operands."""
+
+    item: str = Field(min_length=1, max_length=60)
+    quantity: int = Field(strict=True, ge=1, le=99)
     evidence_action: int = Field(strict=True, ge=1)
 
 
