@@ -177,14 +177,14 @@ These are the limits of Studies 1 and 2, unchanged, and they exist on `main`.
 
 | Pin | Value |
 |---|---|
-| Commit the study runs at | _at freeze_. `run.json` records it as `pins.git_commit`, with `pins.git_dirty` (#PR, open). |
+| Commit the study runs at | _at freeze_. `run.json` records it as `pins.git_commit`, with `pins.git_dirty` (#134, open). |
 | Study manifest sha256 (10 scenarios) | _at freeze_ |
 | Pilot manifest sha256 | `b5856a126db88af3868e9b2af9d19ce033d20a9ac5ce0303097e6f3a6354f111` |
 | Blind plans sha256 (`tests/benchmark/test_blind_plans.py`) | `c18ba7ea6940691f5184790c12294caa6670d7e754da73f0caa8f7641d832831`, as pinned on `main` since #126. It must be the same at the freeze. |
-| Control list sha256 | _at freeze_. The sha256 of the bytes of `benchmark/shop/controls.py`, recorded as `pins.controls_sha256` (#PR, open). |
-| Property list sha256, real and decoy | _at freeze_. On `main` the list has 17 names: 12 real and 5 decoys. The sha256 of the bytes of the public catalog, `benchmark/shop/properties.py`, recorded as `pins.properties_sha256` (#PR, open). |
+| Control list sha256 | _at freeze_. The sha256 of the bytes of `benchmark/shop/controls.py`, recorded as `pins.controls_sha256` (#134, open). |
+| Property list sha256, real and decoy | _at freeze_. On `main` the list has 17 names: 12 real and 5 decoys. The sha256 of the bytes of the public catalog, `benchmark/shop/properties.py`, recorded as `pins.properties_sha256` (#134, open). |
 | Configuration fingerprint | _at freeze_ |
-| Linux host image digest | _at freeze_. Passed with `--image-digest` (`docker image inspect --format '{{.Id}}'`) and recorded as `pins.image_digest` (#PR, open). |
+| Linux host image digest | _at freeze_. Passed with `--image-digest` (`docker image inspect --format '{{.Id}}'`) and recorded as `pins.image_digest` (#134, open). |
 | Exact run commands | _at freeze_ |
 
 ## 4. Metrics
@@ -264,7 +264,7 @@ Only these counters are read while the study runs: spend, the reliable flag and 
 | R6 | **Uncertain spend.** At a repetition boundary: uncertain holds are more than 15% of the spend so far. Study 1 had 4%. | Halt. |
 | R7 | **Provider outage.** Three trials in a row fail with a provider error. | Halt. |
 
-**How the runner checks R2, R4, R5 and R6** (#PR, open). After every repetition but the last, `run_experiment` hands each arm's committed counts to `src/evaluation/stop_rules.py`. The rules are checked in the order R2, R4, R5, R6, and the first that fires is recorded. A halt there voids nothing, because no match group is in progress. Every later trial is `not_run`. `halted` records the rule, the repetition and the counts that made it fire, and the command exits with code 2. Spend means settled cost plus uncertain holds, as in S8. For R2, the pilot's spend is passed with `--pilot-spend-usd`, and 200 is the run's planned trial count. R4 uses the runner's infrastructure flag. A value exactly at a threshold does not fire.
+**How the runner checks R2, R4, R5 and R6** (#134, open). After every repetition but the last, `run_experiment` hands each arm's committed counts to `src/evaluation/stop_rules.py`. The rules are checked in the order R2, R4, R5, R6, and the first that fires is recorded. A halt there voids nothing, because no match group is in progress. Every later trial is `not_run`. `halted` records the rule, the repetition and the counts that made it fire, and the command exits with code 2. Spend means settled cost plus uncertain holds, as in S8. For R2, the pilot's spend is passed with `--pilot-spend-usd`, and 200 is the run's planned trial count. R4 uses the runner's infrastructure flag. A value exactly at a threshold does not fire.
 
 After a halt the study is over. It is reported as partial: the trials of finished match groups are analysed as planned, voided trials are reported with their count and spend, the rest are `not_run`, and the report says how many full repetitions exist and that the minimum of 10 was not met. The cap is not raised and the run is not continued. The first draft let a paused run continue after an outage. That is withdrawn: it needs a way to resume that does not exist.
 
@@ -450,7 +450,7 @@ No paid call for this study happens until Elad names all four values: provider, 
 | E5 | Reconciliation of the ledgers with OpenAI's usage export, per UTC day and model. | [#127](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/127) | Merged. 2026-12-04 matches exactly. | S12. Not a start blocker: it needs the run's own export, so it follows the run. It must be done before spend is reported. |
 | E6, the runner PR | `--credit-basis replay_assertion` in `scripts/run_model_eval.py`. A halt at the run's spend cap that voids the match group in progress and exits with code 2 (rule R1). The highest `--run-cap-usd` lowered from $20 to $15. | [#132](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/132) | Merged at `5450126`. | P1 and every credit-based metric; R1; the ceiling. Done on the default path. |
 | E6, the isolated broker | Every journey's properties on the isolated path. The broker offers `property_offers(journey)` on `replay_assertion` and checks each report with the in-process harness's codes. The `isolated_replay_assertion_unsupported` refusal is gone. | [#133](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/133) | Delivered by #133, open and not merged. Its bubblewrap tests passed on the Linux host (offline). CI skips them. | The study's two fixed choices together: `replay_assertion` credit on the isolated path. Check D2 cannot pass without it. Start blocker. |
-| E6, the run rules | The checks at a repetition boundary (R2, R4, R5, R6, gap G12). The pins and UTC times in `run.json` (gap G14). The scorer's precision counts in `analysis.json` (gap G15). | [#PR](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/PR) | Open, not merged | D2, D8, S3, S12. Start blocker. |
+| E6, the run rules | The checks at a repetition boundary (R2, R4, R5, R6, gap G12). The pins and UTC times in `run.json` (gap G14). The scorer's precision counts in `analysis.json` (gap G15). | [#134](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/134) | Open, not merged | D2, D8, S3, S12. Start blocker. |
 | E6, the rest | The per-finding receipt fields, the S9 and S13 aggregates, a mock that can plant the dry run's cases, and the 10-scenario manifest. | None yet | Not started | Sections 2 and 4. Start blocker. |
 
 The gap list in [STUDY_3_DRY_RUN.md](STUDY_3_DRY_RUN.md) names each missing piece.
@@ -462,13 +462,13 @@ The real dry run is on the freeze commit, on the Linux host, with the provider m
 | # | Check | Passes when |
 |---|---|---|
 | D1 | The grid | 100 trials per arm, with 10 per scenario in every cell of section 2. |
-| D2 | The pins | `run.json` records `credit_basis: "replay_assertion"`, `isolated: true`, the commit, the hashes of the manifest, plans, controls and properties, the image digest, and the UTC start and end. The isolated broker's property offers (gap G19) are delivered by #133, open, which lifts the refusal of `--isolated` with `replay_assertion`. The commit, the hashes of the plans, controls and properties, the image digest and the UTC start and end are recorded by #PR, open (gap G14). |
+| D2 | The pins | `run.json` records `credit_basis: "replay_assertion"`, `isolated: true`, the commit, the hashes of the manifest, plans, controls and properties, the image digest, and the UTC start and end. The isolated broker's property offers (gap G19) are delivered by #133, open, which lifts the refusal of `--isolated` with `replay_assertion`. The commit, the hashes of the plans, controls and properties, the image digest and the UTC start and end are recorded by #134, open (gap G14). |
 | D3 | Attribution | The mock commits one fixed Cart property. It is credited on that property's defect only. Under journey-level credit the same claim is credited with all five Cart defects. One mocked repetition on the default path at `5450126` already shows the first ([STUDY_3_DRY_RUN.md](STUDY_3_DRY_RUN.md)). The check asks for it on the isolated path and the full grid. |
 | D4 | Every counter can count | Planted cases give a count above zero for each of: a credited finding, a decoy claim, an `inconclusive` finding with its reason, a `not_reproduced` finding, an `invalid` finding. Counters that a correct system keeps at zero (a clean false positive, a publication where there is no defect, a wrong publication, a decoy that reproduced) are shown to count in a unit test on synthetic records. |
 | D5 | Where there is no defect | No finding is published on any clean trial or on any journey run that holds no seeded defect. |
 | D6 | The path | The worker process holds no key and has no network. Every mock provider request came through the broker, with a hold made first. |
 | D7 | The budget | The ledger total equals the sum of the receipts, voided trials included. No worker receipt is `budget_exceeded`. A planted tiny cap makes the runner halt before another request is sent (R1): the match group in progress is marked `voided` and not scored, every later trial is `not_run`, and the command exits with code 2. Before #132 the runner carried on and recorded them as failed trials ([STUDY_3_DRY_RUN.md](STUDY_3_DRY_RUN.md), gap G17, now closed). |
-| D8 | The stop rules | Planted failures trigger R2, R4, R5 and R6 at a repetition boundary. In #PR, open, each is planted in the runner's unit tests, and R2 also through the dry-run command (`--pilot-spend-usd`). The dry run on the host must still show it. |
+| D8 | The stop rules | Planted failures trigger R2, R4, R5 and R6 at a repetition boundary. In #134, open, each is planted in the runner's unit tests, and R2 also through the dry-run command (`--pilot-spend-usd`). The dry run on the host must still show it. |
 | D9 | Reliability | No infrastructure failure in 200 trials, and no journey failure that comes from the mock. Today the mock fails 10 of 100 trials per arm (gap G13). |
 | D10 | Withdrawn with the Codex arm. | |
 | D11 | The receipts | Every field named in section 4 is present. |
