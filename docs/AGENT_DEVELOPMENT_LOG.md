@@ -2845,4 +2845,6 @@ So claim evidence taken right after Enter could show the page from before the su
 
 **Not done.** The observe steps added to three dodge cases in the #122 review worked around this same race. They stay, since they do no harm.
 
+**CI time limit.** Both CI runs on `813c555` were cancelled, not failed: "The job has exceeded the maximum execution time of 15m0s", with pytest still running. Main already takes about 13 minutes, and this PR adds 118 real-browser tests. The run on `8c6f9e9` had finished pytest in 13 minutes 54 seconds, 8 seconds inside the limit. `.github/workflows/ci.yml` now allows 30 minutes. No test was removed, skipped or shortened.
+
 **Human review.** None yet.
