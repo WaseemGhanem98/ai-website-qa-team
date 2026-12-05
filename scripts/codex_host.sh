@@ -19,7 +19,7 @@ image="qa-codex-host:0.153.0"
 isolation=(
   --security-opt seccomp=unconfined
   --security-opt systempaths=unconfined
-  --cpus 4 --memory 4g --pids-limit 512
+  --init --cpus 4 --memory 4g --pids-limit 2048
   --read-only --tmpfs /tmp:rw,exec,size=1g --tmpfs /home/qa:rw,size=64m
 )
 
