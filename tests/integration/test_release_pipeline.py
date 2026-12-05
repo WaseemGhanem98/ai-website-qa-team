@@ -62,7 +62,7 @@ async def test_parallel_team_workers_publish_v2_candidates_and_account_for_usage
             journey = task.request.journey
             script = {
                 "cart": ("find_ceramic_mug", "add_ceramic_mug", "set_mug_quantity_two"),
-                "search": ("search_mug_capitals",),
+                "search": ("search_mug_uppercase",),
             }[journey]
             controls = SHOP_CONTROLS[journey]
             account = Account("fixture", task.id, "local-demo")
