@@ -53,6 +53,8 @@ scripts/codex_host.sh test
 
 ## Waseem's tasks (the last 10%)
 
+**Status on 2026-12-05.** Waseem merged #120 at `59cb583` after both checks passed, and CI passed on main. Task 1 is [#123](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/123) and task 2 is [#124](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/124), both in Elad's review. Task 3 is still open.
+
 ### First: make sure #120 is good
 
 Elad decided on 2026-12-04 that running CI on [#120](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/120) and making sure it's good is Waseem's job, including the run still in progress when he handed it over. #120 adds the Codex CLI worker. Its last commit, `3391ec4`, only redrew two diagrams, and the commit before it, `60285d2`, passed CI.
@@ -115,9 +117,9 @@ Each member writes their own reflection in `docs/reflections/`. Nobody else can 
 
 ## Elad's side (about 90%, in progress, don't start these)
 
-| Task | What | Status on 2026-12-04 |
+| Task | What | Status on 2026-12-05 |
 |---|---|---|
-| E1 | Public assertions for Login, Search and Cart in `benchmark/shop/assertions.py`: one per tested behavior, plus decoy properties that no seeded defect breaks. Tests follow the acceptance table in `ATTRIBUTION_PROPOSAL.md`. | Design done, tests next |
+| E1 | Public assertions for Login, Search and Cart in `benchmark/shop/assertions.py`: one per tested behavior, plus decoy properties that no seeded defect breaks. Tests follow the acceptance table in `ATTRIBUTION_PROPOSAL.md`. | In review as [#122](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/122); decoys still to come |
 | E2 | The AI harness offers each journey's properties in its report tool and commits one per finding, with `replay_assertion` credit everywhere. | After E1 |
 | E3 | Test plans rewritten by a fresh agent that sees only a public behavior spec, never the defect catalog. Neutral control names in `benchmark/shop/controls.py`. A test pins the plans' hash. | Not started |
 | E4 | The evaluation worker on the brokered, isolated path, on the Linux host from #120. The worker never reads the key. | Not started |
