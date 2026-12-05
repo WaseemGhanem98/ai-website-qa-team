@@ -275,6 +275,32 @@ def test_the_dry_run_can_credit_on_replayed_assertions(tmp_path, capsys):
     assert summary["halted"] is None
     for arm in summary["arms"].values():
         assert (arm["attempted_trials"], arm["reliable_trials"]) == (2, 2)
+        # The mock commits its Cart finding to the property the seeded defect breaks.
+        assert (arm["detected"], arm["eligible"]) == (1, 1)
+        assert arm["clean_with_verified_false_positive"] == 0
+
+
+def test_isolated_mode_refuses_assertion_credit(tmp_path, monkeypatch):
+    monkeypatch.setattr(run_model_eval, "detector_sandbox_available", lambda: True)
+    with pytest.raises(SystemExit, match="isolated_replay_assertion_unsupported"):
+        run_model_eval.main(
+            [
+                str(_manifest(tmp_path)),
+                str(tmp_path / "out"),
+                "--dry-run",
+                "--isolated",
+                "--credit-basis",
+                "replay_assertion",
+            ]
+        )
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_paid_run_on_assertion_credit_tells_its_worker(tmp_path, monkeypatch):
+    captured, _ = _paid(tmp_path, monkeypatch, "--credit-basis", "replay_assertion")
+    worker = captured["worker"]("http://127.0.0.1:8001", tmp_path / "d", str(tmp_path / "l"), 1, 1)
+    assert worker.config["credit_basis"] == "replay_assertion"
+    assert captured["credit_basis"] == "replay_assertion"
 
 
 def test_a_run_cap_too_small_for_one_call_halts_before_scoring_anything(tmp_path, capsys):

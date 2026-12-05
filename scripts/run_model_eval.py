@@ -146,16 +146,31 @@ _MOCK_STEPS: dict[str, list[tuple[str, dict[str, object]]]] = {
 }
 
 
-def _mock_provider() -> httpx.MockTransport:
+# On `replay_assertion` the mock commits its Cart finding to the public property it breaks.
+_MOCK_CART_ASSERTION = (
+    "report_assertion",
+    {
+        "evidence_action": 3,
+        "property": "cart.line_quantity_total",
+        "item": "Ceramic Mug",
+        "quantity": 2,
+    },
+)
+
+
+def _mock_provider(credit_basis: CreditBasis = "journey_oracle") -> httpx.MockTransport:
     """A scripted stand-in for the Responses endpoint: the plan names the journey."""
     by_plan = {plan: journey for journey, plan in TEST_PLANS.items()}
+    steps = dict(_MOCK_STEPS)
+    if credit_basis == "replay_assertion":
+        steps["cart"] = [*_MOCK_STEPS["cart"][:-1], _MOCK_CART_ASSERTION]
 
     def handle(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
         items = payload["input"]
         journey = by_plan[items[0]["content"]]
         done = sum(item.get("type") == "function_call" for item in items)
-        name, arguments = _MOCK_STEPS[journey][done]
+        name, arguments = steps[journey][done]
         return httpx.Response(
             200,
             headers={"x-request-id": f"req_{uuid4().hex}"},
@@ -178,7 +193,7 @@ def _mock_provider() -> httpx.MockTransport:
     return httpx.MockTransport(handle)
 
 
-def _mock_worker(key_file: Path) -> WorkerFactory:
+def _mock_worker(key_file: Path, credit_basis: CreditBasis = "journey_oracle") -> WorkerFactory:
     def build(origin: str, artifacts: Path, ledger: str, job_cap: int, run_cap: int):  # type: ignore[no-untyped-def]
         return live_factory(
             origin=origin,
@@ -187,7 +202,8 @@ def _mock_worker(key_file: Path) -> WorkerFactory:
             ledger=ledger,
             job_cap_microusd=str(job_cap),
             run_cap_microusd=str(run_cap),
-            transport=_mock_provider(),
+            transport=_mock_provider(credit_basis),
+            credit_basis=credit_basis,
         )
 
     return build
@@ -498,6 +514,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Refuse before anything is written: the isolated path never falls back to a keyed child.
     if args.isolated and not detector_sandbox_available():
         raise SystemExit("isolated_sandbox_unavailable")
+    # The broker offers only the Cart total property, so the other journeys could not commit
+    # a finding to a property and would earn nothing.
+    if args.isolated and args.credit_basis == "replay_assertion":
+        raise SystemExit("isolated_replay_assertion_unsupported")
     output = _outside_repository(args.output, "output_inside_repository")
     cap = _cap(args.run_cap_usd)
     try:
@@ -514,7 +534,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             worker: WorkerFactory | Isolated = (
                 isolated_worker(LiveOpenAIModel(key, transport=_mock_provider()))
                 if args.isolated
-                else _mock_worker(key)
+                else _mock_worker(key, args.credit_basis)
             )
         else:
             if args.key_file is None or not args.key_file.expanduser().is_file():
@@ -529,7 +549,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             worker = (
                 isolated_worker(model)
                 if args.isolated
-                else process_worker(args.key_file.expanduser().resolve())
+                else process_worker(args.key_file.expanduser().resolve(), args.credit_basis)
             )
         try:
             summary = asyncio.run(

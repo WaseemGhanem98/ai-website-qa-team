@@ -119,8 +119,10 @@ def isolated_worker(model: LiveOpenAIModel) -> Isolated:
     return Isolated(build)
 
 
-def process_worker(key_file: Path) -> WorkerFactory:
-    """The paid worker: a child process that reads the key file itself."""
+def process_worker(key_file: Path, credit_basis: CreditBasis = "journey_oracle") -> WorkerFactory:
+    """The paid worker: a child process that reads the key file itself. On
+    `replay_assertion` its harness is offered each journey's public properties."""
+    extra = {"credit_basis": credit_basis} if credit_basis != "journey_oracle" else {}
 
     def build(origin: str, artifacts: Path, ledger: str, job_cap: int, run_cap: int) -> Worker:
         return ProcessWorker(
@@ -133,6 +135,7 @@ def process_worker(key_file: Path) -> WorkerFactory:
                 "ledger": ledger,
                 "job_cap_microusd": str(job_cap),
                 "run_cap_microusd": str(run_cap),
+                **extra,
             },
             artifacts=artifacts,
         )
