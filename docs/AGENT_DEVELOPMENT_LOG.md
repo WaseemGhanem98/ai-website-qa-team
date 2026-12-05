@@ -3248,3 +3248,16 @@ New tests:
 - `test_a_paid_run_on_assertion_credit_tells_its_worker`.
 
 `tests/evaluation/test_run_model_eval.py` and `test_model_session.py`: 38 passed. These tests were written together with the wiring, so there is no separate red run for them.
+
+**Second review.** An independent review of cb74c40, 49aa836 and 973daf1 found no blocking bug. Three fixes came out of it.
+- A halted run's `label` now starts with "HALTED at the run's spend cap".
+- `evaluate()` itself refuses `--isolated` with `replay_assertion`, so the refusal holds for any caller, not only `main()`.
+- The `MAX_RUN_CAP` comment now says it bounds one run's cap, not the sum over runs. The ledger keeps one run account per cap value, so the operator keeps the run caps, added together, within $15.
+
+Red: `test_evaluate_itself_refuses_isolated_assertion_credit` and `test_a_run_cap_too_small_for_one_call_halts_before_scoring_anything` (the label check) failed. Green: `tests/evaluation/test_run_model_eval.py`, 27 passed; ruff and mypy passed.
+
+Known limits, left as they are:
+- Codex (`codex_cli.py`) still reports a run-cap refusal as `cost_budget_exhausted`. No Codex run is in Study 3's cut grid.
+- `model_shop(watch=None)` creates a watch nobody reads. Only callers that pass a watch get a halt.
+- Holds still in flight from sibling workers count toward the run total, so a halt can come up to about three holds ($0.13) before real spend reaches the cap. This is conservative.
+- In a halted run, `requests` and `journey_failures` count committed trials only.

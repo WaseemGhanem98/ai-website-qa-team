@@ -296,6 +296,22 @@ def test_isolated_mode_refuses_assertion_credit(tmp_path, monkeypatch):
     assert not (tmp_path / "out").exists()
 
 
+async def test_evaluate_itself_refuses_isolated_assertion_credit(tmp_path):
+    with pytest.raises(ValueError, match="isolated_replay_assertion_unsupported"):
+        await run_model_eval.evaluate(
+            _manifest(tmp_path),
+            tmp_path / "out",
+            repetitions=1,
+            seed=1,
+            ledger=tmp_path / "ledger.sqlite3",
+            run_cap_microusd=1_000_000,
+            worker=run_model_eval._mock_worker(tmp_path / "key"),
+            live=False,
+            isolated=True,
+            credit_basis="replay_assertion",
+        )
+
+
 def test_a_paid_run_on_assertion_credit_tells_its_worker(tmp_path, monkeypatch):
     captured, _ = _paid(tmp_path, monkeypatch, "--credit-basis", "replay_assertion")
     worker = captured["worker"]("http://127.0.0.1:8001", tmp_path / "d", str(tmp_path / "l"), 1, 1)
@@ -310,6 +326,7 @@ def test_a_run_cap_too_small_for_one_call_halts_before_scoring_anything(tmp_path
     summary = json.loads(capsys.readouterr()[0])
     assert code == 2
     assert summary["halted"] == {"reason": "spend_cap", "match_group": 1}
+    assert summary["label"].startswith("HALTED at the run's spend cap")
     for arm in summary["arms"].values():
         assert arm["attempted_trials"] == 0
         assert arm["voided_trials"] + arm["not_run_trials"] == 2

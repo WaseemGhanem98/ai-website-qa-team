@@ -103,7 +103,9 @@ WIDE_BUDGET = Budget(
     cost_microusd=BUDGET.cost_microusd,
     seconds=TRIAL_SECONDS,
 )
-# Elad's ceiling on all new model spend, 2026-12-05.
+# One run's cap may not exceed Elad's $15 ceiling on all new model spend (2026-12-05). The
+# ledger keeps one run account per cap value, so this does not bound the sum over runs:
+# the operator keeps every run's cap, added together, within the ceiling.
 MAX_RUN_CAP = Decimal("15.00")
 
 
@@ -356,7 +358,13 @@ def _analyse(
             "p95_seconds": runner["p95_seconds"],
         }
     summary: dict[str, object] = {
-        "label": f"AI model detector, matched widths {first} and {second}, "
+        "label": (
+            f"HALTED at the run's spend cap in match group {halted['match_group']}; "
+            "partial result. "
+            if isinstance(halted := result["halted"], dict)
+            else ""
+        )
+        + f"AI model detector, matched widths {first} and {second}, "
         + (
             "assertion-level credit"
             if result["credit_basis"] == "replay_assertion"
@@ -446,6 +454,9 @@ async def evaluate(
     isolated: bool = False,
     credit_basis: CreditBasis = "journey_oracle",
 ) -> dict[str, object]:
+    if isolated and credit_basis == "replay_assertion":
+        # The broker offers only the Cart total property; other journeys could earn nothing.
+        raise ValueError("isolated_replay_assertion_unsupported")
     digest = manifest_hash(manifest)
     scenarios = {s.id: s.defects for s in load_manifest(manifest).scenarios}
     verdicts: list[TrialVerdict] = []
