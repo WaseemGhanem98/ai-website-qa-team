@@ -1,0 +1,51 @@
+{
+  "clean": false,
+  "days": [
+    {
+      "day": "2026-12-03",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "verdict": "missing_from_export",
+      "ours": {
+        "day": "2026-12-03",
+        "model": "gpt-5.4-mini-2026-03-17",
+        "requests": 17,
+        "input_tokens": 21400,
+        "output_tokens": 971,
+        "microusd": 26255,
+        "uncertain_holds": 0,
+        "uncertain_microusd": 0
+      },
+      "theirs": {
+        "requests": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cached_input_tokens": 0
+      },
+      "billed_usd": null,
+      "ledger_covers_bill": null
+    },
+    {
+      "day": "2026-12-04",
+      "model": "gpt-5.4-mini-2026-03-17",
+      "verdict": "match",
+      "ours": {
+        "day": "2026-12-04",
+        "model": "gpt-5.4-mini-2026-03-17",
+        "requests": 50,
+        "input_tokens": 172886,
+        "output_tokens": 3727,
+        "microusd": 191521,
+        "uncertain_holds": 1,
+        "uncertain_microusd": 42240
+      },
+      "theirs": {
+        "requests": 50,
+        "input_tokens": 172886,
+        "output_tokens": 3727,
+        "cached_input_tokens": 126208
+      },
+      "billed_usd": "0.06124560000000000000000000000",
+      "ledger_covers_bill": true
+    }
+  ]
+}

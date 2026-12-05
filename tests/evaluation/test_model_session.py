@@ -199,3 +199,27 @@ def test_the_paid_worker_runs_in_its_own_process_with_the_key_path_not_the_key(t
         "run_cap_microusd": "9000000",
     }
     assert key.read_text().strip() not in str(worker.config)
+
+
+def test_the_isolated_worker_gets_a_supervisor_side_model_and_no_key_path(tmp_path):
+    from src.control_plane.isolated_team import IsolatedEvaluationWorker
+    from src.control_plane.store import Store
+    from src.evaluation.model_session import Isolated, isolated_worker
+    from src.harnesses.live_openai import LiveOpenAIModel
+
+    key = key_file(tmp_path)
+    factory = isolated_worker(LiveOpenAIModel(key))
+    assert isinstance(factory, Isolated)
+    worker = factory.build(
+        Store(str(tmp_path / "queue.sqlite3")),
+        "http://127.0.0.1:8001",
+        tmp_path / "detector",
+        str(tmp_path / "ledger"),
+        120_000,
+        9_000_000,
+    )
+    assert isinstance(worker, IsolatedEvaluationWorker)
+    assert worker.name == "isolated-ai-model"
+    assert worker.factory == "src.harnesses.detector_entry:main"
+    assert worker.config == {}
+    assert str(key) not in repr(vars(worker))  # the key file path; the launch tests cover the key
