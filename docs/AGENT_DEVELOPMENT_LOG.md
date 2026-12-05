@@ -3322,6 +3322,12 @@ One expectation of mine was wrong on the way: a box showing one marker for a que
 
 **Not changed.** A seeded oracle filed under another journey is still accepted when both journeys are scored. That is the frozen matching rule from before this PR, and the review didn't ask to change it.
 
-CATALOG_AND_CHECKS
+**The catalog.** #129 merged first, so this branch merged `main` at `52eedab` and added the five decoys to `PUBLIC_PROPERTIES` in `benchmark/shop/properties.py`. Without them, four tests in `tests/benchmark/test_properties.py` fail: the catalog and the probe table disagree, and each journey's offered list misses its decoys. That was checked by running the file against main's copy of the catalog (4 failed, 23 passed), then restoring the entries. Two of the sentences drafted earlier were rewritten for the rules the review of #129 added: no quoted text, so the count sentence no longer quotes the page, and the price sentence has no apostrophe. `docs/VERIFICATION.md` said the offered list was the list of what can break until the decoys landed. It now says the lists mix seeded properties and decoys.
 
-**Human review.** The main session reviewed #130 for Elad and asked for these two fixes. No review by Elad himself is recorded yet.
+**Merging main.** The merge conflicted in this log, `docs/VERIFICATION.md` and the handoff table. The log keeps every entry, main's first. The handoff keeps main's E2 row and this branch's E1 row.
+
+**Checks** (macOS, Python 3.12), on the tree with `52eedab` merged:
+- `uv run pytest -q --basetemp /tmp/qa-dec` gave 1288 passed, 72 skipped and 1 xfailed, in 12 min 1 s.
+- `uv run ruff check .` was clean, `uv run ruff format --check .` reported 274 files already formatted, and `uv run mypy` found no issues in 94 source files.
+
+**Human review.** None yet. The review above came from the main session, an agent.
