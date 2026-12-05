@@ -33,7 +33,7 @@ SHOP_CONTROLS: dict[str, dict[str, Control]] = {
         "enter_password": (
             ActionRequest(kind="fill", locator=Locator(label="Password"), secret_ref="qa_password"),
         ),
-        "enter_wrong_password": (_fill("Password", "wrong-password"),),
+        "enter_other_password": (_fill("Password", "other-password"),),
         "submit_login": _click("Log in"),
         "open_account": _go("/account"),
         "log_out": _click("Log out"),
@@ -41,10 +41,10 @@ SHOP_CONTROLS: dict[str, dict[str, Control]] = {
     "search": {
         "search_ceramic": _go("/search?q=Ceramic"),
         "search_mug": _go("/search?q=mug"),
-        "search_mug_capitals": _go("/search?q=MUG"),
+        "search_mug_uppercase": _go("/search?q=MUG"),
         "search_tee": _go("/search?q=Tee"),
         "search_blank": _go("/search?q="),
-        "search_unmatched": _go("/search?q=zzqx"),
+        "search_zzqx": _go("/search?q=zzqx"),
         "open_search": _go("/search"),
     },
     "cart": {
@@ -60,7 +60,7 @@ SHOP_CONTROLS: dict[str, dict[str, Control]] = {
             _fill("Quantity for Ceramic Mug", "2"),
             *_click("Update Ceramic Mug"),
         ),
-        "set_mug_quantity_negative": (
+        "set_mug_quantity_minus_one": (
             _fill("Quantity for Ceramic Mug", "-1"),
             *_click("Update Ceramic Mug"),
         ),

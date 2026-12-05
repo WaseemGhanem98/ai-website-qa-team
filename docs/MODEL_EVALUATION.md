@@ -69,7 +69,7 @@ Nothing about the model, plans, limits, credit or analysis may change after the 
 - **The Cart plan was tuned on one Cart defect** during the 2026-12-03 demo runs. The Login and Search plans were not tuned on any seeded defect.
 - **Small samples.** 21 scenarios and at most three repetitions give wide intervals, and only large differences can reach significance.
 - **Fixed control vocabulary.** Both arms choose among the same human-written named controls, and some control names relate to defects (`search_mug_capitals`, `set_mug_quantity_negative`).
-- **Not the isolated launch.** The worker process reads the key, nothing restricts its egress to OpenAI, and spend is metered by our rate card, not reconciled with OpenAI's records ([FIRST_MODEL_LAUNCH_READINESS.md](FIRST_MODEL_LAUNCH_READINESS.md)).
+- **Not the isolated launch.** The worker process reads the key, nothing restricts its egress to OpenAI, and spend is metered by our rate card. This study's spend was never reconciled with OpenAI's records ([USAGE_RECONCILIATION.md](USAGE_RECONCILIATION.md) says why) ([FIRST_MODEL_LAUNCH_READINESS.md](FIRST_MODEL_LAUNCH_READINESS.md)).
 - **Not jointly signed off.** Waseem is away. Elad decides joint questions in his absence, and this design is open to Waseem's review. Widths five and seven stay out, as [PREREGISTRATION.md](PREREGISTRATION.md) requires a joint decision on them.
 
 ## Results

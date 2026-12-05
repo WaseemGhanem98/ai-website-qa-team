@@ -27,7 +27,7 @@ SCRIPTS: dict[str, tuple[str, ...]] = {
     "login": (
         "open_login",
         "enter_username",
-        "enter_wrong_password",
+        "enter_other_password",
         "submit_login",
         "open_login",
         "enter_username",
@@ -41,10 +41,10 @@ SCRIPTS: dict[str, tuple[str, ...]] = {
         "open_search",
         "search_ceramic",
         "search_mug",
-        "search_mug_capitals",
+        "search_mug_uppercase",
         "search_tee",
         "search_blank",
-        "search_unmatched",
+        "search_zzqx",
     ),
     "cart": (
         "find_ceramic_mug",
@@ -55,7 +55,7 @@ SCRIPTS: dict[str, tuple[str, ...]] = {
         "open_home",
         "open_cart",
         "remove_notebook",
-        "set_mug_quantity_negative",
+        "set_mug_quantity_minus_one",
         "find_lamp",
         "add_desk_lamp",
         "apply_discount",
@@ -72,9 +72,9 @@ _PRODUCT = re.compile(r'button "Add ([^"]+)"')
 _QUERIES = {
     "search_ceramic": "Ceramic",
     "search_mug": "mug",
-    "search_mug_capitals": "MUG",
+    "search_mug_uppercase": "MUG",
     "search_tee": "Tee",
-    "search_unmatched": "zzqx",
+    "search_zzqx": "zzqx",
 }
 
 
@@ -174,7 +174,7 @@ def _checks(control: str, text: str, state: _State) -> list[tuple[str, str, str]
                 )
             )
         state.products.update(_PRODUCT.findall(text))
-        if control == "search_mug_capitals" and state.counts.get("search_mug") != state.counts.get(
+        if control == "search_mug_uppercase" and state.counts.get("search_mug") != state.counts.get(
             control
         ):
             found.append(
@@ -207,10 +207,10 @@ def _checks(control: str, text: str, state: _State) -> list[tuple[str, str, str]
                     f"{removed} is still listed after removing it.",
                 )
             )
-    if control in {"enter_password", "enter_wrong_password"}:
+    if control in {"enter_password", "enter_other_password"}:
         state.password = control
     if control == "submit_login":
-        if state.password == "enter_wrong_password" and "Signed in" in text:
+        if state.password == "enter_other_password" and "Signed in" in text:
             found.append(
                 (
                     "wrong_password_accepted",
