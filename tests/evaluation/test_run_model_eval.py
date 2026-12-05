@@ -78,7 +78,7 @@ def test_a_paid_run_needs_a_key_file(tmp_path):
     assert not (tmp_path / "out").exists()
 
 
-@pytest.mark.parametrize("cap", ["0", "-1", "20.01", "nan"])
+@pytest.mark.parametrize("cap", ["0", "-1", "15.01", "20.00", "nan"])
 def test_the_run_cap_must_be_positive_and_bounded(tmp_path, cap):
     with pytest.raises(SystemExit):
         run_model_eval.main(
@@ -255,3 +255,36 @@ def test_an_isolated_experiment_says_so(tmp_path):
     assert isolated.isolated is True
     default = run_model_eval.experiment(manifest, (1, 3), repetitions=1, seed=5, live=False)
     assert default.isolated is False
+
+
+def test_the_dry_run_can_credit_on_replayed_assertions(tmp_path, capsys):
+    base = [str(_manifest(tmp_path)), "--dry-run", "--seed", "5"]
+    assert run_model_eval.main([base[0], str(tmp_path / "a"), *base[1:]]) == 0
+    oracle = json.loads(capsys.readouterr()[0])
+    code = run_model_eval.main(
+        [base[0], str(tmp_path / "b"), *base[1:], "--credit-basis", "replay_assertion"]
+    )
+    summary = json.loads(capsys.readouterr()[0])
+    assert code == 0
+    assert (oracle["credit_basis"], summary["credit_basis"]) == (
+        "journey_oracle",
+        "replay_assertion",
+    )
+    assert "assertion-level credit" in summary["label"]
+    assert summary["configuration_sha256"] != oracle["configuration_sha256"]
+    assert summary["halted"] is None
+    for arm in summary["arms"].values():
+        assert (arm["attempted_trials"], arm["reliable_trials"]) == (2, 2)
+
+
+def test_a_run_cap_too_small_for_one_call_halts_before_scoring_anything(tmp_path, capsys):
+    code = run_model_eval.main(
+        [str(_manifest(tmp_path)), str(tmp_path / "out"), "--dry-run", "--run-cap-usd", "0.01"]
+    )
+    summary = json.loads(capsys.readouterr()[0])
+    assert code == 2
+    assert summary["halted"] == {"reason": "spend_cap", "match_group": 1}
+    for arm in summary["arms"].values():
+        assert arm["attempted_trials"] == 0
+        assert arm["voided_trials"] + arm["not_run_trials"] == 2
+        assert arm["detected"] == 0

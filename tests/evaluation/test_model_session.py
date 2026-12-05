@@ -11,7 +11,7 @@ import pytest
 
 from benchmark.shop.manifest import Scenario
 from src.control_plane.process_worker import ProcessWorker
-from src.evaluation.model_session import JourneyRecord, model_shop, process_worker
+from src.evaluation.model_session import JourneyRecord, SpendCapWatch, model_shop, process_worker
 from src.evaluation.runner import Budget, WorkerAssignment
 from src.harnesses.live_shop import live_factory
 from tests.harnesses.test_live_model import CART, key_file, provider
@@ -223,3 +223,119 @@ def test_the_isolated_worker_gets_a_supervisor_side_model_and_no_key_path(tmp_pa
     assert worker.factory == "src.harnesses.detector_entry:main"
     assert worker.config == {}
     assert str(key) not in repr(vars(worker))  # the key file path; the launch tests cover the key
+
+
+async def test_a_refusal_at_the_run_cap_is_flagged_for_the_runner(tmp_path):
+    # The worker's share is ample, the run's cap is not. Cart's four calls settle 4,000 of
+    # the run's 46,000, leaving 42,000: less than the 42,240 one call reserves, so Search is
+    # refused by the run cap, and the worker stops there.
+    sent: list[dict] = []
+    log: list[JourneyRecord] = []
+    watch = SpendCapWatch()
+    prepare = model_shop(
+        tmp_path / "scratch",
+        ledger=tmp_path / "ledger.sqlite3",
+        run_cap_microusd=46_000,
+        worker=mocked(tmp_path, CART, sent),
+        log=log,
+        watch=watch,
+    )
+    async with prepare(CLEAN) as execute:
+        await execute(assignment(("cart", "search", "login"), 1_000_000))
+
+    assert watch.hit is True
+    assert len(sent) == 4
+    assert [(r.journey, r.state) for r in log] == [("cart", "COMPLETED"), ("search", "FAILED")]
+    assert log[1].failure == "run_budget_insufficient"
+
+
+async def test_a_sibling_settling_after_the_refusal_does_not_hide_it(tmp_path, monkeypatch):
+    # A sibling worker's 42,240 hold leaves the run 37,760, so this worker's first call is
+    # refused by the run, while its own 50,000 share had room. The sibling then settles far
+    # below its hold, before anyone looks at the totals. The refusal must still count.
+    import src.evaluation.model_session as session
+    from src.control_plane.budget import Account, BudgetLedger
+    from src.harnesses.live_openai import LiveOpenAIModel
+    from src.harnesses.live_shop import TENANT
+
+    path = tmp_path / "ledger.sqlite3"
+    run_cap = 80_000
+    sibling = Account(TENANT, "sibling", f"live-{run_cap}")
+    BudgetLedger(str(path)).configure(sibling, job_cap=run_cap, run_cap=run_cap)
+    hold = BudgetLedger(str(path)).reserve(sibling, LiveOpenAIModel.rate_card, 32_000, 2_048)
+    journey = session._journey
+
+    async def then_settle(*args, **kwargs):
+        job = await journey(*args, **kwargs)
+        ledger = BudgetLedger(str(path))
+        ledger.mark_sent(hold)
+        ledger.settle(hold, input_tokens=10, output_tokens=1)
+        return job
+
+    monkeypatch.setattr(session, "_journey", then_settle)
+    watch = SpendCapWatch()
+    prepare = model_shop(
+        tmp_path / "scratch",
+        ledger=path,
+        run_cap_microusd=run_cap,
+        worker=mocked(tmp_path, CART, []),
+        log=[],
+        watch=watch,
+    )
+    async with prepare(CLEAN) as execute:
+        await execute(assignment(("cart",), 50_000))
+    assert watch.hit is True
+
+
+async def test_a_job_whose_cap_is_the_run_cap_halts_when_it_runs_out(tmp_path):
+    # The worker's share is above the run cap, so the job's cap is the run cap itself. Its
+    # own harness stops at the third call (2,000 + 42,240 > 44,000): the run is spent too.
+    sent: list[dict] = []
+    log: list[JourneyRecord] = []
+    watch = SpendCapWatch()
+    prepare = model_shop(
+        tmp_path / "scratch",
+        ledger=tmp_path / "ledger.sqlite3",
+        run_cap_microusd=44_000,
+        worker=mocked(tmp_path, CART, sent),
+        log=log,
+        watch=watch,
+    )
+    async with prepare(CLEAN) as execute:
+        await execute(assignment(("cart", "search"), 1_000_000))
+    assert len(sent) == 2
+    assert [(r.journey, r.failure) for r in log] == [("cart", "cost_budget_exhausted")]
+    assert watch.hit is True
+
+
+async def test_a_refusal_within_the_workers_own_share_is_not_a_run_cap_halt(tmp_path):
+    sent: list[dict] = []
+    watch = SpendCapWatch()
+    prepare = model_shop(
+        tmp_path / "scratch",
+        ledger=tmp_path / "ledger.sqlite3",
+        run_cap_microusd=2_000_000,
+        worker=mocked(tmp_path, CART, sent),
+        log=[],
+        watch=watch,
+    )
+    async with prepare(CLEAN) as execute:
+        await execute(assignment(("cart", "search"), 46_000))
+    assert watch.hit is False
+
+
+async def test_the_verifier_runs_on_the_credit_basis_it_is_given(tmp_path):
+    prepare = model_shop(
+        tmp_path / "scratch",
+        ledger=tmp_path / "ledger.sqlite3",
+        run_cap_microusd=2_000_000,
+        worker=mocked(tmp_path, CART, []),
+        log=[],
+        credit_basis="replay_assertion",
+    )
+    async with prepare(SEEDED) as execute:
+        receipt = await execute(assignment(("cart",), 250_000))
+    (report,) = receipt.reports
+    assert report["credit_basis"] == "replay_assertion"
+    # This script's finding names no assertion, so nothing is credited on this basis.
+    assert report["verified"] == []

@@ -3052,3 +3052,49 @@ The new tests for a provider timeout and a lost lease, with a separate ledger, p
 - macOS: `uv run pytest -q --basetemp /tmp/e4f` gave 952 passed, 72 skipped, 1 xfailed; `ruff check`, `ruff format --check` and `mypy` passed.
 
 **Human review.** None yet.
+
+## Evaluation runner: assertion-level credit and a halt at the spend cap (Round 3, 2026-12-05)
+
+**Specification.** Study 3 needs the model evaluation to credit on `replay_assertion`. The E6 dry run showed a second gap: after the ledger refused a call at the run's cap, the runner kept going and scored every refused trial as a miss. Elad also set a ceiling of $15 on all new model spend (2026-12-05). The changes:
+- **Credit basis.** `Experiment.credit_basis` (default `journey_oracle`) reaches the scorer and the run record. When it isn't the default, it is also part of the configuration fingerprint. `model_shop(credit_basis=...)` builds each worker's verifier and gate on that basis, with `SHOP_ASSERTIONS` for `replay_assertion`. `run_model_eval --credit-basis` selects it, and the label then says "assertion-level credit".
+- **Run-cap code.** When the job's cap has room but the run's cap does not, the ledger now raises `run_budget_insufficient`. Before this, both refusals gave `insufficient_budget`. The code was added to `Diagnostic`, to the broker's budget codes and to the web page's explanations.
+- **Watch.** `model_shop(watch=SpendCapWatch())` marks the run spent in either of two cases:
+  - a journey fails with `run_budget_insufficient`;
+  - a journey runs out of its own budget while its cap is the run cap itself.
+  The worker then stops.
+- **Halt.** `run_experiment(spend_cap_hit=...)` reads the watch after each trial and stops after the trial that hit the cap.
+  - The match group in progress is void, so the arms stay paired. Its trials stay on disk, marked `voided`, and their spend still counts.
+  - Every later trial counts as `not_run`.
+  - The run record and summary carry `halted`, and each arm carries `voided_trials` and `not_run_trials`. The command exits 2.
+  - `on_trial` now fires when a match group is committed, not after each trial.
+- **Ceiling.** `run_model_eval`'s largest `--run-cap-usd` is now $15.
+
+**Review.** An independent review of the first version confirmed one bug by reproduction. It decided after the job ended whether the run cap had refused, from the ledger's totals. A sibling worker in the same trial could settle its hold in between and hide the refusal, so the trial counted as a miss. The review also found a second problem: a worker that timed out after a refusal lost the refusal flag with its receipt. The ledger code and the watch replace both mechanisms.
+
+**Red.**
+- `uv run pytest -q tests/control_plane/test_governance.py tests/frontend/test_web_errors.py`: 3 failed, 39 passed. The failures were `test_concurrent_jobs_share_one_run_ceiling`, `test_a_refusal_names_which_cap_bound[100-30-run_budget_insufficient]` and `test_every_known_code_has_a_plain_explanation[run_budget_insufficient]`.
+- Against `main`'s evaluation code, `-k "halt or credit or cap"`: 10 failed, 4 passed.
+  - In `test_runner.py`: `test_assertion_credit_is_recorded_scored_and_fingerprinted`, `test_a_report_on_the_other_credit_basis_earns_no_credit`, `test_an_unknown_credit_basis_is_refused`, `test_a_spend_cap_refusal_halts_the_run_and_voids_its_match_group[refusal]` and `[timeout]`, and `test_a_run_that_finishes_records_no_halt`.
+  - In `test_run_model_eval.py`: `test_the_run_cap_must_be_positive_and_bounded[15.01]` and `[20.00]`, `test_the_dry_run_can_credit_on_replayed_assertions`, and `test_a_run_cap_too_small_for_one_call_halts_before_scoring_anything`.
+- `test_model_session.py` failed at import: there was no `SpendCapWatch`.
+
+**Green.** Those files plus `test_mock_broker.py`: 153 passed. The race is pinned by `test_a_sibling_settling_after_the_refusal_does_not_hide_it`. In it, a sibling's hold fills the run cap while the worker's own share has room, and the sibling settles before the check. The two existing paid-run tests stub `evaluate` with a summary that has no `halted` key, so `main` reads it with `.get`.
+
+**Mutation check.** All 12 mutants were killed:
+- the ledger raising `insufficient_budget` for the run cap;
+- dropping either half of the watch condition, or widening it to any refusal;
+- not stopping the worker;
+- ignoring the watch in the runner or in the command;
+- counting a void group;
+- dropping the credit basis from the scorer or the gate;
+- restoring the $20 maximum;
+- exiting 0 on a halt.
+
+On the first version, one mutant survived: an outer skip of groups after a halt. It was equivalent to the per-trial check, so the skip was removed.
+
+**Not covered.**
+- Under `replay_assertion`, the live harness earns credit only once it submits assertions (E2, #129). Until then, the dry run on this basis scores every finding as unresolved.
+- `requests` per arm counts scored trials only, but `cost_microusd` includes voided trials' spend.
+- No paid run was made.
+
+**Human review.** None yet.

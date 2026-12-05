@@ -436,3 +436,136 @@ async def test_isolation_is_recorded_and_changes_the_configuration_fingerprint(t
     assert runs[True]["configuration_sha256"] != runs[False]["configuration_sha256"]
     (saved,) = (tmp_path / "out-True").glob("*/run.json")
     assert json.loads(saved.read_text())["isolated"] is True
+
+
+def basis_report(basis):
+    return {**fixture_report(verified=True), "credit_basis": basis}
+
+
+async def test_assertion_credit_is_recorded_scored_and_fingerprinted(tmp_path):
+    from dataclasses import replace
+
+    runs = {}
+    for basis in ("journey_oracle", "replay_assertion"):
+
+        @asynccontextmanager
+        async def prepare(scenario, basis=basis):
+            async def execute(task):
+                return WorkerReceipt(
+                    "completed", objectives=("cart",), reports=(basis_report(basis),)
+                )
+
+            yield execute
+
+        experiment = replace(
+            plan(tmp_path, repetitions=1, arms=Arms(widths=(1,))), credit_basis=basis
+        )
+        runs[basis] = await run_experiment(experiment, prepare, tmp_path / f"out-{basis}")
+    run = runs["replay_assertion"]
+    assert run["credit_basis"] == "replay_assertion"
+    metrics = run["arms"]["agents-1"]["metrics"]
+    assert (metrics["credit_basis"], metrics["recall"]) == ("replay_assertion", 1)
+    assert runs["journey_oracle"]["credit_basis"] == "journey_oracle"
+    assert run["configuration_sha256"] != runs["journey_oracle"]["configuration_sha256"]
+
+
+async def test_a_report_on_the_other_credit_basis_earns_no_credit(tmp_path):
+    from dataclasses import replace
+
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            return WorkerReceipt(
+                "completed", objectives=("cart",), reports=(basis_report("journey_oracle"),)
+            )
+
+        yield execute
+
+    experiment = replace(
+        plan(tmp_path, repetitions=1, arms=Arms(widths=(1,))), credit_basis="replay_assertion"
+    )
+    run = await run_experiment(experiment, prepare, tmp_path / "out")
+    assert run["arms"]["agents-1"]["scored_trials"] == 0
+    trials = [json.loads(p.read_text()) for p in (tmp_path / "out").glob("*/trial-*.json")]
+    assert {trial["failure"] for trial in trials} == {"scoring_rejected"}
+
+
+def test_an_unknown_credit_basis_is_refused(tmp_path):
+    from dataclasses import replace
+
+    with pytest.raises(ValueError, match="invalid_experiment"):
+        replace(plan(tmp_path), credit_basis="whatever")
+
+
+@pytest.mark.parametrize("after", ["refusal", "timeout"])
+async def test_a_spend_cap_refusal_halts_the_run_and_voids_its_match_group(tmp_path, after):
+    # Two scenarios, two repetitions, two arms: four match groups of two trials. The fourth
+    # trial, the second of match group two, is refused at the run's spend cap. The worker
+    # may still time out afterwards, which drops its receipt; the halt must survive that.
+    started = []
+    seen = []
+    cap = {"hit": False}
+
+    @asynccontextmanager
+    async def prepare(scenario):
+        started.append(scenario.id)
+        number = len(started)
+
+        async def execute(task):
+            if number == 4:
+                cap["hit"] = True
+                if after == "timeout":
+                    await asyncio.sleep(5)
+                return WorkerReceipt("behavioral_failure", cost_microusd=7)
+            return WorkerReceipt(
+                "completed",
+                objectives=("cart",),
+                reports=(fixture_report(verified=scenario.id == "seeded"),),
+                cost_microusd=1,
+            )
+
+        yield execute
+
+    experiment = plan(tmp_path, repetitions=2, arms=Arms(widths=(1, 3)))
+    run = await run_experiment(
+        experiment,
+        prepare,
+        tmp_path / "out",
+        on_trial=seen.append,
+        spend_cap_hit=lambda: cap["hit"],
+    )
+
+    assert len(started) == 4  # nothing runs after the refusal
+    assert run["halted"] == {"reason": "spend_cap", "match_group": 2}
+    for arm in run["arms"].values():
+        # Match group one counts; the half-run group two is void; groups three and four never ran.
+        assert (arm["attempted_trials"], arm["voided_trials"], arm["not_run_trials"]) == (1, 1, 2)
+        assert arm["scored_trials"] == 1
+    if after == "refusal":
+        # The void group's spend is still reported. Group one cost 1 + 3. In group two,
+        # either agents-1 ran (1) and agents-3's three workers were refused (3 * 7), or the
+        # reverse.
+        assert sum(arm["cost_microusd"] for arm in run["arms"].values()) in {4 + 21 + 1, 4 + 3 + 7}
+    assert len(seen) == 2 and {verdict.arm for verdict in seen} == {"agents-1", "agents-3"}
+    trials = [json.loads(p.read_text()) for p in (tmp_path / "out").glob("*/trial-*.json")]
+    assert sorted(trial["voided"] for trial in trials) == [False, False, True, True]
+    (summary,) = (tmp_path / "out").glob("*/summary.json")
+    assert json.loads(summary.read_text())["halted"]["reason"] == "spend_cap"
+
+
+async def test_a_run_that_finishes_records_no_halt(tmp_path):
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            return WorkerReceipt(
+                "completed", objectives=("cart",), reports=(fixture_report(verified=False),)
+            )
+
+        yield execute
+
+    run = await run_experiment(
+        plan(tmp_path, repetitions=1, arms=Arms(widths=(1,))), prepare, tmp_path / "out"
+    )
+    assert run["halted"] is None
+    arm = run["arms"]["agents-1"]
+    assert (arm["attempted_trials"], arm["voided_trials"], arm["not_run_trials"]) == (2, 0, 0)

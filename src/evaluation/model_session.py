@@ -30,6 +30,7 @@ from tempfile import TemporaryDirectory
 import httpx
 
 from benchmark.shop.app import create_shop
+from benchmark.shop.assertions import SHOP_ASSERTIONS
 from benchmark.shop.detector import SECRETS
 from benchmark.shop.manifest import Scenario
 from benchmark.shop.oracles import SHOP_ORACLES
@@ -46,11 +47,25 @@ from src.evaluation.runner import Executor, Prepare, WorkerAssignment, WorkerRec
 from src.harnesses.live_openai import LiveOpenAIModel
 from src.harnesses.live_shop import TENANT
 from src.verification.gate import Gate
+from src.verification.models import CreditBasis
 from src.verification.service import ReportStore, VerificationService
 from src.verification.verifier import VerdictSigner, Verifier
 
 # A model job's own deadline. The trial deadline still bounds the whole worker.
 JOB_SECONDS = 120
+
+# How each path says a call was refused for want of budget: the harness's own check of
+# its job cap, or the ledger's check of the job's cap. The ledger names the run's cap apart.
+_REFUSED = frozenset({"cost_budget_exhausted", "insufficient_budget"})
+_RUN_REFUSED = "run_budget_insufficient"
+
+
+@dataclass
+class SpendCapWatch:
+    """Set once the run's own cap refuses a model call. The runner reads it after each trial."""
+
+    hit: bool = False
+
 
 # (origin, artifacts, ledger, job cap, run cap) -> a worker for one journey's job.
 type WorkerFactory = Callable[[str, Path, str, int, int], Worker]
@@ -132,7 +147,11 @@ def model_shop(
     run_cap_microusd: int,
     worker: WorkerFactory | Isolated,
     log: list[JourneyRecord],
+    credit_basis: CreditBasis = "journey_oracle",
+    watch: SpendCapWatch | None = None,
 ) -> Prepare:
+    """`credit_basis` "replay_assertion" verifies each finding's own public assertion
+    (`benchmark.shop.assertions`) instead of every oracle of its journey."""
     if run_cap_microusd <= 0:
         raise ValueError("invalid_run_cap")
     scratch.mkdir(parents=True, exist_ok=True)
@@ -144,7 +163,15 @@ def model_shop(
                 raise ValueError("model_does_not_emit_fixed_claim")
             with TemporaryDirectory(prefix="worker-", dir=scratch) as directory:
                 return await _run(
-                    task, scenario, Path(directory), ledger, run_cap_microusd, worker, log
+                    task,
+                    scenario,
+                    Path(directory),
+                    ledger,
+                    run_cap_microusd,
+                    worker,
+                    log,
+                    credit_basis,
+                    watch if watch is not None else SpendCapWatch(),
                 )
 
         yield execute
@@ -160,6 +187,8 @@ async def _run(
     run_cap: int,
     worker: WorkerFactory | Isolated,
     log: list[JourneyRecord],
+    credit_basis: CreditBasis,
+    watch: SpendCapWatch,
 ) -> WorkerReceipt:
     ledger = BudgetLedger(str(ledger_path))
     shop = create_shop(frozenset(scenario.defects))
@@ -178,7 +207,7 @@ async def _run(
         signer = VerdictSigner.generate()
         service = VerificationService(
             reports=reports,
-            gate=Gate(signer),
+            gate=Gate(signer, credit_basis=credit_basis),
             verifier=Verifier(
                 scope=Scope(origin=target),
                 detector_artifacts=artifacts,
@@ -187,6 +216,8 @@ async def _run(
                 oracles=SHOP_ORACLES,
                 reset=reset,
                 signer=signer,
+                credit_basis=credit_basis,
+                assertions=SHOP_ASSERTIONS if credit_basis == "replay_assertion" else None,
             ),
             artifacts=artifacts,
         )
@@ -195,10 +226,13 @@ async def _run(
         settled = uncertain = input_tokens = output_tokens = actions = 0
         for journey in task.journeys:
             left = task.budget.cost_microusd - spent
+            # With nothing left, a cap of one micro-USD lets the ledger refuse the first call.
+            cap = max(1, min(left, run_cap))
             job = await _journey(
-                store, worker, journey, target, artifacts, str(ledger_path), left, run_cap, reset
+                store, worker, journey, target, artifacts, str(ledger_path), cap, run_cap, reset
             )
-            usage = ledger.job_usage(Account(TENANT, job.id, f"live-{run_cap}"))
+            account = Account(TENANT, job.id, f"live-{run_cap}")
+            usage = ledger.job_usage(account)
             spent += usage.settled_microusd + usage.uncertain_microusd
             settled += usage.settled_microusd
             uncertain += usage.uncertain_microusd
@@ -206,10 +240,17 @@ async def _run(
             output_tokens += usage.output_tokens
             actions += _actions(artifacts, job)
             jobs.append(job)
+            failure = _failure(artifacts, job)
+            # The ledger named the run's cap, or this job's cap was the run's cap itself:
+            # either way the run is spent. Decided from the refusal, not from totals read
+            # later, which a sibling worker's settlement could have changed.
+            if failure == _RUN_REFUSED or (failure in _REFUSED and cap == run_cap):
+                watch.hit = True
+                break
         await service.run_once()
 
     completed: list[tuple[Job, dict[str, object]]] = []
-    for job, journey in zip(jobs, task.journeys, strict=True):
+    for job, journey in zip(jobs, task.journeys[: len(jobs)], strict=True):
         report = reports.get(job.id, job.attempt) if job.state == State.COMPLETED else None
         if job.state == State.COMPLETED and report is None:
             raise RuntimeError("model_report_missing")
@@ -259,7 +300,7 @@ async def _journey(
     target: str,
     artifacts: Path,
     ledger: str,
-    left: int,
+    cap: int,
     run_cap: int,
     reset: Callable[[], Awaitable[None]],
 ) -> Job:
@@ -267,8 +308,6 @@ async def _journey(
     job = store.create(
         JobRequest(target_url=target, authorized=True, journey=journey, timeout_seconds=JOB_SECONDS)
     )
-    # With nothing left, a cap of one micro-USD lets the ledger refuse the first call.
-    cap = max(1, min(left, run_cap))
     plane = ControlPlane(store)
     plane.register(
         worker.build(store, target, artifacts, ledger, cap, run_cap)

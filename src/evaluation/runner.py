@@ -10,7 +10,7 @@ import random
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, AsyncExitStack
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path, PurePosixPath
 from statistics import median
 from typing import Literal
@@ -19,6 +19,7 @@ from uuid import uuid4
 from benchmark.shop.manifest import Scenario, load_manifest, manifest_hash
 from benchmark.shop.scoring import ScenarioScore, ScoringError, score_scenario, summarize
 from src.control_plane.models import Journey
+from src.verification.models import CreditBasis
 
 type Outcome = Literal["completed", "behavioral_failure", "infrastructure_failure", "timeout"]
 type Mode = Literal["offline_fixture", "live_model"]
@@ -108,6 +109,10 @@ class Experiment:
     # The model's detector ran under bubblewrap, behind a supervisor-side broker that alone
     # held the key. Recorded, and part of the fingerprint, only when set.
     isolated: bool = False
+    # "replay_assertion" credits a finding only when its own public assertion failed on the
+    # state its replayed steps produced. The executor's verifier and gate must use the same
+    # basis: a report on the other basis is rejected by the scorer, never credited.
+    credit_basis: CreditBasis = "journey_oracle"
 
     def journeys_for(self, slot: int, width: int) -> tuple[Journey, ...]:
         if self.specialize_three and width == 3:
@@ -126,6 +131,7 @@ class Experiment:
             or not 1 <= self.repetitions <= 100
             or not self.provider
             or not self.model
+            or self.credit_basis not in ("journey_oracle", "replay_assertion")
         ):
             raise ValueError("invalid_experiment")
         if (self.specialize_three and self.rotate_specialists) or (
@@ -295,6 +301,19 @@ class Totals:
     cost: int = 0
     uncertain: int = 0
     missing_usage: int = 0
+    voided: int = 0
+    not_run: int = 0
+
+    def add(self, other: Totals) -> None:
+        for item in fields(self):
+            setattr(self, item.name, getattr(self, item.name) + getattr(other, item.name))
+
+    def void(self, other: Totals) -> None:
+        """Keep a void trial's spend and nothing else: it is neither a hit nor a miss."""
+        self.voided += other.attempted
+        self.cost += other.cost
+        self.uncertain += other.uncertain
+        self.missing_usage += other.missing_usage
 
     def report(self) -> dict[str, object]:
         conditional = summarize(self.scores)
@@ -309,6 +328,8 @@ class Totals:
         )
         return {
             "attempted_trials": self.attempted,
+            "voided_trials": self.voided,
+            "not_run_trials": self.not_run,
             "p50_seconds": median(self.latencies) if self.latencies else None,
             "p95_seconds": (
                 sorted(self.latencies)[math.ceil(0.95 * len(self.latencies)) - 1]
@@ -337,7 +358,8 @@ async def _trial(
     prepare: Prepare,
     totals: Totals,
     output: Path,
-) -> TrialVerdict:
+    spend_cap_hit: Callable[[], bool],
+) -> tuple[TrialVerdict, bool]:
     clock = asyncio.get_running_loop()
     start = clock.time()
     deadline = start + experiment.budget.seconds
@@ -377,6 +399,7 @@ async def _trial(
                 scenario,
                 objectives,
                 (report for receipt in completed for report in receipt.reports),
+                credit_basis=experiment.credit_basis,
             )
         except ScoringError:
             failure = "scoring_rejected"
@@ -408,6 +431,9 @@ async def _trial(
         # Scorer disallows duplicate scenario IDs. Each independent observation has a
         # different opaque trial identifier. Matching and all scoring counts stay intact.
         totals.scores.append(score.model_copy(update={"scenario_id": trial.id}))
+    # Asked after the workers are done, so a refused worker that later timed out or failed
+    # still halts the run: its receipt is gone, the executor's record is not.
+    refused = spend_cap_hit()
     elapsed = clock.time() - start
     totals.latencies.append(elapsed)
     _write(
@@ -420,6 +446,7 @@ async def _trial(
             "trial_id": trial.id,
             "elapsed_seconds": elapsed,
             "failure": failure,
+            "voided": refused,
             "assigned_workers": trial.width,
             "scored": score is not None,
             "reliable": reliable,
@@ -438,7 +465,7 @@ async def _trial(
         },
     )
 
-    return TrialVerdict(trial.id, trial.arm, scenario.id, reliable, score)
+    return TrialVerdict(trial.id, trial.arm, scenario.id, reliable, score), refused
 
 
 def _write(path: Path, payload: dict[str, object]) -> None:
@@ -447,14 +474,27 @@ def _write(path: Path, payload: dict[str, object]) -> None:
         file.write("\n")
 
 
+def _mark_void(path: Path) -> None:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["voided"] = True
+    path.write_text(json.dumps(payload, indent=2, sort_keys=True, allow_nan=False) + "\n")
+
+
 async def run_experiment(
     experiment: Experiment,
     prepare: Prepare,
     output_root: Path,
     *,
     on_trial: Callable[[TrialVerdict], None] | None = None,
+    spend_cap_hit: Callable[[], bool] = lambda: False,
 ) -> dict[str, object]:
-    """Run independent trials sequentially, with parallel workers inside each trial."""
+    """Run independent trials sequentially, with parallel workers inside each trial.
+
+    `spend_cap_hit` says whether the run's own spend cap has refused a model call. After the
+    trial that hit it, the runner stops: later trials could only be refused too, and would
+    count as misses. The match group in progress is void, so the arms stay paired; its
+    trials are kept, marked `voided`, and their spend still counts. Every later trial is
+    counted as not run. `on_trial` fires when a match group is committed."""
     digest = manifest_hash(experiment.manifest)
     manifest = load_manifest(experiment.manifest)
     if digest != manifest_hash(experiment.manifest):
@@ -468,6 +508,11 @@ async def run_experiment(
                 **({"specialize_three": True} if experiment.specialize_three else {}),
                 **({"rotate_specialists": True} if experiment.rotate_specialists else {}),
                 **({"isolated": True} if experiment.isolated else {}),
+                **(
+                    {"credit_basis": experiment.credit_basis}
+                    if experiment.credit_basis != "journey_oracle"
+                    else {}
+                ),
             },
             sort_keys=True,
             separators=(",", ":"),
@@ -480,7 +525,7 @@ async def run_experiment(
     metadata: dict[str, object] = {
         "run_id": run_id,
         "mode": experiment.mode,
-        "credit_basis": "journey_oracle",
+        "credit_basis": experiment.credit_basis,
         "recall_denominator": "assigned_journeys_per_attempt",
         "manifest_sha256": digest,
         "configuration_sha256": fingerprint,
@@ -501,6 +546,7 @@ async def run_experiment(
     totals = {arm: Totals([], Counter(), []) for arm, _, _ in arms}
     number = 0
     match_group = 0
+    halted: dict[str, object] | None = None
     for repetition in range(1, experiment.repetitions + 1):
         scenarios = list(manifest.scenarios)
         randomizer.shuffle(scenarios)
@@ -509,7 +555,14 @@ async def run_experiment(
             matched_seed = randomizer.randrange(2**32)
             order = arms.copy()
             randomizer.shuffle(order)
+            # A match group counts whole or not at all, so the arms stay paired. After a halt,
+            # every later trial is counted as not run.
+            group = {arm: Totals([], Counter(), []) for arm, _, _ in order}
+            verdicts: list[TrialVerdict] = []
             for arm, width, fixed_claim in order:
+                if halted is not None:
+                    totals[arm].not_run += 1
+                    continue
                 number += 1
                 trial = Trial(
                     f"{run_id}-{number:06d}",
@@ -520,16 +573,33 @@ async def run_experiment(
                     width,
                     fixed_claim,
                 )
-                verdict = await _trial(
+                verdict, refused = await _trial(
                     scenario=scenario,
                     trial=trial,
                     experiment=experiment,
                     prepare=prepare,
-                    totals=totals[arm],
+                    totals=group[arm],
                     output=output,
+                    spend_cap_hit=spend_cap_hit,
                 )
-                if on_trial is not None:
+                verdicts.append(verdict)
+                if refused:
+                    halted = {"reason": "spend_cap", "match_group": match_group}
+            for arm, stats in group.items():
+                if halted is None:
+                    totals[arm].add(stats)
+                else:
+                    totals[arm].void(stats)
+            if halted is not None:
+                for verdict in verdicts:
+                    _mark_void(output / f"trial-{verdict.trial_id}.json")
+            if halted is None and on_trial is not None:
+                for verdict in verdicts:
                     on_trial(verdict)
-    result = {**metadata, "arms": {name: stats.report() for name, stats in totals.items()}}
+    result = {
+        **metadata,
+        "halted": halted,
+        "arms": {name: stats.report() for name, stats in totals.items()},
+    }
     _write(output / "summary.json", result)
     return result
