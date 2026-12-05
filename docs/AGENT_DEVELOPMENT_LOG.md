@@ -3402,6 +3402,91 @@ On the first version, one mutant survived: an outer skip of groups after a halt.
 
 **Human review.** None yet.
 
+## Study 3 preregistration draft and a zero-cost dry run (Round 3, E6, 2026-12-05)
+
+**Specification.** Round 3, task E6 in `docs/handoffs/round-3-evaluation-gaps.md`. The brief for this change: write the preregistration for Study 3 so it can be frozen before any paid run, run the dry run of `scripts/run_model_eval.py` at widths 1 and 3 as far as `main` allows, and list every metric today's receipts cannot produce. No paid model call of any kind, and no edits to `benchmark/shop/`, `src/` or `scripts/`.
+
+**Changes.** Documents only.
+- **`docs/STUDY_3_PREREGISTRATION.md`.** A draft, not frozen. After the budget revision below it fixes:
+  - **Arms:** `agents-1` and `agents-3` through the API.
+  - **Grid:** 9 seeded scenarios and one clean entry, 10 repetitions: 100 + 100 = 200 trials, after a 6-trial pilot.
+  - **Fixed:** the model snapshot, blind plans, controls, `replay_assertion` credit with decoys, the brokered path on the Linux host, seed `20261206` and the per-run limits.
+  - **Metrics:** one primary (attributed recall on the nine defects) and thirteen secondary, each with its formula and receipt fields.
+  - **Rules:** how every trial is counted, seven stop rules, and no reruns.
+  - **Analysis:** ten comparisons with their interval or test, what the smaller study can and cannot say about the main question, and what ten repetitions can bound.
+  - **Budget:** derived from Study 1's per-trial spend, with a blank approval block.
+  - **Threats and dependencies:** which of E1 to E5 addresses each earlier limit, and eleven checks the real dry run must pass.
+- **`docs/STUDY_3_DRY_RUN.md`.** The commands, where the receipts went, what each receipt holds, the results, the receipt fields against the metrics, and a 19-item gap list.
+
+**First version.** The first commit of this PR proposed three arms (`agents-1`, `agents-3` and `codex-cart`, the Codex CLI on Cart), all 21 scenarios of the hidden manifest, 560 trials after a 9-trial pilot, and caps of $29.00 and $11.00, $40.00 in all, for an expected $31.37.
+
+**Budget revision.** After that commit Elad set a ceiling of $15 on all further model spend, in his words "i dont want to invest more money, max 15$ all around". The main session relayed it and asked for the grid to be cut to fit. The revision:
+- **Cut: the Codex arm.** It does not bear on the primary question, 50 seeded pairs could show only a very large harness effect, and it needs runner and worker changes nobody has started. The Codex numbers stay the ten live runs of 2026-12-04.
+- **Cut: eight of the nine clean entries.** They are one clean shop. Ten clean trials per arm meet the minimum. The bound on clean false positives weakens from 3.3% to 26% per arm, so a new metric, S13, counts publications on the 210 journey runs per arm that hold no seeded defect.
+- **Cut: three of the twelve defects,** one per journey, from those every arm of Studies 1 and 2 found every time: `login.valid_rejected`, `search.empty_query_error` and `cart.negative_quantity_accepted`. The rule is in the file. Recall on the nine is recall on the harder defects and is labelled so.
+- **Kept: ten repetitions and both widths.** The repetitions are the instructor's minimum. Without both widths there is no comparison.
+- **Proposed caps:** one run cap of $14.50, for an expected $11.27 (200 trials and a 6-trial pilot at $0.0547), and $0.60 per trial. $0.50 stays under the ceiling for any other paid run. The approval block is blank: the ceiling is not an approval.
+- **If the pilot costs more than planned,** scenarios are cut in a fixed order, never repetitions, down to a floor of six seeded scenarios.
+- **Stop rules.** R1 now halts the runner and voids the match group in progress, as the main session's runner PR will. R7 (a provider outage) now halts: continuing a paused run needs a resume that does not exist.
+- **What the smaller study can say about the main question,** stated in the file: it can detect a width difference of about 11 points, against about 8 for the first draft. If the true difference is the 7 points Study 1 saw on these nine defects, the chance of detecting it is about 30%. It cannot show that the widths are the same. The expected result is "not distinguishable".
+- **The runner PR.** The main session says its PR, not open yet, adds `--credit-basis replay_assertion`, a halt at the spend cap that voids the match group in progress and exits 2, and a highest `--run-cap-usd` of $15. The dependency table and gaps G1, G11 and G17 say so. That PR was not read or run for this change.
+
+**Review by the main session (an agent, not a human).** It checked the arithmetic and found no secret or scenario id, and asked for eight fixes. What changed:
+1. **Counting at a halt.** A trial now has five states. "Voided" is new: the match group in progress when the run cap refuses a call stays on disk, its spend counts, and it is not scored, so the arms stay paired. Later trials are `not_run` and the command exits 2. The counting table, the no-replacement rule, R1, the halt paragraph, check D7 and gap G17 say the same thing.
+2. **One run cap.** The file no longer speaks of an arm's cap. There is one `--run-cap-usd` of $14.50, shared by the pilot and the study on one ledger, and every later paid run's caps must sum to $15.00 or less. "Run" now means one invocation of the runner, and the per-trial cap is called that.
+3. **The Codex per-run cap.** The review found the first draft's $0.25 below the hold of a largest legal request (about $0.274). The Codex arm is cut, so the cap and its unsourced "$0.05" estimate are gone with it.
+4. **#130** (the decoys) and #129 (E2) are cited as merged in both files.
+5. **Nothing planned reads as built.** Section 3's table has a column for what exists on `main` at `e25fedb`. The threats table says E1 and E2 "once merged" and names the gaps.
+6. **Earlier approvals.** The $17.56 sits under the $25 approval of 2026-12-03 and the $0.18 under the separate Codex approval of 2026-12-04. Neither covers this study, and the $15 ceiling applies to all new spend.
+7. **The 56 minutes** now cites the start and end times in `MODEL_EVALUATION.md`.
+8. **The scratch path** with a user id and a session id is removed from `STUDY_3_DRY_RUN.md`.
+
+**Other choices in the draft, for Elad's review.**
+- **A pilot and a go rule** as in Studies 1 and 2, inside the cap.
+- **E5 is not a start blocker.** The reconciliation needs the run's own usage export, so it follows the run.
+- **The cap stays at the ledger's conservative prices,** because that is what the ledger can enforce.
+
+**Dry run (no cost).** On `main` at `44cd233`, macOS, Python 3.12.12, hidden manifest `f1fb1e8c…`, seed `20261206`, mocked provider:
+
+```bash
+uv run --offline --no-sync python -m scripts.run_model_eval ~/qa-private/manifest.json $OUT/r1 --dry-run --widths 1,3 --repetitions 1 --seed 20261206
+uv run --offline --no-sync python -m scripts.run_model_eval ~/qa-private/manifest.json $OUT/r10 --dry-run --widths 1,3 --repetitions 10 --seed 20261206
+uv run --offline --no-sync python -m scripts.run_model_eval ~/qa-private/manifest.json $OUT/r10b --dry-run --widths 1,3 --repetitions 10 --seed 20261206 --run-cap-usd 10.00
+```
+
+- **One repetition:** 42 trials in 3 min 48 s. 20 of 21 trials reliable in each arm, no infrastructure failure, no clean trial with a finding. The one failure per arm is `invalid_report_evidence` from the mock's fixed Cart script, as in Study 1's dry run.
+- **Ten repetitions, first try.** The command left `--run-cap-usd` at its default of $1.00, and the mock's usage for 420 trials needs $4.62. That was a mistake in the command. The ledger refused the next hold in trial 88, at $0.958. The runner then ran the other 333 trials with every journey refused, and recorded them as unreliable trials of the model. That is gap G17: Study 3 needs a halt and a "not run" state there.
+- **Ten repetitions, with `--run-cap-usd 10.00`:** 420 trials in 37 min 12 s, 10 per scenario per arm. 200 of 210 trials reliable in each arm, the other 10 again `invalid_report_evidence`. No infrastructure failure, no worker over its share, 0 of 90 clean trials with a finding in each arm.
+- **What it showed about credit.** The mock's single Cart claim was credited with all five Cart defects, 10 of 10 trials each, in both arms. That is journey-level credit, and it is why the runner must move to `replay_assertion` before the study.
+- **Receipts.** In the session's scratch directory, outside the repository, not committed. Studies 1 and 2 kept their dry-run receipts private as well.
+
+**After the merges.** While this ran, #122 (E1's properties), #126 (E3), #127 (E5) and #128 (E4) were merged, and #129 (E2) went into review. This branch was fast-forwarded to `main` at `e25fedb` and the one-repetition run was repeated there:
+- **macOS, default path:** the same counts as before, with a new fingerprint because the plans are now the blind ones.
+- **macOS, `--isolated`:** refused with `isolated_sandbox_unavailable` before any output, as #128 intends.
+- **Linux host, `--isolated`:** 42 trials in 4 min 26 s in the image `qa-codex-host:0.153.0`, offline (`--network none`), with the same counts and `"isolated": true` in `run.json`. `scripts/codex_host.sh` has no mode for this script, so the container was started by hand with the launcher's own `test` options. The image was already built, so nothing was downloaded.
+- The receipts still say `journey_oracle` on every path. The main session does that change (gap G1).
+
+Later still #129 (E2) and then #130 (E1's decoys) were merged, and this branch was merged with `main` each time, last at `92069e9`, keeping every log entry with main's first. The second merge was automatic and put main's two new entries after this one, taking this entry's closing line for one of them. Both were put right by hand, and main's log was checked to be an exact prefix of this file. The dependency table and the gap list give each item's state at `92069e9`.
+
+**After the runner PR.** #132 was merged at `5450126`, and this branch was merged with `main` once more, by hand, with main's log an exact prefix of this file. Both documents mark #132 as merged. Gaps G1, G4, G11 and G17 are closed. One more zero-cost repetition was run on macOS with `--credit-basis replay_assertion`: the mock's fixed Cart claim is credited with `cart.total_ignores_quantity` only, 1 of 12 per arm, against 5 of 12 under journey-level credit. That is check D3, on the default path and for one repetition. The full suite was not rerun after this merge, at the main session's request: the checks on #132 cover its code, and this branch adds only documents. `ruff check` and `ruff format --check` were clean.
+
+**Two facts from the main session,** recorded as reported and not checked here:
+- **The isolated path cannot use `replay_assertion` yet.** The isolated broker offers only the Cart property, so #132 makes `--isolated` refuse that basis (`isolated_replay_assertion_unsupported`). A separate PR is in progress. It is a start blocker and gap G19, and check D2 says it cannot pass until then.
+- **The mock's failures come from one scenario.** A zero-cost rehearsal of the revised grid found 10 of 100 trials per arm failing with `invalid_report_evidence`, all under `search.drops_last_result`: Cart's search step finds nothing there, and the mock's fixed script still cites a step with no evidence. The harness is right to refuse it. That matches the one failure per arm per repetition in every dry run above. A mock fix is planned after #132 (gap G13).
+
+The preregistration's budget section now says the caps are at the ledger's prices and cites `docs/USAGE_RECONCILIATION.md`: on 2026-12-04 the ledger was about three times OpenAI's bill.
+
+**Not tested.** The design in the preregistration is planned, not tested: the isolated path cannot use `replay_assertion`, the receipts lack the per-finding fields, and the real dry run (the checks D1 to D12 that remain) has not been run. No paid call was made and `var/openai-api-key` was not read. The cost figure rests on one stated assumption (300 more input tokens per request) that only the pilot can measure.
+
+**Red and green.** No code or test changed, so there is no red or green run.
+
+**Checks** (macOS, Python 3.12.12, on this branch).
+- **First commit,** on `main` at `e25fedb` plus the three documents: `uv run pytest -q --basetemp /tmp/qa-e6` gave 970 passed, 72 skipped, 1 xfailed. `ruff check`, `ruff format --check` and `mypy` were clean.
+- **After the revision, merged with `main` at `52eedab`:** `uv run pytest -q -rfE --basetemp /tmp/qa-e6b` gave 1078 passed, 72 skipped, 1 xfailed in 9 min 53 s. `uv run ruff check .`, `uv run ruff format --check .` (276 files) and `uv run mypy` (94 files) were clean.
+- **Two runs before that one are not counted.** One was still going when `main` was merged underneath it, and the next was started on the same `--basetemp` while the first ran. They reported 1 failed and 1 error. Pytest clears a base directory it is given, so each run removed the other's files. The run above was alone, on its own directory, with every failure listed by name, and had none.
+- **After the merge with `main` at `92069e9`:** `uv run pytest -q -rfE --basetemp /tmp/qa-e6c`, run alone, gave 1288 passed, 72 skipped, 1 xfailed in 11 min 40 s. `ruff check`, `ruff format --check` (276 files) and `mypy` (94 files) were clean.
+- No test reads the new documents. The dry runs were not repeated at `52eedab`; the suite's own dry-run tests passed there.
+
 ## The isolated evaluation path offers each journey's properties (Round 3, 2026-12-05)
 
 **Specification.** From the coordinating agent: Study 3 (PR #131) runs the detector isolated. #132 made `--isolated` with `replay_assertion` refuse (`isolated_replay_assertion_unsupported`), because the broker offered only the Cart total property. Make the broker offer `property_offers(journey)` on that basis, check a `report_assertion` with the in-process harness's codes, keep journey-oracle behavior unchanged, and lift the refusal.
