@@ -30,7 +30,9 @@ the command exits 2.
 
 `--isolated` (Linux with bubblewrap only) runs each journey's detector in a fresh sandbox
 with no key, no key path and no environment. This process alone reads the key and calls the
-model, through a broker that reserves each request in the ledger before sending it. Without
+model, through a broker that reserves each request in the ledger before sending it. On
+`replay_assertion` the broker offers each journey's public properties, as the in-process
+harness does. Without
 the flag, a paid run's detector is a child process that reads the key file itself.
 
 Only aggregate counts, public defect names and hashes are printed. Scenario identities stay
@@ -70,6 +72,7 @@ from src.evaluation.model_session import (
     process_worker,
 )
 from src.evaluation.runner import Arms, Budget, Experiment, TrialVerdict, run_experiment
+from src.harnesses.agent import listed_items
 from src.harnesses.live_openai import LiveOpenAIModel
 from src.harnesses.live_shop import TEST_PLANS, live_factory
 from src.harnesses.openai_model import _MODEL
@@ -173,6 +176,26 @@ def _mock_provider(credit_basis: CreditBasis = "journey_oracle") -> httpx.MockTr
         journey = by_plan[items[0]["content"]]
         done = sum(item.get("type") == "function_call" for item in items)
         name, arguments = steps[journey][done]
+        # A control that found nothing comes back without evidence (a seeded defect can do
+        # that). Stop there and cite the last action that had evidence, as a tester would.
+        results = [
+            json.loads(item["output"])
+            for item in items
+            if item.get("type") == "function_call_output"
+        ]
+        if any(not result["has_evidence"] for result in results):
+            pages = {
+                r["action_id"]: r["untrusted_observation"] for r in results if r["has_evidence"]
+            }
+            cited = max(pages, default=1)
+            name, arguments = steps[journey][-1]
+            if name == "report":
+                arguments = {"outcome": "bug_candidate", "evidence_action": cited}
+            elif arguments.get("item") in listed_items(pages.get(cited, "")):
+                arguments = {**arguments, "evidence_action": cited}
+            else:
+                # The cited page does not list the item, so no assertion about it can stand.
+                name, arguments = "report", {"outcome": "passed", "evidence_action": cited}
         return httpx.Response(
             200,
             headers={"x-request-id": f"req_{uuid4().hex}"},
@@ -454,9 +477,6 @@ async def evaluate(
     isolated: bool = False,
     credit_basis: CreditBasis = "journey_oracle",
 ) -> dict[str, object]:
-    if isolated and credit_basis == "replay_assertion":
-        # The broker offers only the Cart total property; other journeys could earn nothing.
-        raise ValueError("isolated_replay_assertion_unsupported")
     digest = manifest_hash(manifest)
     scenarios = {s.id: s.defects for s in load_manifest(manifest).scenarios}
     verdicts: list[TrialVerdict] = []
@@ -525,10 +545,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Refuse before anything is written: the isolated path never falls back to a keyed child.
     if args.isolated and not detector_sandbox_available():
         raise SystemExit("isolated_sandbox_unavailable")
-    # The broker offers only the Cart total property, so the other journeys could not commit
-    # a finding to a property and would earn nothing.
-    if args.isolated and args.credit_basis == "replay_assertion":
-        raise SystemExit("isolated_replay_assertion_unsupported")
     output = _outside_repository(args.output, "output_inside_repository")
     cap = _cap(args.run_cap_usd)
     try:
@@ -543,7 +559,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             key.chmod(0o600)
             ledger = Path(dry) / "ledger.sqlite3"
             worker: WorkerFactory | Isolated = (
-                isolated_worker(LiveOpenAIModel(key, transport=_mock_provider()))
+                isolated_worker(
+                    LiveOpenAIModel(key, transport=_mock_provider(args.credit_basis)),
+                    args.credit_basis,
+                )
                 if args.isolated
                 else _mock_worker(key, args.credit_basis)
             )
@@ -558,7 +577,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             # Isolated: this process's model is the only holder of the key. Otherwise each
             # journey's child process is given the key file's path and reads it itself.
             worker = (
-                isolated_worker(model)
+                isolated_worker(model, args.credit_basis)
                 if args.isolated
                 else process_worker(args.key_file.expanduser().resolve(), args.credit_basis)
             )

@@ -61,6 +61,68 @@ def test_the_dry_run_scores_both_arms_with_a_mock_model(tmp_path, capsys):
     assert json.loads(claims.read_text())
 
 
+@pytest.mark.parametrize("basis", ["journey_oracle", "replay_assertion"])
+def test_the_mock_cites_only_evidence_it_has_when_a_control_finds_nothing(tmp_path, capsys, basis):
+    # With the last search result dropped, Cart's find_ceramic_mug finds nothing and the
+    # controls after it come back without evidence. The mock must not cite one of those.
+    path = tmp_path / "dropped.json"
+    path.write_text(
+        Manifest(
+            version=1, scenarios=(Scenario(id="dropped", defects=("search.drops_last_result",)),)
+        ).model_dump_json()
+    )
+    code = run_model_eval.main(
+        [str(path), str(tmp_path / "out"), "--dry-run", "--seed", "5", "--credit-basis", basis]
+    )
+    summary = json.loads(capsys.readouterr()[0])
+    assert code == 0
+    for arm in summary["arms"].values():
+        assert arm["journey_failures"] == {}
+        assert arm["attempted_trials"] == arm["reliable_trials"] == 1
+
+
+def test_the_mock_script_is_unchanged_while_every_action_has_evidence():
+    import httpx
+
+    listed = True
+
+    def output(action, evidence=True):
+        page = '- row "Ceramic Mug $12.00 2"' if listed else "Nothing found"
+        body = {"action_id": action, "untrusted_observation": page, "has_evidence": evidence}
+        return {"type": "function_call_output", "call_id": f"c{action}", "output": json.dumps(body)}
+
+    def call(action):
+        return {"type": "function_call", "call_id": f"c{action}", "name": "activate"}
+
+    def reply(transport, done, evidence):
+        items = [{"role": "user", "content": run_model_eval.TEST_PLANS["cart"]}]
+        for action in range(1, done + 1):
+            items += [call(action), output(action, evidence.get(action, True))]
+        request = httpx.Request(
+            "POST", "http://mock/v1/responses", json={"model": "m", "input": items}
+        )
+        (item,) = transport.handle_request(request).json()["output"]
+        return item["name"], json.loads(item["arguments"])
+
+    plain = run_model_eval._mock_provider()
+    assert reply(plain, 1, {}) == ("activate", {"control": "add_ceramic_mug"})
+    assert reply(plain, 3, {}) == ("report", {"outcome": "bug_candidate", "evidence_action": 3})
+    # The first action without evidence ends the script, citing the last one with evidence.
+    assert reply(plain, 2, {2: False}) == (
+        "report",
+        {"outcome": "bug_candidate", "evidence_action": 1},
+    )
+    replay = run_model_eval._mock_provider("replay_assertion")
+    assert reply(replay, 3, {})[1]["evidence_action"] == 3
+    # On replay credit the same rule, if the cited page lists the item the assertion names.
+    listed = True
+    name, arguments = reply(replay, 2, {2: False})
+    assert (name, arguments["evidence_action"]) == ("report_assertion", 1)
+    # If it does not, no assertion about the item can stand, so the mock reports a pass.
+    listed = False
+    assert reply(replay, 2, {2: False}) == ("report", {"outcome": "passed", "evidence_action": 1})
+
+
 def test_a_paid_run_needs_a_key_file(tmp_path):
     with pytest.raises(SystemExit, match="key_file_missing"):
         run_model_eval.main(
@@ -280,36 +342,89 @@ def test_the_dry_run_can_credit_on_replayed_assertions(tmp_path, capsys):
         assert arm["clean_with_verified_false_positive"] == 0
 
 
-def test_isolated_mode_refuses_assertion_credit(tmp_path, monkeypatch):
-    monkeypatch.setattr(run_model_eval, "detector_sandbox_available", lambda: True)
-    with pytest.raises(SystemExit, match="isolated_replay_assertion_unsupported"):
-        run_model_eval.main(
-            [
-                str(_manifest(tmp_path)),
-                str(tmp_path / "out"),
-                "--dry-run",
-                "--isolated",
-                "--credit-basis",
-                "replay_assertion",
-            ]
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_an_isolated_run_on_assertion_credit_gives_its_broker_the_properties(
+    tmp_path, monkeypatch, dry_run
+):
+    from src.control_plane.models import JobRequest
+    from src.control_plane.store import Store
+    from src.evaluation.model_session import Isolated
+    from src.harnesses.live_shop import property_offers
+
+    if dry_run:
+        captured: dict[str, object] = {}
+
+        async def evaluate(manifest, output, **kwargs):
+            captured.update(kwargs)
+            return {"stubbed": True}
+
+        monkeypatch.setattr(run_model_eval, "detector_sandbox_available", lambda: True)
+        monkeypatch.setattr(run_model_eval, "evaluate", evaluate)
+        arguments = [str(_manifest(tmp_path)), str(tmp_path / "out"), "--dry-run"]
+        arguments += ["--isolated", "--credit-basis", "replay_assertion"]
+        assert run_model_eval.main(arguments) == 0
+    else:
+        captured, _ = _paid(
+            tmp_path, monkeypatch, "--isolated", "--credit-basis", "replay_assertion"
         )
-    assert not (tmp_path / "out").exists()
+    assert (captured["isolated"], captured["credit_basis"]) == (True, "replay_assertion")
+    factory = captured["worker"]
+    assert isinstance(factory, Isolated) and factory.credit_basis == "replay_assertion"
+    origin = "http://127.0.0.1:8001"
+    store = Store(str(tmp_path / "queue.sqlite3"))
+    worker = factory.build(store, origin, tmp_path / "d", str(tmp_path / "l"), 1, 1)
+    for journey in ("login", "search", "cart"):
+        job = store.create(
+            JobRequest(target_url=origin, authorized=True, journey=journey, timeout_seconds=120)
+        ).model_copy(update={"attempt": 1})  # as the worker sees it once claimed
+        assert worker._journey(job).assertions == property_offers(journey)
 
 
-async def test_evaluate_itself_refuses_isolated_assertion_credit(tmp_path):
-    with pytest.raises(ValueError, match="isolated_replay_assertion_unsupported"):
-        await run_model_eval.evaluate(
-            _manifest(tmp_path),
-            tmp_path / "out",
-            repetitions=1,
-            seed=1,
-            ledger=tmp_path / "ledger.sqlite3",
-            run_cap_microusd=1_000_000,
-            worker=run_model_eval._mock_worker(tmp_path / "key"),
-            live=False,
-            isolated=True,
+async def test_evaluate_credits_isolated_assertions(tmp_path):
+    # The isolated worker with its sandboxed process run in this process (macOS has no
+    # bubblewrap); tests/integration/test_isolated_model_eval.py runs it sandboxed on Linux.
+    from src.control_plane.budget import BudgetLedger
+    from src.evaluation.model_session import Isolated
+    from src.harnesses.live_openai import LiveOpenAIModel
+    from tests.harnesses.test_live_model import key_file
+    from tests.integration.test_isolated_eval_worker import InProcessWorker
+
+    model = LiveOpenAIModel(
+        key_file(tmp_path), transport=run_model_eval._mock_provider("replay_assertion")
+    )
+
+    def build(store, origin, artifacts, ledger, job_cap, run_cap):
+        return InProcessWorker(
+            store=store,
+            ledger=BudgetLedger(ledger),
+            origin=origin,
+            artifacts=artifacts,
+            model=model,
+            job_cap=job_cap,
+            run_cap=run_cap,
             credit_basis="replay_assertion",
         )
+
+    summary = await run_model_eval.evaluate(
+        _manifest(tmp_path),
+        tmp_path / "out",
+        repetitions=1,
+        seed=5,
+        ledger=tmp_path / "ledger.sqlite3",
+        run_cap_microusd=1_000_000,
+        worker=Isolated(build, credit_basis="replay_assertion"),
+        live=False,
+        isolated=True,
+        credit_basis="replay_assertion",
+    )
+    assert (summary["isolated"], summary["credit_basis"]) == (True, "replay_assertion")
+    assert summary["halted"] is None
+    for arm in summary["arms"].values():
+        assert (arm["attempted_trials"], arm["reliable_trials"]) == (2, 2), arm["journey_failures"]
+        # The mock commits its Cart finding to the property the seeded defect breaks.
+        assert (arm["detected"], arm["eligible"]) == (1, 1)
+        assert arm["clean_with_verified_false_positive"] == 0
+        assert arm["journey_failures"] == {}
 
 
 def test_a_paid_run_on_assertion_credit_tells_its_worker(tmp_path, monkeypatch):

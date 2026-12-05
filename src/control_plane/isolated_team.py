@@ -477,7 +477,9 @@ class IsolatedEvaluationWorker(_IsolatedWorker):
     detector gets no key, no key path and no environment: only its code, a config naming its
     journey and limits, and one socket to the broker. The broker composes each prompt from the
     journey's test plan, reserves the call in the run's ledger before sending it and settles
-    it after, exactly as the in-process live worker does (`live_shop.live_factory`).
+    it after, exactly as the in-process live worker does (`live_shop.live_factory`). On
+    `credit_basis="replay_assertion"` it offers the journey's public properties, as that
+    worker does on the same basis.
     """
 
     detector_label: DetectorLabel | None = "AI model: OpenAI gpt-5.4-mini"
@@ -492,9 +494,12 @@ class IsolatedEvaluationWorker(_IsolatedWorker):
         model: LiveOpenAIModel,
         job_cap: int,
         run_cap: int,
+        credit_basis: str = "journey_oracle",
     ):
         if not 0 < job_cap <= run_cap:
             raise ValueError("invalid_ai_caps")
+        if credit_basis not in {"journey_oracle", "replay_assertion"}:
+            raise ValueError("invalid_credit_basis")
         super().__init__(
             "isolated-ai-model", store=store, origin=origin, artifacts=artifacts, secrets=SECRETS
         )
@@ -502,9 +507,11 @@ class IsolatedEvaluationWorker(_IsolatedWorker):
         self._model = model
         self._job_cap = job_cap
         self._run_cap = run_cap
+        # On replay_assertion the broker offers the journey's public properties.
+        self._credit_basis = credit_basis
 
     def _journey(self, task: Job) -> IsolatedJourney:
-        journey = evaluation_journey(task.request.journey)
+        journey = evaluation_journey(task.request.journey, self._credit_basis)
         if (
             task.attempt != 1
             or task.request.target_url != self.scope.origin

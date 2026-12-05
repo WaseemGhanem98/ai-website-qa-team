@@ -225,6 +225,49 @@ def test_the_isolated_worker_gets_a_supervisor_side_model_and_no_key_path(tmp_pa
     assert str(key) not in repr(vars(worker))  # the key file path; the launch tests cover the key
 
 
+@pytest.mark.parametrize("journey", ["login", "search", "cart"])
+def test_the_isolated_worker_on_assertion_credit_offers_its_journeys_properties(tmp_path, journey):
+    from src.control_plane.models import JobRequest
+    from src.control_plane.store import Store
+    from src.evaluation.model_session import isolated_worker
+    from src.harnesses.live_openai import LiveOpenAIModel
+    from src.harnesses.live_shop import property_offers
+
+    origin = "http://127.0.0.1:8001"
+    store = Store(str(tmp_path / "queue.sqlite3"))
+    job = store.create(
+        JobRequest(target_url=origin, authorized=True, journey=journey, timeout_seconds=120)
+    ).model_copy(update={"attempt": 1})  # as the worker sees it once claimed
+    model = LiveOpenAIModel(key_file(tmp_path))
+    built = {}
+    for basis in ("journey_oracle", "replay_assertion"):
+        factory = isolated_worker(model, basis)
+        assert factory.credit_basis == basis
+        worker = factory.build(store, origin, tmp_path / "d", str(tmp_path / "l"), 1, 1)
+        built[basis] = worker._journey(job).assertions
+    assert built == {"journey_oracle": (), "replay_assertion": property_offers(journey)}
+
+
+def test_model_shop_refuses_an_isolated_worker_on_another_credit_basis(tmp_path):
+    from src.evaluation.model_session import isolated_worker
+    from src.harnesses.live_openai import LiveOpenAIModel
+
+    model = LiveOpenAIModel(key_file(tmp_path))
+    for worker_basis, shop_basis in (
+        ("journey_oracle", "replay_assertion"),
+        ("replay_assertion", "journey_oracle"),
+    ):
+        with pytest.raises(ValueError, match="credit_basis_mismatch"):
+            model_shop(
+                tmp_path / "scratch",
+                ledger=tmp_path / "ledger.sqlite3",
+                run_cap_microusd=1_000_000,
+                worker=isolated_worker(model, worker_basis),
+                log=[],
+                credit_basis=shop_basis,
+            )
+
+
 async def test_a_refusal_at_the_run_cap_is_flagged_for_the_runner(tmp_path):
     # The worker's share is ample, the run's cap is not. Cart's four calls settle 4,000 of
     # the run's 46,000, leaving 42,000: less than the 42,240 one call reserves, so Search is

@@ -13,6 +13,7 @@ from src.harnesses.contracts import (
     ModelCall,
     Observation,
     Pricing,
+    PropertyOffer,
     Strict,
 )
 
@@ -34,7 +35,9 @@ class DetectorConfig(Strict):
     origin: str = Field(max_length=200)
     objective: str = Field(min_length=1, max_length=500)
     controls: tuple[str, ...] = Field(min_length=1, max_length=16)
-    assertions: tuple[str, ...] = Field(max_length=4)
+    # The supervisor's offers: the bare Cart name, or the journey's catalog entries as data.
+    # The harness validates each again (agent.offered) before the model sees it.
+    assertions: tuple[PropertyOffer | str, ...] = Field(max_length=8)
     turns: int = Field(ge=1, le=MAX_ISOLATED_TURNS)
     actions: int = Field(ge=1, le=MAX_ISOLATED_TURNS - 1)
     seconds: float = Field(gt=0, le=120)

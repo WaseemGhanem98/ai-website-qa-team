@@ -93,15 +93,21 @@ class JourneyRecord:
 class Isolated:
     """A factory for the isolated path. Its worker is bound to the worker's own job store,
     which its broker checks before and after every call and action:
-    (store, origin, artifacts, ledger, job cap, run cap) -> a worker for one journey's job."""
+    (store, origin, artifacts, ledger, job cap, run cap) -> a worker for one journey's job.
+    `credit_basis` is the basis its broker offers properties for; `model_shop` checks it
+    against the basis it verifies on."""
 
     build: Callable[[Store, str, Path, str, int, int], Worker]
+    credit_basis: CreditBasis = "journey_oracle"
 
 
-def isolated_worker(model: LiveOpenAIModel) -> Isolated:
+def isolated_worker(
+    model: LiveOpenAIModel, credit_basis: CreditBasis = "journey_oracle"
+) -> Isolated:
     """The isolated worker: the detector runs under bubblewrap with no key, no key path and
     no environment. Only `model`, built in this supervisor process, holds the key, and the
-    broker reserves each of its calls in the run's ledger before sending it. Linux only."""
+    broker reserves each of its calls in the run's ledger before sending it. Linux only.
+    On `replay_assertion` the broker offers each journey's public properties."""
 
     def build(
         store: Store, origin: str, artifacts: Path, ledger: str, job_cap: int, run_cap: int
@@ -114,9 +120,10 @@ def isolated_worker(model: LiveOpenAIModel) -> Isolated:
             model=model,
             job_cap=job_cap,
             run_cap=run_cap,
+            credit_basis=credit_basis,
         )
 
-    return Isolated(build)
+    return Isolated(build, credit_basis)
 
 
 def process_worker(key_file: Path, credit_basis: CreditBasis = "journey_oracle") -> WorkerFactory:
@@ -157,6 +164,10 @@ def model_shop(
     (`benchmark.shop.assertions`) instead of every oracle of its journey."""
     if run_cap_microusd <= 0:
         raise ValueError("invalid_run_cap")
+    # An isolated broker offering no properties could earn nothing on replay_assertion, and
+    # one offering them would be scored on the other basis. Either way, refuse.
+    if isinstance(worker, Isolated) and worker.credit_basis != credit_basis:
+        raise ValueError("credit_basis_mismatch")
     scratch.mkdir(parents=True, exist_ok=True)
 
     @asynccontextmanager
