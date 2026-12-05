@@ -463,9 +463,91 @@ def test_a_run_cap_too_small_for_one_call_halts_before_scoring_anything(tmp_path
     )
     summary = json.loads(capsys.readouterr()[0])
     assert code == 2
-    assert summary["halted"] == {"reason": "spend_cap", "match_group": 1}
+    assert summary["halted"] == {
+        "reason": "spend_cap",
+        "rule": "R1",
+        "repetition": 1,
+        "match_group": 1,
+    }
     assert summary["label"].startswith("HALTED at the run's spend cap")
     for arm in summary["arms"].values():
         assert arm["attempted_trials"] == 0
         assert arm["voided_trials"] + arm["not_run_trials"] == 2
         assert arm["detected"] == 0
+
+
+def test_a_planted_projected_overrun_halts_the_dry_run_at_the_first_boundary(tmp_path, capsys):
+    # Check D8 through the command: the pilot spent $0.99 of a $1.00 cap, so any study spend
+    # projects past the cap (rule R2). The run stops after repetition one and exits 2.
+    arguments = [str(_manifest(tmp_path)), str(tmp_path / "out"), "--dry-run", "--seed", "5"]
+    arguments += ["--repetitions", "2", "--run-cap-usd", "1.00", "--pilot-spend-usd", "0.99"]
+    code = run_model_eval.main(arguments)
+    summary = json.loads(capsys.readouterr()[0])
+    assert code == 2
+    halted = summary["halted"]
+    assert (halted["reason"], halted["rule"], halted["repetition"]) == ("stop_rule", "R2", 1)
+    assert halted["detail"]["run_cap_microusd"] == 1_000_000
+    assert summary["label"].startswith("HALTED by stop rule R2 after repetition 1")
+    for arm in summary["arms"].values():
+        assert (arm["attempted_trials"], arm["voided_trials"], arm["not_run_trials"]) == (2, 0, 2)
+
+
+def test_without_a_pilot_spend_the_same_run_finishes(tmp_path, capsys):
+    arguments = [str(_manifest(tmp_path)), str(tmp_path / "out"), "--dry-run", "--seed", "5"]
+    arguments += ["--repetitions", "2", "--run-cap-usd", "1.00"]
+    assert run_model_eval.main(arguments) == 0
+    summary = json.loads(capsys.readouterr()[0])
+    assert summary["halted"] is None
+    for arm in summary["arms"].values():
+        assert (arm["attempted_trials"], arm["not_run_trials"]) == (4, 0)
+
+
+@pytest.mark.parametrize("spend", ["-0.01", "nan", "15.01", "abc"])
+def test_the_pilot_spend_must_be_a_bounded_amount(tmp_path, spend):
+    arguments = [str(_manifest(tmp_path)), str(tmp_path / "out"), "--dry-run"]
+    with pytest.raises(SystemExit, match="invalid_pilot_spend"):
+        run_model_eval.main([*arguments, "--pilot-spend-usd", spend])
+
+
+def test_a_malformed_image_digest_is_refused_before_anything_runs(tmp_path):
+    out = tmp_path / "out"
+    arguments = [str(_manifest(tmp_path)), str(out), "--dry-run", "--image-digest", "latest"]
+    with pytest.raises(SystemExit, match="invalid_image_digest"):
+        run_model_eval.main(arguments)
+    assert not out.exists()
+
+
+def test_the_dry_run_records_its_pins_times_and_precision_counts(tmp_path, capsys):
+    from src.evaluation.pins import study_pins
+
+    digest = "sha256:" + "ab" * 32
+    out = tmp_path / "out"
+    arguments = [str(_manifest(tmp_path)), str(out), "--dry-run", "--seed", "5"]
+    assert run_model_eval.main([*arguments, "--image-digest", digest]) == 0
+    capsys.readouterr()
+    (run_json,) = out.glob("*/run.json")
+    run = json.loads(run_json.read_text())
+    assert run["pins"] == study_pins(digest)
+    assert run["started_utc"].endswith("+00:00") and run["finished_utc"].endswith("+00:00")
+    assert run["started_utc"] <= run["finished_utc"]
+    analysis = json.loads((run_json.parent / "analysis.json").read_text())
+    assert (analysis["pins"], analysis["started_utc"], analysis["finished_utc"]) == (
+        run["pins"],
+        run["started_utc"],
+        run["finished_utc"],
+    )
+    # G15: the scorer's precision counts per arm, as Studies 1 and 2 committed them.
+    runner = json.loads((run_json.parent / "summary.json").read_text())["arms"]
+    keys = {
+        "candidates",
+        "correct_unique",
+        "post_gate_precision",
+        "reproduced",
+        "reproduction_rate",
+        "unique_reported",
+    }
+    for name, arm in analysis["arms"].items():
+        assert arm["runner_metrics"] == {key: runner[name]["metrics"][key] for key in keys}
+        # The seeded Cart finding is published and correct; the clean shop's is dropped.
+        counts = arm["runner_metrics"]
+        assert (counts["unique_reported"], counts["correct_unique"]) == (1, 1)

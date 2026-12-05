@@ -536,7 +536,12 @@ async def test_a_spend_cap_refusal_halts_the_run_and_voids_its_match_group(tmp_p
     )
 
     assert len(started) == 4  # nothing runs after the refusal
-    assert run["halted"] == {"reason": "spend_cap", "match_group": 2}
+    assert run["halted"] == {
+        "reason": "spend_cap",
+        "rule": "R1",
+        "repetition": 1,
+        "match_group": 2,
+    }
     for arm in run["arms"].values():
         # Match group one counts; the half-run group two is void; groups three and four never ran.
         assert (arm["attempted_trials"], arm["voided_trials"], arm["not_run_trials"]) == (1, 1, 2)
@@ -569,3 +574,175 @@ async def test_a_run_that_finishes_records_no_halt(tmp_path):
     assert run["halted"] is None
     arm = run["arms"]["agents-1"]
     assert (arm["attempted_trials"], arm["voided_trials"], arm["not_run_trials"]) == (2, 0, 0)
+
+
+# --- stop rules at a repetition boundary (G12, check D8) ---------------------------------
+
+
+def planted(fault):
+    """Every trial of the first repetition fails as `fault` says; later ones are healthy."""
+    started = []
+
+    @asynccontextmanager
+    async def prepare(scenario):
+        started.append(scenario.id)
+        first = len(started) <= 4  # two scenarios x two arms per repetition
+
+        async def execute(task):
+            if first and fault == "infrastructure":
+                return WorkerReceipt("infrastructure_failure", cost_microusd=1)
+            if fault == "unreliable":
+                return WorkerReceipt("behavioral_failure", cost_microusd=1)
+            return WorkerReceipt(
+                "completed",
+                objectives=("cart",),
+                reports=(fixture_report(verified=scenario.id == "seeded"),),
+                cost_microusd=40 if fault == "spend" else 1,
+                uncertain_microusd=1 if fault == "uncertain" else 0,
+            )
+
+        yield execute
+
+    return prepare, started
+
+
+@pytest.mark.parametrize(
+    ("fault", "rule", "repetition"),
+    [
+        ("spend", "R2", 1),
+        ("infrastructure", "R4", 1),
+        ("unreliable", "R5", 2),
+        ("uncertain", "R6", 1),
+    ],
+)
+async def test_a_planted_failure_halts_the_run_at_a_repetition_boundary(
+    tmp_path, fault, rule, repetition
+):
+    from src.evaluation.stop_rules import StopRules
+
+    prepare, started = planted(fault)
+    seen = []
+    experiment = plan(tmp_path, repetitions=3, arms=Arms(widths=(1, 3)))
+    # Planned: 3 repetitions x 2 scenarios x 2 arms = 12 trials. At 40 per worker the first
+    # repetition costs 2 x 40 + 2 x 120 = 320 over 4 trials, projected to 960, above the cap
+    # of 900. Every other plant spends 1 per worker, projected to 24.
+    run = await run_experiment(
+        experiment,
+        prepare,
+        tmp_path / "out",
+        on_trial=seen.append,
+        at_boundary=StopRules(run_cap_microusd=900),
+    )
+    assert run["halted"]["reason"] == "stop_rule"
+    assert (run["halted"]["rule"], run["halted"]["repetition"]) == (rule, repetition)
+    assert len(started) == 4 * repetition  # nothing runs after the boundary
+    for arm in run["arms"].values():
+        assert arm["attempted_trials"] == 2 * repetition
+        assert arm["voided_trials"] == 0  # a boundary falls between match groups
+        assert arm["not_run_trials"] == 2 * (3 - repetition)
+    assert len(seen) == 4 * repetition  # every finished match group still counts
+    trials = [json.loads(p.read_text()) for p in (tmp_path / "out").glob("*/trial-*.json")]
+    assert len(trials) == 4 * repetition and not any(trial["voided"] for trial in trials)
+    (summary,) = (tmp_path / "out").glob("*/summary.json")
+    assert json.loads(summary.read_text())["halted"] == run["halted"]
+
+
+async def test_the_boundary_hook_sees_the_committed_counts_and_not_the_last_repetition(tmp_path):
+    prepare, _ = planted("uncertain")
+    boundaries = []
+
+    def watch(boundary):
+        boundaries.append(boundary)
+        return None
+
+    run = await run_experiment(
+        plan(tmp_path, repetitions=3, arms=Arms(widths=(1, 3))),
+        prepare,
+        tmp_path / "out",
+        at_boundary=watch,
+    )
+    assert run["halted"] is None
+    # After repetitions one and two; after the last there is nothing left to halt.
+    assert [b.repetition for b in boundaries] == [1, 2]
+    assert all(b.planned_trials == 12 for b in boundaries)
+    first, second = boundaries
+    assert first.arms["agents-1"].attempted == 2 and second.arms["agents-1"].attempted == 4
+    assert first.arms["agents-3"].cost_microusd == 6  # two trials of three workers
+    assert first.arms["agents-3"].uncertain_microusd == 6
+    assert first.arms["agents-1"].reliable == 2 and first.arms["agents-1"].infrastructure == 0
+
+
+async def test_a_spend_cap_halt_skips_the_boundary_check(tmp_path):
+    called = []
+
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            return WorkerReceipt("behavioral_failure")
+
+        yield execute
+
+    run = await run_experiment(
+        plan(tmp_path, repetitions=2, arms=Arms(widths=(1,))),
+        prepare,
+        tmp_path / "out",
+        spend_cap_hit=lambda: True,
+        at_boundary=lambda boundary: called.append(boundary),
+    )
+    assert run["halted"]["rule"] == "R1" and called == []
+
+
+# --- pins and times in run.json (G14) ---------------------------------------------------
+
+
+async def test_run_json_records_the_pins_and_the_utc_start_and_end(tmp_path):
+    from datetime import UTC, datetime
+
+    times = iter(
+        [datetime(2026, 12, 6, 9, 0, tzinfo=UTC), datetime(2026, 12, 6, 10, 30, tzinfo=UTC)]
+    )
+    pins = {"git_commit": "c" * 40, "image_digest": "sha256:" + "d" * 64}
+
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            return WorkerReceipt(
+                "completed", objectives=("cart",), reports=(fixture_report(verified=False),)
+            )
+
+        yield execute
+
+    run = await run_experiment(
+        plan(tmp_path, repetitions=1, arms=Arms(widths=(1,))),
+        prepare,
+        tmp_path / "out",
+        pins=pins,
+        clock=lambda: next(times),
+    )
+    (saved,) = (tmp_path / "out").glob("*/run.json")
+    recorded = json.loads(saved.read_text())
+    assert recorded["pins"] == pins
+    assert recorded["started_utc"] == "2026-12-06T09:00:00+00:00"
+    assert recorded["finished_utc"] == "2026-12-06T10:30:00+00:00"
+    assert len(recorded["manifest_sha256"]) == 64
+    assert (run["started_utc"], run["finished_utc"], run["pins"]) == (
+        recorded["started_utc"],
+        recorded["finished_utc"],
+        pins,
+    )
+
+
+async def test_a_naive_clock_is_refused(tmp_path):
+    from datetime import datetime
+
+    @asynccontextmanager
+    async def prepare(scenario):
+        yield None
+
+    with pytest.raises(ValueError, match="clock_not_utc"):
+        await run_experiment(
+            plan(tmp_path, repetitions=1),
+            prepare,
+            tmp_path / "out",
+            clock=lambda: datetime(2026, 12, 6, 9, 0),
+        )

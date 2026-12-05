@@ -3529,3 +3529,28 @@ The preregistration's budget section now says the caps are at the ledger's price
 **After #131 merged.** main was merged in, with every log entry kept and main's first. In `docs/STUDY_3_PREREGISTRATION.md` and `docs/STUDY_3_DRY_RUN.md` the isolated broker's property offers (gap G19, the dependency table, D2) are marked as delivered by #133, still open. G13 is marked partly closed by the mock fix. On the merged tree before #131 (#131 changed docs only), the full macOS checks gave: 1346 passed, 74 skipped, 1 xfailed; ruff, format and mypy clean.
 
 **Human review.** None yet.
+
+## Study 3 run rules: stop rules at a repetition boundary, pins and precision counts (Round 3, 2026-12-05)
+
+**Specification.** From the coordinating agent: close gaps G12, G14 and G15 of `docs/STUDY_3_DRY_RUN.md`, test-first, on a branch from #133's head. G12: check stop rules R2, R4, R5 and R6 at each repetition boundary as the preregistration defines them, through a hook in the runner; a rule that fires halts like R1. G14: `run.json` records the commit, the hashes of the plans, controls and property catalog, an image digest when given, and the UTC start and end. G15: `analysis.json` carries the scorer's precision counts per arm as `runner_metrics`. No paid call, loopback only.
+
+**Changes.**
+- `run_experiment(at_boundary=...)` is asked after every repetition but the last, with each arm's committed counts (`Boundary`, `ArmProgress`). A `Halt` ends the run: `halted` is `{"reason": "stop_rule", "rule", "repetition", "detail"}`, nothing is voided, and later trials are `not_run`. An R1 halt now also records `"rule": "R1"` and its repetition.
+- `src/evaluation/stop_rules.py`: `StopRules(run_cap_microusd, pilot_spend_microusd)` checks R2, R4, R5 and R6 in that order, in whole micro-dollars and whole trials. A value exactly at a threshold holds. Spend is settled plus uncertain (as S8). R2 projects over the run's planned trials. R5 starts at the second boundary.
+- `src/evaluation/pins.py`: `git_commit`, `git_dirty` (null without git), `plans_sha256` (the digest `test_blind_plans.py` pins), sha256 of the bytes of `benchmark/shop/controls.py` and `benchmark/shop/properties.py`, and `image_digest`. The image digest is given with `--image-digest sha256:<64 hex>` rather than read from the environment, because a container cannot read its own image digest.
+- `run.json` records `pins`, `started_utc` and `finished_utc` (rewritten at the end). A clock that is not UTC is refused.
+- `scripts/run_model_eval.py`: `evaluate` passes the stop rules and the pins. New flags `--pilot-spend-usd` (0 to $15) and `--image-digest`. `_analyse` adds `runner_metrics` per arm (`candidates`, `correct_unique`, `post_gate_precision`, `reproduced`, `reproduction_rate`, `unique_reported`, as in Studies 1 and 2), the pins and times, and a label for a stop-rule halt. The mock was not touched.
+- Docs: G12, G14 and G15 marked closed by this PR in `docs/STUDY_3_DRY_RUN.md`. The preregistration's pins, dependency rows, D2 and D8 say how the values are recorded, and a paragraph under the stop rules says how the runner checks them.
+
+**Red.** `uv run pytest -q --basetemp /tmp/qa-s3a --continue-on-collection-errors tests/evaluation/test_stop_rules.py tests/evaluation/test_pins.py tests/evaluation/test_runner.py tests/evaluation/test_run_model_eval.py`: 18 failed, 51 passed, 2 errors.
+- Collection errors: `test_stop_rules.py` (no `ArmProgress` in the runner) and `test_pins.py` (no `src.evaluation.pins`).
+- `test_runner.py`: `test_a_spend_cap_refusal_halts_the_run_and_voids_its_match_group[refusal|timeout]` (no `rule` or `repetition` in `halted`), `test_a_planted_failure_halts_the_run_at_a_repetition_boundary[spend-R2-1|infrastructure-R4-1|unreliable-R5-2|uncertain-R6-1]`, `test_the_boundary_hook_sees_the_committed_counts_and_not_the_last_repetition`, `test_a_spend_cap_halt_skips_the_boundary_check`, `test_run_json_records_the_pins_and_the_utc_start_and_end`, `test_a_naive_clock_is_refused`.
+- `test_run_model_eval.py`: `test_a_run_cap_too_small_for_one_call_halts_before_scoring_anything`, `test_a_planted_projected_overrun_halts_the_dry_run_at_the_first_boundary`, `test_the_pilot_spend_must_be_a_bounded_amount[-0.01|nan|15.01|abc]`, `test_a_malformed_image_digest_is_refused_before_anything_runs`, `test_the_dry_run_records_its_pins_times_and_precision_counts`.
+
+**Green.** The same four files: 99 passed.
+
+**Mutation check.** 33 mutants, all killed by the targeted tests. Rules: each of R2, R4, R5 and R6 removed; each threshold moved by one step (`<=` to `<`, `>` to `>=`, 30% to 40%, R5 from the first boundary); R2 without the pilot, without uncertain spend, or projected over trials so far; R6 over settled spend only. Runner: the hook never asked, asked after the last repetition, its halt ignored, or given empty counts; R1 without its repetition. Pins: no commit, dirty always false, plans hashed differently, controls and catalog swapped either way, image digest dropped or checked by prefix only; no pins, no end time, or no UTC check in `run.json`. Script: no pilot spend, no rules, no image digest, `correct_unique` dropped, no times in `analysis.json`, pilot spend unbounded.
+
+**Not run.** No paid call. No run on the Linux host: the full-grid dry run (D1 to D12) is still to do. R3 and R7 are not checked by the runner.
+
+**Human review.** None yet.
