@@ -99,6 +99,36 @@ PUBLIC_PROPERTIES: tuple[PublicProperty, ...] = (
         (),
         "Applying the discount code reduces the total by that code's discount and no more.",
     ),
+    PublicProperty(
+        "login.signed_out_account_shows_login",
+        "login",
+        (),
+        "Opening the account page while signed out shows the login page.",
+    ),
+    PublicProperty(
+        "search.results_show_prices",
+        "search",
+        (),
+        "Every product in the search results shows its price.",
+    ),
+    PublicProperty(
+        "search.query_kept_in_box",
+        "search",
+        (),
+        "After a search, the search box still holds the query you submitted.",
+    ),
+    PublicProperty(
+        "cart.prices_match_catalog",
+        "cart",
+        (),
+        "Each line in the cart shows the listed price of its product.",
+    ),
+    PublicProperty(
+        "cart.item_count_matches_quantities",
+        "cart",
+        (),
+        "The item count at the top of the page equals the sum of the quantities in the cart.",
+    ),
 )
 
 
