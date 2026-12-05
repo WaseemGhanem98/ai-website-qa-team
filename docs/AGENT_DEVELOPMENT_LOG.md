@@ -2636,6 +2636,20 @@ The earlier findings, from "Review of #113, and uncompressed provider replies":
 
 **Human review.** None yet. Elad reviews this change, including the security parts, not Waseem.
 
+## Round 3 task 1: Codex broker reservation diagnostics (2026-12-04, Waseem, Codex)
+
+**Integration.** Verified that #120 was open at `3391ec42ee4bce606d5496d3d6ad8b6950be14a1` and both head checks had passed ([pull request CI](https://github.com/WaseemGhanem98/ai-website-qa-team/actions/runs/47419886359), [push CI](https://github.com/WaseemGhanem98/ai-website-qa-team/actions/runs/47419883275)). Ran `gh pr merge 120 --merge --match-head-commit 3391ec42ee4bce606d5496d3d6ad8b6950be14a1` and verified GitHub reported merge commit `59cb58340da7e873c9cae10d5100b0ab94c7ce67`. Follow-ups branch from that main commit. [Post-merge main CI](https://github.com/WaseemGhanem98/ai-website-qa-team/actions/runs/47433344683).
+
+**Specification.** Unexpected reservation failures need a fixed supervisor-side code without a provider request, a new ledger hold or disclosure of exception text. Genuine request-policy refusals keep their codes.
+
+**Red.** `uv run --offline pytest -q tests/harnesses/test_codex_cli.py -k 'failed_reservation or outside_policy' --basetemp /tmp/qa-r3-broker-red` on Linux x86-64, Python 3.12.12. `test_broker_reports_a_failed_reservation_as_an_internal_error` failed with `cli_protocol_denied` after the SQLite exception escaped the broker. The three policy cases passed.
+
+**Green.** The scoped reservation exception handler closes the broker and reports `broker_budget_failed` as a worker diagnostic and a plain-language job explanation. Provider HTTP calls and holds remained zero in the fault test. `uv run --offline pytest -q tests/harnesses/test_codex_cli.py tests/frontend/test_web_errors.py tests/integration/test_codex_cli_conformance.py tests/control_plane/test_sandbox_portability.py --basetemp /tmp/q-r3a` gave 55 passed and 4 skipped. The skipped cases require the pinned Codex binary on the test host. Ruff check, Ruff format check and mypy passed.
+
+**Mutations.** In a temporary checkout, all six original protections and the new reservation diagnostic each failed their selected guard when independently removed. The first five used #120's broker tests. Closing after a report used the local `test_broker_refuses_a_wrong_token_and_a_finished_attempt_without_spending`, which now calls `CodexSession.finish()`. Rerunning that mutation through the real Codex conformance test still requires the ARM64 image. The new reservation regression caught removal of its diagnostic handler.
+
+**Review and environment.** Used the available gstack plan and review guidance and ran the AGENTS.md checks directly. The full Codex gstack setup and a standalone verify skill were unavailable. Self-review followed the diagnostic through session, control plane and web and checked the provider-send ordering. Human review pending. Current evidence is from Linux x86-64 and a scripted provider. macOS and the pinned Codex ARM64 image remain to be verified.
+
 ## Architecture and Codex harness diagrams (2026-12-04)
 
 **Specification.** Elad asked for the harness and architecture diagrams to be "clear and elaborated, eye catchy".
@@ -2655,3 +2669,25 @@ The earlier findings, from "Review of #113, and uncompressed provider replies":
 **Check.** Both diagrams were rendered with Mermaid 11 in a local page: no parse errors. The layout was then fixed after a look at the render. In the first version Mermaid ignored the subgraph directions, so the system diagram now relies on the edges for its layers. No code changed. No test reads these files.
 
 **Human review.** None yet.
+
+## Round 3 handoff: close the evaluation's weak spots (2026-12-04)
+
+**Specification.** Asked how the agents are evaluated, Elad was given the evaluation's weak spots: journey-level credit, tuned plans, three repetitions against the instructor's ten, no isolated launch or spend reconciliation, and no Codex CLI in the numbers. He answered "No weak spots - work on all". He then said Waseem would work on it too, and finally "Make sure we do 90% of the work and Waseem does the last 10%".
+
+**Change.** `docs/handoffs/round-3-evaluation-gaps.md` maps each weak spot to its fix:
+- **Elad's side, E1 to E6:** assertions for every journey, blind plans, the isolated path, reconciliation, and Study 3 at ten repetitions.
+- **Waseem, three small tasks in his own code:**
+  1. A clear code for broker-internal errors in the Codex worker, found in #120's dry run.
+  2. Three Linux-host test failures that also happen on main: two startup tests and one dry run.
+  3. His own #12 reflection.
+
+`docs/handoffs/README.md` points to it. Docs only, no code.
+
+**Before publishing.** Elad said "Prep the handoff for Waseem". The handoff was then checked against the code and brought up to date:
+- The cited names exist: `ResponsesBroker._handle` maps any exception that isn't a `cli_*` code to `cli_protocol_denied` at line 357, and the `Diagnostic` enum, `frontend/web/job_errors.py` and the plain-explanation test are all present.
+- It now says how to build and test in the container, and that Waseem gives his own go-ahead for the image's downloads on his machine.
+- It says no task needs a paid call or the key, asks for each PR by 2026-12-09, and gives the status of E1 to E6.
+- Elad then said "tell waseem its his job to run CI on 120 to make sure its good". The handoff now opens Waseem's part with that check. It covers GitHub CI on #120's last commit and on main, the sandbox tests in the Linux container (they skip on GitHub's runners) and the four checks on macOS. Any failure gets fixed in Waseem's own PR, and the results go in a comment on #120.
+- Elad then said Waseem takes over the check that was still running on #120. At 20:45 UTC one of the two checks on `3391ec4` had passed and the other was still running. Branch protection had refused Elad's merge, and his admin merge too, while a required check ran. Elad's agent stopped its own wait. The handoff now tells Waseem to merge #120 on green, pinned to `3391ec4`, before #121. Elad has already approved that merge.
+
+**Human review.** None yet. Elad reviews it.
