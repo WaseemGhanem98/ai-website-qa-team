@@ -340,7 +340,8 @@ async def test_the_total_cap_counts_spend_across_checks(tmp_path):
     assert len(sent) == 4
     trace = tmp_path / "detector" / second.id / str(second.attempt) / "agent.jsonl"
     last = json.loads(trace.read_text().splitlines()[-1])
-    assert (last["event"], last["code"]) == ("failed", "insufficient_budget")
+    # The second job's own cap had room; the run's total refused it.
+    assert (last["event"], last["code"]) == ("failed", "run_budget_insufficient")
 
 
 # --- API, launcher and web --------------------------------------------------------------

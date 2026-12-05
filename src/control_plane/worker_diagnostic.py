@@ -23,6 +23,7 @@ class Diagnostic(StrEnum):
     PROVIDER_RESPONSE_TOO_LARGE = "provider_response_too_large"
     PROVIDER_REQUEST_ID_INVALID = "invalid_provider_request_id"
     INSUFFICIENT_BUDGET = "insufficient_budget"
+    RUN_BUDGET_INSUFFICIENT = "run_budget_insufficient"
     COST_BUDGET_EXHAUSTED = "cost_budget_exhausted"
     BROKER_BUDGET_FAILED = "broker_budget_failed"
     MODEL_REQUEST_TOO_LARGE = "model_request_too_large"

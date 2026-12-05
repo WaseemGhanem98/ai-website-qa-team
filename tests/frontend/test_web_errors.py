@@ -31,6 +31,7 @@ HARNESS_CODES = (
     "provider_response_too_large",
     "invalid_provider_request_id",
     "insufficient_budget",
+    "run_budget_insufficient",
     "cost_budget_exhausted",
     "model_request_too_large",
 )
