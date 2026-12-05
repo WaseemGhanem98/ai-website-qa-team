@@ -12,6 +12,14 @@
 
 A verified finding detects a seeded defect when its gate-assigned `oracle_id` equals that defect's catalog oracle. Findings are deduplicated by oracle within a scenario. A verified oracle with no active defect behind it is an incorrect report. A defect counts as eligible only when its journey was run. Unknown oracles, findings outside the scored journeys, and malformed reports raise `ScoringError` rather than being silently skipped.
 
+**Decoys.** A decoy property (`docs/VERIFICATION.md`) maps to a `decoy.<property>` oracle id that no seeded defect uses. A verified finding with a decoy oracle is an incorrect report for the journey of that finding:
+- it's listed in `incorrect_oracles` and counted in `unique_reported`, so it lowers `post_gate_precision`;
+- it's never in `detected`, so it can't raise recall;
+- on a clean scenario it's a clean false positive;
+- its journey must be one of the scored journeys, or scoring raises `journey_not_scored`.
+
+Only the five listed decoy ids count. Any other id, including one that merely starts with `decoy.`, still raises `unknown_oracle`.
+
 ## Metrics (matching `EXPERIMENT_PLAN.md`)
 
 | Field | Numerator / denominator |
@@ -39,7 +47,7 @@ The recommendation is 3 now (cheap, honest, unblocks #10) and 1 later. Changing 
 
 This follows Waseem's design in `docs/ATTRIBUTION_PROPOSAL.md`. It sits beside the legacy path rather than replacing it.
 
-- **Contract.** A candidate may carry an `Assertion`: a public property name plus the typed operands that property takes (`item`, `quantity`, or none). Every seeded defect in Login, Search and Cart has one public property; `docs/VERIFICATION.md` lists them. No oracle or defect id reaches the detector. The property-to-oracle mapping lives in `benchmark/shop/assertions.py`, on the trusted side.
+- **Contract.** A candidate may carry an `Assertion`: a public property name plus the typed operands that property takes (`item`, `quantity`, or none). Every seeded defect in Login, Search and Cart has one public property; `docs/VERIFICATION.md` lists them. Five more are decoys that no seeded defect breaks. No oracle or defect id reaches the detector. The property-to-oracle mapping lives in `benchmark/shop/assertions.py`, on the trusted side.
 - **Verifier.** `Verifier(credit_basis="replay_assertion", assertions=SHOP_ASSERTIONS)` resets the shop and replays the candidate's checked actions in a fresh context. It then probes that same page read-only. The probe never acts, so a failure that needs extra verifier actions earns nothing.
   - Credit is given only when the asserted property fails.
   - These cases are `inconclusive` with a reason, never credited:

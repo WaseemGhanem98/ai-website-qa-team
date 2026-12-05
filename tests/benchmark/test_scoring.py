@@ -97,6 +97,52 @@ def test_unknown_oracle_is_rejected():
         score_scenario(SEEDED, ["cart"], [report([finding("cart.made_up")])])
 
 
+PRICES_DECOY = "decoy.cart.prices_match_catalog"
+COUNT_DECOY = "decoy.cart.item_count_matches_quantities"
+
+
+def test_reproduced_decoy_is_an_incorrect_finding_never_a_detection():
+    score = score_scenario(SEEDED, ["cart"], [report([finding(PRICES_DECOY)])])
+    assert score.detected == () and score.missed == ("cart.total_ignores_quantity",)
+    assert score.incorrect_oracles == (PRICES_DECOY,)
+    assert (score.unique_reported, score.reproduced, score.candidates) == (1, 1, 1)
+
+
+def test_reproduced_decoy_on_a_clean_scenario_is_a_false_positive():
+    score = score_scenario(CLEAN, ["cart"], [report([finding(COUNT_DECOY)])])
+    assert score.incorrect_oracles == (COUNT_DECOY,)
+    assert score.clean and score.clean_false_positive
+
+
+def test_decoys_lower_precision_beside_a_real_detection():
+    reports = [
+        report([finding("cart.total_reflects_quantity", finding_id="f1")]),
+        report([finding(PRICES_DECOY, finding_id="f2"), finding(PRICES_DECOY, finding_id="f3")]),
+        report([finding(COUNT_DECOY, finding_id="f4")]),
+    ]
+    score = score_scenario(SEEDED, ["cart"], reports)
+    assert score.detected == ("cart.total_ignores_quantity",)
+    assert score.incorrect_oracles == (PRICES_DECOY, COUNT_DECOY)
+    assert (score.unique_reported, score.duplicates) == (3, 1)
+    summary = summarize([score])
+    assert (summary.correct_unique, summary.unique_reported) == (1, 3)
+    assert summary.recall == 1.0 and summary.post_gate_precision == pytest.approx(1 / 3)
+
+
+def test_decoy_takes_its_journey_from_the_scored_finding():
+    login_decoy = "decoy.login.signed_out_account_shows_login"
+    score = score_scenario(CLEAN, ["login"], [report([finding(login_decoy, journey="login")])])
+    assert score.incorrect_oracles == (login_decoy,)
+    with pytest.raises(ScoringError, match="journey_not_scored"):
+        score_scenario(CLEAN, ["cart"], [report([finding(login_decoy, journey="login")])])
+
+
+@pytest.mark.parametrize("oracle", ["decoy.cart.made_up", "decoy.", "cart.prices_match_catalog"])
+def test_an_oracle_that_only_looks_like_a_decoy_is_still_unknown(oracle):
+    with pytest.raises(ScoringError, match="unknown_oracle"):
+        score_scenario(SEEDED, ["cart"], [report([finding(oracle)])])
+
+
 def test_finding_outside_the_scored_journeys_is_rejected():
     with pytest.raises(ScoringError, match="journey_not_scored"):
         score_scenario(

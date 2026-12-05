@@ -14,6 +14,9 @@ navigation with no repeated query parameter, a fill or an Enter in a field named
 textbox name, or a click on a named button or link. Names must already be in the canonical form
 the page uses, because Playwright trims and collapses whitespace before it matches one exactly.
 A fill value may hold no control character, which a text field would drop or change.
+
+Five properties are decoys: each stays true under every seeded defect, so a detector that claims
+one is wrong. A decoy maps to a `decoy.` oracle id that no seeded defect uses.
 """
 
 import re
@@ -53,6 +56,21 @@ _SIGNED_IN = f"paragraph: Signed in as {USERNAME}"
 _REJECTED = "alert: Invalid username or password"
 _LEAVES_CART = frozenset({"/", "/login", "/account", "/search"})
 _LEAVE_LINKS = frozenset({"Home", "Search", "Log in", "Account"})
+# The decoys read whole lines too. A cart line must name one product throughout.
+_ITEM_ROW = re.compile(
+    r'^\s*- row "(?P<name>[^"$]+?) \$(?P<price>\d+\.\d\d) Quantity for (?P=name) '
+    r'(?P<qty>-?\d+) Update (?P=name) Remove (?P=name)":$',
+    re.M,
+)
+_ANY_ROW = re.compile(r'^\s*- row "(?!Item Price Quantity":$)', re.M)  # every row but the header
+_ITEMS = re.compile(r'^\s*- paragraph: "Items: (?P<count>-?\d+)"$', re.M)
+_LISTITEM = re.compile(r"^\s*- listitem:$", re.M)
+_LISTED = re.compile(
+    r'^\s*- listitem:\n\s*- text: (?P<label>.*)\n\s*- button "Add (?P<name>[^"]+)": Add to cart$',
+    re.M,
+)
+_BOX = re.compile(r'^\s*- textbox "Search products"(?:: (?P<value>.*))?$', re.M)
+_CATALOG = {product.name: product.cents for product in PRODUCTS}
 
 
 def _cents(price: str) -> int:
@@ -489,6 +507,118 @@ def _discount(_: Assertion, text: str, actions: Actions) -> AssertionCheck:
     return _unsure("ambiguous_state")
 
 
+# Decoys: behaviors no seeded defect breaks
+
+
+def _line(text: str, line: str) -> bool:
+    """Whether the snapshot has this whole line, at any depth."""
+    return re.search(rf"^\s*- {re.escape(line)}$", text, re.M) is not None
+
+
+def _heading(text: str, title: str) -> bool:
+    return _line(text, f'heading "{title}" [level=1]')
+
+
+def _signed_out_account(_: Assertion, text: str, actions: Actions) -> AssertionCheck:
+    if not actions or _path(actions[-1]) != "/account":
+        return _unsure("subject_not_found")
+    if any(_submits(action, "Log in") for action in actions):
+        return _unsure("subject_mismatch")  # a login could explain a signed-in page
+    signed_in = _line(text, _SIGNED_IN)
+    signed_out = _heading(text, "Log in")
+    if signed_in == signed_out:
+        return _unsure("unexpected_page")
+    observed = "Log in page" if signed_out else f"Signed in as {USERNAME}"
+    return _verdict(signed_out, "Log in page", observed)
+
+
+def _result_prices(_: Assertion, text: str, actions: Actions) -> AssertionCheck:
+    term = _search_term(actions)
+    if isinstance(term, AssertionCheck):
+        return term
+    if not _heading(text, "Search"):
+        return _unsure("unexpected_page")
+    listed = [(m["name"], m["label"]) for m in _LISTED.finditer(text)]
+    items = len(_LISTITEM.findall(text))
+    if not items:
+        return _unsure("subject_mismatch")  # nothing is listed, so no result lacks a price
+    names = [name for name, _ in listed]
+    if len(listed) != items or len(set(names)) != items or not _CATALOG.keys() >= set(names):
+        return _unsure("unexpected_page")
+    if not _line(text, f"status: {_count(items, term)}"):
+        return _unsure("count_not_shown")  # the page answered another query
+    # Each result reads "<name> <price>". Anything but a missing or different price is unclear.
+    shape = r"{}(?: \$\d+\.\d\d)?"
+    if any(not re.fullmatch(shape.format(re.escape(name)), label) for name, label in listed):
+        return _unsure("unexpected_page")
+    expected = [f"{name} {_money(_CATALOG[name])}" for name in names]
+    shown = [label for _, label in listed]
+    return _verdict(shown == expected, ", ".join(expected), ", ".join(shown))
+
+
+def _shown_value(value: str | None) -> str | None:
+    """A field's value as the snapshot shows it. Quoted values escape quotes and backslashes."""
+    if value is None:
+        return ""
+    if not value.startswith('"'):
+        return value
+    if len(value) < 2 or not value.endswith('"'):
+        return None
+    return re.sub(r"\\(.)", r"\1", value[1:-1])
+
+
+def _query_kept(_: Assertion, text: str, actions: Actions) -> AssertionCheck:
+    raw = _searched(actions)
+    if raw is None:
+        return _unsure("subject_not_found")
+    # A blank query may get an error page with no box, the snapshot trims a padded one, and the
+    # gateway redacts the fixture password. None of those says the box lost the query.
+    if not _CANONICAL.fullmatch(raw) or PASSWORD in raw:
+        return _unsure("subject_mismatch")
+    boxes = list(_BOX.finditer(text))
+    if not _heading(text, "Search") or len(boxes) != 1:
+        return _unsure("unexpected_page")
+    shown = _shown_value(boxes[0]["value"])
+    if shown is None:
+        return _unsure("unexpected_page")
+    return _verdict(shown == raw, f'Search box: "{raw}"', f'Search box: "{shown}"')
+
+
+def _cart_lines(text: str, actions: Actions) -> list[re.Match[str]] | AssertionCheck:
+    """The lines of a freshly loaded cart, each one a catalog product's row."""
+    if not actions or not _reloads_cart(actions[-1]):
+        return _unsure("subject_not_found")  # typed but unsubmitted values would show
+    if not _heading(text, "Cart"):
+        return _unsure("unexpected_page")
+    lines = list(_ITEM_ROW.finditer(text))
+    names = {m["name"] for m in lines}
+    if len(lines) != len(_ANY_ROW.findall(text)) or len(names) != len(lines):
+        return _unsure("unexpected_page")
+    if not _CATALOG.keys() >= names:
+        return _unsure("unexpected_page")
+    return lines if lines else _unsure("subject_not_found")
+
+
+def _catalog_prices(_: Assertion, text: str, actions: Actions) -> AssertionCheck:
+    lines = _cart_lines(text, actions)
+    if isinstance(lines, AssertionCheck):
+        return lines
+    expected = [f"{m['name']} {_money(_CATALOG[m['name']])}" for m in lines]
+    shown = [f"{m['name']} ${m['price']}" for m in lines]
+    return _verdict(shown == expected, ", ".join(expected), ", ".join(shown))
+
+
+def _item_count(_: Assertion, text: str, actions: Actions) -> AssertionCheck:
+    lines = _cart_lines(text, actions)
+    if isinstance(lines, AssertionCheck):
+        return lines
+    counts = _ITEMS.findall(text)
+    if len(counts) != 1:
+        return _unsure("unexpected_page")
+    quantities = sum(int(m["qty"]) for m in lines)
+    return _verdict(int(counts[0]) == quantities, f"Items: {quantities}", f"Items: {counts[0]}")
+
+
 @dataclass(frozen=True)
 class _Property:
     journey: str
@@ -537,6 +667,22 @@ _PROPERTIES: dict[str, _Property] = {
         "cart", "cart.persists_across_pages", _NONE, _persists
     ),
     "cart.discount_applied_once": _Property("cart", "cart.discount_applied_once", _NONE, _discount),
+    # Decoys. Their oracle ids are benchmark.shop.oracles.DECOY_ORACLES; none scores as a defect.
+    "login.signed_out_account_shows_login": _Property(
+        "login", "decoy.login.signed_out_account_shows_login", _NONE, _signed_out_account
+    ),
+    "search.results_show_prices": _Property(
+        "search", "decoy.search.results_show_prices", _NONE, _result_prices
+    ),
+    "search.query_kept_in_box": _Property(
+        "search", "decoy.search.query_kept_in_box", _NONE, _query_kept
+    ),
+    "cart.prices_match_catalog": _Property(
+        "cart", "decoy.cart.prices_match_catalog", _NONE, _catalog_prices
+    ),
+    "cart.item_count_matches_quantities": _Property(
+        "cart", "decoy.cart.item_count_matches_quantities", _NONE, _item_count
+    ),
 }
 
 

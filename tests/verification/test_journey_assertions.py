@@ -10,10 +10,15 @@ from pathlib import Path
 
 import pytest
 
-from benchmark.shop.assertions import SHOP_ASSERTIONS
+from benchmark.shop import oracles as shop_oracles
+from benchmark.shop.assertions import SHOP_ASSERTIONS, ShopAssertionSuite
 from benchmark.shop.defects import DEFECTS
+from benchmark.shop.manifest import Scenario
+from benchmark.shop.scoring import score_scenario
 from src.browser.gateway import ActionRequest, Gateway, Locator, Scope
-from src.verification.models import Assertion, Candidate, Journey
+from src.reporting.report import build_report
+from src.verification.gate import Gate
+from src.verification.models import Assertion, AssertionCheck, Candidate, Journey
 from src.verification.verifier import VerdictSigner
 from tests.verification.test_replay_assertion import assertion_verifier
 from tests.verification.test_verifier import JOB, PASSWORD, shop
@@ -132,9 +137,12 @@ def signer() -> VerdictSigner:
 
 
 def test_every_seeded_defect_has_exactly_one_public_property():
-    oracles = sorted(SHOP_ASSERTIONS.oracle_for(prop) for prop in SHOP_ASSERTIONS.properties())
-    assert oracles == sorted(d.oracle for d in DEFECTS.values())
-    assert set(CASES) | {"cart.line_quantity_total"} == set(SHOP_ASSERTIONS.properties())
+    oracles = [SHOP_ASSERTIONS.oracle_for(prop) for prop in SHOP_ASSERTIONS.properties()]
+    seeded = sorted(oracle for oracle in oracles if not oracle.startswith("decoy."))
+    assert seeded == sorted(d.oracle for d in DEFECTS.values())
+    assert set(CASES) | {"cart.line_quantity_total"} | set(DECOYS) == set(
+        SHOP_ASSERTIONS.properties()
+    )
 
 
 @pytest.mark.parametrize("prop", sorted(CASES))
@@ -550,3 +558,452 @@ def test_persistence_probe_does_not_credit_a_removed_item():
     assert probe("cart.keeps_items_across_pages", "- paragraph: Your cart is empty\n", steps) == (
         "subject_mismatch"
     )
+
+
+# Decoys: public properties that stay true under every seeded defect, so a claim on one is wrong.
+
+# "Mug" lists the Ceramic Mug first, so it's still there when a search defect drops the last result.
+CART_LINE = [
+    nav("/search?q=Mug"),
+    click("Add Ceramic Mug"),
+    fill("Quantity for Ceramic Mug", "3"),
+    click("Update Ceramic Mug"),
+]
+SEARCH_FORM = [nav("/search"), fill("Search products", "Mug"), click("Search")]
+
+# decoy -> (journey, steps that end on the page it describes, whatever defect is seeded)
+DECOYS: dict[str, tuple[Journey, list[ActionRequest]]] = {
+    "login.signed_out_account_shows_login": ("login", [nav("/account")]),
+    "search.results_show_prices": ("search", [nav("/search?q=Mug")]),
+    "search.query_kept_in_box": ("search", SEARCH_FORM),
+    "cart.prices_match_catalog": ("cart", CART_LINE),
+    "cart.item_count_matches_quantities": ("cart", CART_LINE),
+}
+DECOY_ORACLE_IDS = {f"decoy.{prop}" for prop in DECOYS}
+
+
+def test_decoys_are_public_properties_with_oracle_ids_no_defect_uses():
+    mapped = {prop: SHOP_ASSERTIONS.oracle_for(prop) for prop in SHOP_ASSERTIONS.properties()}
+    assert {prop for prop, oracle in mapped.items() if oracle.startswith("decoy.")} == set(DECOYS)
+    assert shop_oracles.DECOY_ORACLES == DECOY_ORACLE_IDS
+    for prop, (journey, _) in DECOYS.items():
+        assert SHOP_ASSERTIONS.supports(journey, prop)
+        assert mapped[prop] == f"decoy.{prop}"
+        assert prop in SHOP_ASSERTIONS.properties(journey)
+    # A decoy has no oracle script, so journey-level verification never runs one.
+    assert not DECOY_ORACLE_IDS & {d.oracle for d in DEFECTS.values()}
+    assert not DECOY_ORACLE_IDS & set(shop_oracles.ORACLES)
+    listed = {
+        o for j in ("login", "search", "cart") for o in shop_oracles.SHOP_ORACLES.for_journey(j)
+    }
+    assert not DECOY_ORACLE_IDS & listed
+
+
+def test_only_a_decoy_oracle_gets_the_low_severity_default():
+    for oracle in sorted(DECOY_ORACLE_IDS):
+        assert shop_oracles.SHOP_ORACLES.severity(oracle) == "low"
+    assert shop_oracles.SHOP_ORACLES.severity("cart.total_reflects_quantity") == "high"
+    for unknown in ("cart.made_up", "decoy.cart.made_up", "decoy.", "cart.prices_match_catalog"):
+        with pytest.raises(KeyError):
+            shop_oracles.SHOP_ORACLES.severity(unknown)
+
+
+EVERY_SHOP = [None, *sorted(DEFECTS)]
+
+
+@pytest.mark.parametrize("prop", sorted(DECOYS))
+@pytest.mark.parametrize("defect", EVERY_SHOP, ids=lambda d: d or "clean")
+async def test_decoy_holds_on_the_clean_shop_and_under_every_seeded_defect(
+    tmp_path, signer, defect, prop
+):
+    # This is what makes it a decoy: the claim is made and replayed on the seeded shop itself.
+    journey, steps = DECOYS[prop]
+    with shop(*([defect] if defect else [])) as (site, admin, _):
+        candidate = await run_claim(site, tmp_path, journey, steps, Assertion(property=prop))
+        verdict = await assertion_verifier(site, admin, tmp_path, signer).verify(candidate)
+    assert verdict.verdict == "not_reproduced", verdict
+    assert verdict.oracle_id is None and verdict.severity is None
+    assert verdict.expected and verdict.expected == verdict.observed
+
+
+ON_TRIGGERS = [
+    (seeded, decoy)
+    for seeded, (journey, _, _, _) in sorted(CASES.items())
+    for decoy, (decoy_journey, _) in sorted(DECOYS.items())
+    if decoy_journey == journey
+]
+
+
+@pytest.mark.parametrize(("seeded", "decoy"), ON_TRIGGERS)
+async def test_decoy_is_never_reproduced_on_the_page_a_defect_breaks(
+    tmp_path, signer, seeded, decoy
+):
+    # The steps that expose each seeded defect, on its own seeded shop, with a decoy claimed.
+    journey, _, steps, defect = CASES[seeded]
+    with shop(defect) as (site, admin, _):
+        candidate = await run_claim(site, tmp_path, journey, steps, Assertion(property=decoy))
+        verdict = await assertion_verifier(site, admin, tmp_path, signer).verify(candidate)
+    assert verdict.verdict in {"not_reproduced", "inconclusive"}, verdict
+    assert verdict.oracle_id is None
+
+
+ODD_QUERIES = [
+    "12",
+    'a: "b" #c',
+    "- x",
+    "it's",
+    "back\\slash",
+    "true",
+    "[x] {y}",
+    "& <b>",
+    "%41",
+    "null",
+    "~",
+    '"q"',
+    "'q'",
+    "#h",
+    "x:",
+    "| > @a `b`",
+    "! * ? = , a",
+]
+
+
+async def test_the_search_box_reads_back_queries_the_snapshot_has_to_quote(tmp_path):
+    prop = "search.query_kept_in_box"
+    with shop() as (site, _, _):
+        scope = Scope(origin=site, max_actions=4 * len(ODD_QUERIES))
+        async with Gateway(scope, job_id=JOB, attempt=1, artifacts=tmp_path) as browser:
+            for query in ODD_QUERIES:
+                steps = [nav("/search"), fill("Search products", query), click("Search")]
+                for step in steps:
+                    assert (await browser.perform(step)).outcome == "ok", step
+                seen = await browser.perform(ActionRequest(kind="observe"))
+                assert probe(prop, seen.text, steps) == "pass", (query, seen.text)
+
+
+async def test_a_query_the_gateway_redacts_earns_no_credit(tmp_path, signer):
+    # The observation shows "[secret:qa_password]" where the box holds the password. The action
+    # log redacts a typed or plainly written password too, so only an encoded one is replayed.
+    steps = [nav("/search?q=" + PASSWORD.replace("-", "%2D"))]
+    assertion = Assertion(property="search.query_kept_in_box")
+    with shop() as (site, admin, _):
+        candidate = await run_claim(site, tmp_path, "search", steps, assertion)
+        verdict = await assertion_verifier(site, admin, tmp_path, signer).verify(candidate)
+    assert verdict.verdict == "inconclusive" and verdict.reason == "subject_mismatch", verdict
+
+
+# Claims on the clean shop whose last page would look like a broken decoy to a careless probe.
+DECOY_DODGES: dict[str, tuple[Journey, str, list[ActionRequest]]] = {
+    "the account page after a valid login": (
+        "login",
+        "login.signed_out_account_shows_login",
+        [*VALID, nav("/account")],
+    ),
+    "a quantity typed but never submitted": (
+        "cart",
+        "cart.item_count_matches_quantities",
+        [*add("Ceramic Mug"), fill("Quantity for Ceramic Mug", "5")],
+    ),
+    "a query typed over the one searched": (
+        "search",
+        "search.query_kept_in_box",
+        [nav("/search?q=Mug"), fill("Search products", "Tee")],
+    ),
+    "a padded query the snapshot trims": (
+        "search",
+        "search.query_kept_in_box",
+        [nav("/search?q=++Mug+")],
+    ),
+}
+
+
+@pytest.mark.parametrize("dodge", sorted(DECOY_DODGES))
+async def test_a_page_that_only_looks_like_a_broken_decoy_earns_no_credit(tmp_path, signer, dodge):
+    journey, prop, steps = DECOY_DODGES[dodge]
+    with shop() as (site, admin, _):
+        candidate = await run_claim(site, tmp_path, journey, steps, Assertion(property=prop))
+        verdict = await assertion_verifier(site, admin, tmp_path, signer).verify(candidate)
+    assert verdict.verdict == "inconclusive", verdict
+    assert verdict.reason in {"subject_not_found", "subject_mismatch"}
+
+
+class _BrokenDecoy(ShopAssertionSuite):
+    """Stands in for a shop that breaks a decoy, which no seeded defect can do."""
+
+    def probe(self, assertion, page_text, actions):
+        return AssertionCheck(status="fail", expected="catalog prices", observed="another price")
+
+
+async def test_a_reproduced_decoy_is_published_as_low_and_scored_incorrect(tmp_path, signer):
+    prop = "cart.prices_match_catalog"
+    journey, steps = DECOYS[prop]
+    with shop() as (site, admin, _):
+        candidate = await run_claim(site, tmp_path, journey, steps, Assertion(property=prop))
+        verifier = assertion_verifier(site, admin, tmp_path, signer)
+        verifier.assertions = _BrokenDecoy()
+        verdict = await verifier.verify(candidate)
+    assert verdict.verdict == "reproduced", verdict
+    assert (verdict.oracle_id, verdict.severity) == (f"decoy.{prop}", "low")
+    outcome = Gate(signer, credit_basis="replay_assertion").publish(
+        candidate.job_id, [candidate], [verdict]
+    )
+    report = build_report(outcome, detector_artifacts=tmp_path / "detector")
+    assert [item.oracle_id for item in report.verified] == [f"decoy.{prop}"]
+    score = score_scenario(
+        Scenario(id="clean-cart-1", defects=()),
+        ["cart"],
+        [report.model_dump(mode="json")],
+        credit_basis="replay_assertion",
+    )
+    assert score.incorrect_oracles == (f"decoy.{prop}",) and score.detected == ()
+    assert score.clean_false_positive
+
+
+# Decoy probe rules that need no browser. The pages are cut from real snapshots.
+
+LOGIN_PAGE = (
+    '- paragraph: "Items: 0"\n- main:\n  - heading "Log in" [level=1]\n  - text: Username\n'
+    '  - textbox "Username"\n  - text: Password\n  - textbox "Password"\n  - button "Log in"\n'
+)
+OPEN_ACCOUNT = [nav("/account")]
+
+
+@pytest.mark.parametrize(
+    ("text", "actions", "expected"),
+    [
+        (LOGIN_PAGE, OPEN_ACCOUNT, "pass"),
+        (ACCOUNT, OPEN_ACCOUNT, "fail"),
+        (ACCOUNT, [nav("/"), nav("/cart"), nav("/account")], "fail"),
+        # Any login submit could explain a signed-in page, so the claim has no subject.
+        (ACCOUNT, [*VALID, nav("/account")], "subject_mismatch"),
+        (ACCOUNT, [*WRONG, nav("/account")], "subject_mismatch"),
+        (
+            ACCOUNT,
+            [*VALID[:-1], press("Enter", Locator(label="Password")), nav("/account")],
+            "subject_mismatch",
+        ),
+        (LOGIN_PAGE, [*VALID, click("Log out"), nav("/account")], "subject_mismatch"),
+        (LOGIN_PAGE, [nav("/login")], "subject_not_found"),
+        (LOGIN_PAGE, [nav("/account"), click("Log in", role="link")], "subject_not_found"),
+        (LOGIN_PAGE, [], "subject_not_found"),
+        ("- text: Something else\n", OPEN_ACCOUNT, "unexpected_page"),
+        (LOGIN_PAGE + ACCOUNT, OPEN_ACCOUNT, "unexpected_page"),
+        # Only whole lines count: a name typed into the form signs nobody in.
+        (
+            LOGIN_PAGE.replace('textbox "Username"', 'textbox "Username": Signed in as qa-user'),
+            OPEN_ACCOUNT,
+            "pass",
+        ),
+        (
+            '- main:\n  - textbox "Note": heading "Log in" [level=1]\n',
+            OPEN_ACCOUNT,
+            "unexpected_page",
+        ),
+        (ACCOUNT, [by_text("Log in"), nav("/account")], "unmodeled_action"),
+    ],
+)
+def test_signed_out_account_decoy_needs_a_replay_with_no_login(text, actions, expected):
+    assert probe("login.signed_out_account_shows_login", text, actions) == expected
+
+
+RESULTS = (
+    '- paragraph: "Items: 0"\n- main:\n  - heading "Search" [level=1]\n  - search:\n'
+    '    - text: Search products\n    - textbox "Search products": Mug\n'
+    '    - button "Search"\n  - status: 2 results for "Mug"\n  - list "Results":\n'
+    "    - listitem:\n      - text: Ceramic Mug $12.00\n"
+    '      - button "Add Ceramic Mug": Add to cart\n'
+    "    - listitem:\n      - text: Travel Mug $15.00\n"
+    '      - button "Add Travel Mug": Add to cart\n'
+)
+NO_RESULTS = (
+    '- main:\n  - heading "Search" [level=1]\n  - search:\n'
+    '    - textbox "Search products": zzz\n  - status: No products found for "zzz"\n'
+)
+SERVER_ERROR = "- text: Internal Server Error\n"
+MUG = [nav("/search?q=Mug")]
+
+
+@pytest.mark.parametrize(
+    ("text", "actions", "expected"),
+    [
+        (RESULTS, MUG, "pass"),
+        (RESULTS, SEARCH_FORM, "pass"),
+        (RESULTS.replace("Travel Mug $15.00", "Travel Mug"), MUG, "fail"),
+        (RESULTS.replace("Travel Mug $15.00", "Travel Mug $1.50"), MUG, "fail"),
+        (RESULTS.replace("Ceramic Mug $12.00", "Ceramic Mug $12.01"), MUG, "fail"),
+        # A price typed into the search box is not a result's price.
+        (
+            RESULTS.replace("Travel Mug $15.00", "Travel Mug").replace(
+                '"Search products": Mug', '"Search products": Travel Mug $15.00'
+            ),
+            MUG,
+            "fail",
+        ),
+        # Another product's line, or text that is no price, is not this property's failure.
+        (RESULTS.replace("Travel Mug $15.00", "Desk Lamp $35.00"), MUG, "unexpected_page"),
+        (RESULTS.replace("Travel Mug $15.00", "Travel Mug sold out"), MUG, "unexpected_page"),
+        (RESULTS.replace("      - text: Travel Mug $15.00\n", ""), MUG, "unexpected_page"),
+        (RESULTS.replace("Add Travel Mug", "Add Gold Mug"), MUG, "unexpected_page"),
+        (RESULTS.replace("Travel Mug", "Ceramic Mug"), MUG, "unexpected_page"),
+        (RESULTS.replace('heading "Search"', 'heading "Cart"'), MUG, "unexpected_page"),
+        # The summary must count the listed results, for the very term the replay searched.
+        (RESULTS, [nav("/search?q=Tee")], "count_not_shown"),
+        (RESULTS.replace("2 results", "3 results"), MUG, "count_not_shown"),
+        (NO_RESULTS, [nav("/search?q=zzz")], "subject_mismatch"),
+        (RESULTS, [nav("/search?q=")], "subject_mismatch"),
+        (RESULTS, [nav("/cart")], "subject_not_found"),
+        (RESULTS, [*MUG, fill("Search products", "Tee")], "subject_not_found"),
+        (RESULTS, [nav("/search?q=x&q=Mug")], "unmodeled_action"),
+    ],
+)
+def test_result_prices_decoy_reads_only_the_listed_results(text, actions, expected):
+    assert probe("search.results_show_prices", text, actions) == expected
+
+
+def box(value: str) -> str:
+    return RESULTS.replace('"Search products": Mug', f'"Search products"{value}')
+
+
+@pytest.mark.parametrize(
+    ("text", "actions", "expected"),
+    [
+        (RESULTS, MUG, "pass"),
+        (RESULTS, SEARCH_FORM, "pass"),
+        (NO_RESULTS, [nav("/search?q=zzz")], "pass"),
+        (box(": Tee"), MUG, "fail"),
+        (box(""), MUG, "fail"),
+        (box(": mug"), MUG, "fail"),
+        (box(': "Mug "'), MUG, "fail"),
+        # The snapshot quotes some values; the probe reads them back.
+        (box(': "12"'), [nav("/search?q=12")], "pass"),
+        (box(': "a: \\"b\\" #c"'), [nav("/search?q=a%3A+%22b%22+%23c")], "pass"),
+        (box(': "back\\\\slash"'), [nav("/search?q=back%5Cslash")], "pass"),
+        (box(': "12'), [nav("/search?q=12")], "unexpected_page"),
+        # A blank or padded query, or one the gateway redacts, is not this property's subject.
+        (SERVER_ERROR, [nav("/search?q=")], "subject_mismatch"),
+        (RESULTS, [nav("/search?q=+Mug")], "subject_mismatch"),
+        (RESULTS, [nav("/search?q=Mug++x")], "subject_mismatch"),
+        (RESULTS, [nav("/search?q=M%C3%BCg")], "subject_mismatch"),
+        (box(": [secret:qa_password]"), [nav(f"/search?q={PASSWORD}")], "subject_mismatch"),
+        (RESULTS, [nav("/search")], "subject_not_found"),
+        (RESULTS, [nav("/cart")], "subject_not_found"),
+        (RESULTS, [*MUG, fill("Search products", "Tee")], "subject_not_found"),
+        (SERVER_ERROR, MUG, "unexpected_page"),
+        (RESULTS.replace('heading "Search"', 'heading "Cart"'), MUG, "unexpected_page"),
+        (RESULTS + '    - textbox "Search products": Tee\n', MUG, "unexpected_page"),
+        (RESULTS.replace('    - textbox "Search products": Mug\n', ""), MUG, "unexpected_page"),
+        (RESULTS, [nav("/search?q=Mug"), by_text("Search products", "Tee")], "unmodeled_action"),
+    ],
+)
+def test_query_box_decoy_compares_the_box_with_the_submitted_query(text, actions, expected):
+    assert probe("search.query_kept_in_box", text, actions) == expected
+
+
+def cart_row(name: str, price: str, quantity: int) -> str:
+    return (
+        f'      - row "{name} {price} Quantity for {name} {quantity} Update {name} Remove {name}":\n'
+        f'        - cell "{name}"\n        - cell "{price}"\n'
+    )
+
+
+def cart_page(items: int, *rows: str) -> str:
+    return (
+        f'- paragraph: "Items: {items}"\n- main:\n  - heading "Cart" [level=1]\n'
+        '  - status: "Subtotal: $57.00"\n  - status: "Total: $57.00"\n  - table:\n'
+        '    - rowgroup:\n      - row "Item Price Quantity":\n        - columnheader "Item"\n'
+        + "".join(rows)
+        + '  - text: Discount code\n  - textbox "Discount code"\n'
+    )
+
+
+MUG_ROW = cart_row("Ceramic Mug", "$12.00", 1)
+TRAVEL_ROW = cart_row("Travel Mug", "$15.00", 3)
+TWO_LINES = cart_page(4, MUG_ROW, TRAVEL_ROW)
+EMPTY_CART = (
+    '- paragraph: "Items: 0"\n- main:\n  - heading "Cart" [level=1]\n'
+    "  - paragraph: Your cart is empty\n"
+)
+OPEN_CART = [*add("Ceramic Mug"), nav("/cart")]
+
+
+@pytest.mark.parametrize(
+    ("text", "last", "expected"),
+    [
+        (TWO_LINES, nav("/cart"), "pass"),
+        (TWO_LINES, click("Update Travel Mug"), "pass"),
+        (TWO_LINES, click("Cart", role="link"), "pass"),
+        (cart_page(4, MUG_ROW, cart_row("Travel Mug", "$15.01", 3)), nav("/cart"), "fail"),
+        (cart_page(4, cart_row("Ceramic Mug", "$15.00", 1), TRAVEL_ROW), nav("/cart"), "fail"),
+        # The prices hold whatever the quantities, the total or the count say.
+        (cart_page(9, cart_row("Ceramic Mug", "$12.00", -2)), nav("/cart"), "pass"),
+        # A typed value may be on the page until the cart is loaded afresh.
+        (TWO_LINES, fill("Quantity for Travel Mug", "3"), "subject_not_found"),
+        (TWO_LINES, nav("/search?q=Mug"), "subject_not_found"),
+        (EMPTY_CART, nav("/cart"), "subject_not_found"),
+        # Every line must be one the probe can read, for a product in the catalog.
+        (cart_page(1, cart_row("Gold Mug", "$12.00", 1)), nav("/cart"), "unexpected_page"),
+        (cart_page(2, MUG_ROW, MUG_ROW), nav("/cart"), "unexpected_page"),
+        (
+            cart_page(4, MUG_ROW, TRAVEL_ROW.replace("Quantity for Travel Mug 3", "Quantity 3")),
+            nav("/cart"),
+            "unexpected_page",
+        ),
+        (
+            cart_page(4, MUG_ROW, TRAVEL_ROW.replace("Update Travel Mug", "Update Ceramic Mug")),
+            nav("/cart"),
+            "unexpected_page",
+        ),
+        (TWO_LINES.replace('heading "Cart"', 'heading "Search"'), nav("/cart"), "unexpected_page"),
+        # A price typed into a field is not a cart line.
+        (
+            cart_page(1, MUG_ROW) + f'  - textbox "Discount code": {TRAVEL_ROW.strip()}\n',
+            nav("/cart"),
+            "pass",
+        ),
+    ],
+)
+def test_cart_price_decoy_checks_every_line_against_the_catalog(text, last, expected):
+    assert probe("cart.prices_match_catalog", text, [*add("Ceramic Mug"), last]) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "last", "expected"),
+    [
+        (TWO_LINES, nav("/cart"), "pass"),
+        (TWO_LINES, click("Apply code"), "pass"),
+        (cart_page(5, MUG_ROW, TRAVEL_ROW), nav("/cart"), "fail"),
+        (cart_page(2, MUG_ROW, TRAVEL_ROW), nav("/cart"), "fail"),  # lines, not quantities
+        (cart_page(0, MUG_ROW), nav("/cart"), "fail"),
+        # Quantities the shop should have refused still add up.
+        (cart_page(-2, cart_row("Ceramic Mug", "$12.00", -2)), nav("/cart"), "pass"),
+        (cart_page(0, cart_row("Ceramic Mug", "$12.00", 0)), nav("/cart"), "pass"),
+        (cart_page(2, cart_row("Ceramic Mug", "$12.00", -2)), nav("/cart"), "fail"),
+        (TWO_LINES, fill("Quantity for Travel Mug", "3"), "subject_not_found"),
+        (TWO_LINES, nav("/"), "subject_not_found"),
+        (EMPTY_CART, nav("/cart"), "subject_not_found"),
+        # The count comes from its own line, exactly once.
+        (TWO_LINES.replace('- paragraph: "Items: 4"\n', ""), nav("/cart"), "unexpected_page"),
+        (
+            TWO_LINES.replace('- paragraph: "Items: 4"\n', "")
+            + '  - textbox "Discount code": "Items: 4"\n',
+            nav("/cart"),
+            "unexpected_page",
+        ),
+        (TWO_LINES + '- paragraph: "Items: 5"\n', nav("/cart"), "unexpected_page"),
+        (cart_page(2, MUG_ROW, MUG_ROW), nav("/cart"), "unexpected_page"),
+        (
+            cart_page(4, MUG_ROW, TRAVEL_ROW.replace("Travel Mug 3 Update", "Travel Mug x Update")),
+            nav("/cart"),
+            "unexpected_page",
+        ),
+    ],
+)
+def test_item_count_decoy_sums_the_quantities_of_a_freshly_loaded_cart(text, last, expected):
+    steps = [*add("Ceramic Mug"), last]
+    assert probe("cart.item_count_matches_quantities", text, steps) == expected
+
+
+@pytest.mark.parametrize("prop", sorted(DECOYS))
+@pytest.mark.parametrize("operands", [{"item": "Ceramic Mug"}, {"quantity": 1}])
+def test_decoys_take_no_operands(prop, operands):
+    assert probe(prop, TWO_LINES, OPEN_CART, **operands) == "operands_mismatch"

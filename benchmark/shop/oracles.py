@@ -230,6 +230,20 @@ _SEVERITY: dict[str, Severity] = {
 }
 
 
+# Oracle ids of the decoy properties in benchmark/shop/assertions.py: behaviors that stay true
+# under every seeded defect. They have no script here, so journey-level verification never runs
+# one, and no seeded defect uses one, so a reproduced decoy never scores as a detection.
+DECOY_ORACLES: frozenset[str] = frozenset(
+    {
+        "decoy.login.signed_out_account_shows_login",
+        "decoy.search.results_show_prices",
+        "decoy.search.query_kept_in_box",
+        "decoy.cart.prices_match_catalog",
+        "decoy.cart.item_count_matches_quantities",
+    }
+)
+
+
 class ShopOracleSuite:
     """The shop's oracles in the shape the verifier expects."""
 
@@ -237,7 +251,7 @@ class ShopOracleSuite:
         return tuple(sorted(name for name in ORACLES if name.startswith(f"{journey}.")))
 
     def severity(self, oracle: str) -> Severity:
-        return _SEVERITY[oracle]
+        return "low" if oracle in DECOY_ORACLES else _SEVERITY[oracle]
 
     async def run(self, oracle: str, gateway: Gateway) -> OracleVerdict:
         return await run_oracle(oracle, gateway)
