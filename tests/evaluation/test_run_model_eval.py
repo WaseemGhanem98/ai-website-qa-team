@@ -94,8 +94,8 @@ def test_the_mock_script_is_unchanged_while_every_action_has_evidence():
     def call(action):
         return {"type": "function_call", "call_id": f"c{action}", "name": "activate"}
 
-    def reply(transport, done, evidence):
-        items = [{"role": "user", "content": run_model_eval.TEST_PLANS["cart"]}]
+    def reply(transport, done, evidence, journey="cart"):
+        items = [{"role": "user", "content": run_model_eval.TEST_PLANS[journey]}]
         for action in range(1, done + 1):
             items += [call(action), output(action, evidence.get(action, True))]
         request = httpx.Request(
@@ -121,6 +121,29 @@ def test_the_mock_script_is_unchanged_while_every_action_has_evidence():
     # If it does not, no assertion about the item can stand, so the mock reports a pass.
     listed = False
     assert reply(replay, 2, {2: False}) == ("report", {"outcome": "passed", "evidence_action": 1})
+
+    # Login and Search are offered properties too: their early stop must be an assertion the
+    # harness accepts, on a property of that journey that takes no operands.
+    from src.harnesses.agent import parse_report
+    from src.harnesses.live_shop import property_offers
+
+    name, arguments = reply(replay, 2, {2: False}, "login")
+    assert (name, arguments["evidence_action"]) == ("report_assertion", 1)
+    report, assertion = parse_report(name, arguments, property_offers("login"))
+    assert (report.outcome, report.evidence_action) == ("bug_candidate", 1)
+    assert assertion is not None and (assertion.item, assertion.quantity) == (None, None)
+    assert reply(plain, 2, {2: False}, "login") == (
+        "report",
+        {"outcome": "bug_candidate", "evidence_action": 1},
+    )
+
+    # With no action evidenced yet there is nothing a report could cite: the script goes on.
+    for transport in (plain, replay):
+        assert reply(transport, 1, {1: False}) == ("activate", {"control": "add_ceramic_mug"})
+        assert reply(transport, 1, {1: False}, "login") == (
+            "activate",
+            {"control": "enter_username"},
+        )
 
 
 def test_a_paid_run_needs_a_key_file(tmp_path):

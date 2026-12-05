@@ -74,7 +74,7 @@ from src.evaluation.model_session import (
 from src.evaluation.runner import Arms, Budget, Experiment, TrialVerdict, run_experiment
 from src.harnesses.agent import listed_items
 from src.harnesses.live_openai import LiveOpenAIModel
-from src.harnesses.live_shop import TEST_PLANS, live_factory
+from src.harnesses.live_shop import TEST_PLANS, live_factory, property_offers
 from src.harnesses.openai_model import _MODEL
 from src.verification.models import CreditBasis
 
@@ -178,20 +178,25 @@ def _mock_provider(credit_basis: CreditBasis = "journey_oracle") -> httpx.MockTr
         name, arguments = steps[journey][done]
         # A control that found nothing comes back without evidence (a seeded defect can do
         # that). Stop there and cite the last action that had evidence, as a tester would.
+        # With nothing evidenced yet no report could be accepted, so the script goes on.
         results = [
             json.loads(item["output"])
             for item in items
             if item.get("type") == "function_call_output"
         ]
-        if any(not result["has_evidence"] for result in results):
-            pages = {
-                r["action_id"]: r["untrusted_observation"] for r in results if r["has_evidence"]
-            }
-            cited = max(pages, default=1)
+        pages = {r["action_id"]: r["untrusted_observation"] for r in results if r["has_evidence"]}
+        if pages and any(not result["has_evidence"] for result in results):
+            cited = max(pages)
             name, arguments = steps[journey][-1]
-            if name == "report":
+            if name == "report" and credit_basis == "replay_assertion":
+                # Offered properties: a bug goes through report_assertion. Any of the journey's
+                # properties that takes no operands will do for a mock.
+                free = next(offer for offer in property_offers(journey) if not offer.operands)
+                name = "report_assertion"
+                arguments = {"evidence_action": cited, "property": free.name}
+            elif name == "report":
                 arguments = {"outcome": "bug_candidate", "evidence_action": cited}
-            elif arguments.get("item") in listed_items(pages.get(cited, "")):
+            elif arguments.get("item") in listed_items(pages[cited]):
                 arguments = {**arguments, "evidence_action": cited}
             else:
                 # The cited page does not list the item, so no assertion about it can stand.
