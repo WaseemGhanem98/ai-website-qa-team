@@ -27,7 +27,7 @@ from src.control_plane.isolated_journey import IsolatedJourney, cart_journey
 from src.control_plane.model_run import ModelRunApproval
 from src.control_plane.models import Assertion
 from src.control_plane.store import Store
-from src.harnesses.agent import SYSTEM, _unique_keys, model_tools, parse_report
+from src.harnesses.agent import SYSTEM, _unique_keys, listed_items, model_tools, parse_report
 from src.harnesses.budgeted_model import BudgetedModel
 from src.harnesses.contracts import (
     AttemptResult,
@@ -37,7 +37,7 @@ from src.harnesses.contracts import (
     Observation,
     Report,
 )
-from src.harnesses.detector_ipc import MAX_FRAME, MAX_ISOLATED_TURNS, Endpoint
+from src.harnesses.detector_ipc import CART_ASSERTION, MAX_FRAME, MAX_ISOLATED_TURNS, Endpoint
 from src.harnesses.openai_model import OpenAIModel
 
 _CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
@@ -88,6 +88,7 @@ class AttemptBroker:
             raise ValueError("budgeted_model_required")
         self.model = model
         self.journey = journey
+        self._bare_cart = journey.assertions == (CART_ASSERTION,)
         self.max_turns = approval.policy.max_requests if approval else journey.max_turns
         self.max_actions = journey.max_actions
         self.call_timeout = approval.policy.timeout_seconds if approval else 16
@@ -296,15 +297,15 @@ class AttemptBroker:
         if reply.name not in {"report", "report_assertion"}:
             raise HarnessError("unknown_tool")
         report, assertion = parse_report(reply.name, arguments, self.journey.assertions)
-        # Only the public Cart assertion is ever offered, and only about the mug.
-        if assertion is None or assertion.item == "Ceramic Mug":
-            canonical = (
-                report.model_dump(mode="json")
-                if assertion is None
-                else assertion.model_dump(mode="json") | {"evidence_action": report.evidence_action}
-            )
-            return reply.model_copy(update={"arguments": json.dumps(canonical)})
-        raise HarnessError("invalid_reply")
+        # The original Cart attempt offers its one property by bare name, about the mug only.
+        if self._bare_cart and assertion is not None and assertion.item != "Ceramic Mug":
+            raise HarnessError("invalid_reply")
+        canonical = (
+            report.model_dump(mode="json")
+            if assertion is None
+            else assertion.model_dump(mode="json") | {"evidence_action": report.evidence_action}
+        )
+        return reply.model_copy(update={"arguments": json.dumps(canonical)})
 
     async def _browser(self, request: _Request) -> JsonObject:
         reply = self.pending
@@ -379,6 +380,11 @@ class AttemptBroker:
         observation = self.observations[index - 1]
         if observation.evidence_ref is None:
             raise HarnessError("invalid_report_evidence")
+        # With the catalog offered, the item must be a product the cited page lists, as in
+        # the in-process harness. The bare Cart name keeps its own mug-only rule.
+        item = assertion.item if assertion is not None else None
+        if not self._bare_cart and item is not None and item not in listed_items(observation.text):
+            raise HarnessError("assertion_item_not_observed")
         return report, assertion, observation
 
     def attempt_result(self, trace: Path) -> AttemptResult:

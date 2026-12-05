@@ -279,3 +279,66 @@ def test_the_isolated_dry_run_scores_both_arms_like_the_in_process_one(namespace
     assert "public-clean" not in printed and "public-cart" not in printed
     (claims,) = out.glob("*/claims.json")
     assert json.loads(claims.read_text())
+
+
+def test_the_isolated_dry_run_credits_replayed_assertions(namespace, tmp_path, capsys):
+    # The sandboxed detector is offered each journey's properties through its config and
+    # commits its Cart finding to one; the verifier replays that assertion.
+    out = tmp_path / "out"
+    code = run_model_eval.main(
+        [
+            str(_manifest(tmp_path)),
+            str(out),
+            "--dry-run",
+            "--isolated",
+            "--credit-basis",
+            "replay_assertion",
+            "--seed",
+            "5",
+        ]
+    )
+    printed, _ = capsys.readouterr()
+    assert code == 0
+    summary = json.loads(printed)
+    assert (summary["isolated"], summary["credit_basis"]) == (True, "replay_assertion")
+    assert summary["halted"] is None
+    for arm in summary["arms"].values():
+        assert (arm["attempted_trials"], arm["reliable_trials"]) == (2, 2), arm["journey_failures"]
+        assert (arm["detected"], arm["eligible"]) == (1, 1)
+        assert arm["clean_with_verified_false_positive"] == 0
+        assert arm["journey_failures"] == {}
+
+
+async def test_a_sandboxed_cart_assertion_is_replayed_and_verified(namespace, tmp_path):
+    script = [
+        *SCRIPTS["cart"][:-1],
+        (
+            "report_assertion",
+            {
+                "evidence_action": 3,
+                "property": "cart.line_quantity_total",
+                "item": "Ceramic Mug",
+                "quantity": 2,
+            },
+        ),
+    ]
+    sent: list[dict] = []
+    model = LiveOpenAIModel(key_file(private_directory(tmp_path)), transport=scripted(script, sent))
+    log: list[JourneyRecord] = []
+    prepare = model_shop(
+        tmp_path / "scratch",
+        ledger=tmp_path / "ledger.sqlite3",
+        run_cap_microusd=RUN_CAP,
+        worker=isolated_worker(model, "replay_assertion"),
+        log=log,
+        credit_basis="replay_assertion",
+    )
+    async with prepare(SEEDED) as execute:
+        receipt = await execute(_task("cart", 250_000))
+    assert receipt.outcome == "completed"
+    (record,) = log
+    assert (record.state, record.failure, record.candidates) == ("COMPLETED", None, 1)
+    assert len(record.verified) == 1
+    # The detector was told the offers: the tool it was given lists the Cart properties.
+    tools = {tool["name"]: tool for tool in sent[0]["payload"]["tools"]}
+    assert "report_assertion" in tools

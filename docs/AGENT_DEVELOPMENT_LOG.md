@@ -3487,4 +3487,45 @@ The preregistration's budget section now says the caps are at the ledger's price
 - **After the merge with `main` at `92069e9`:** `uv run pytest -q -rfE --basetemp /tmp/qa-e6c`, run alone, gave 1288 passed, 72 skipped, 1 xfailed in 11 min 40 s. `ruff check`, `ruff format --check` (276 files) and `mypy` (94 files) were clean.
 - No test reads the new documents. The dry runs were not repeated at `52eedab`; the suite's own dry-run tests passed there.
 
+## The isolated evaluation path offers each journey's properties (Round 3, 2026-12-05)
+
+**Specification.** From the coordinating agent: Study 3 (PR #131) runs the detector isolated. #132 made `--isolated` with `replay_assertion` refuse (`isolated_replay_assertion_unsupported`), because the broker offered only the Cart total property. Make the broker offer `property_offers(journey)` on that basis, check a `report_assertion` with the in-process harness's codes, keep journey-oracle behavior unchanged, and lift the refusal.
+
+**Changes.**
+- `evaluation_journey(journey, credit_basis)` offers exactly `property_offers(journey)` on `replay_assertion` and nothing otherwise. An unknown basis raises `invalid_credit_basis`. `IsolatedJourney` accepts nothing, the journey's own catalog entries in catalog order, or (Cart only) the bare `cart.line_quantity_total`. Anything else raises `isolated_assertion_denied`.
+- `DetectorConfig.assertions` carries `PropertyOffer` entries as data (up to 8). The sandboxed harness validates them again with `agent.offered`.
+- `AttemptBroker` builds its tools from the offers. It checks each reply with `parse_report` against them. At completion it checks the evidence and then that the item is a product the cited page lists (`assertion_item_not_observed`). The mug-only rule is kept, but only for the original Cart attempt's bare name.
+- The basis flows from `run_model_eval` (dry run and paid) through `isolated_worker(model, credit_basis)` and `IsolatedEvaluationWorker(credit_basis=...)`. `Isolated` carries its basis, and `model_shop` refuses a mismatch (`credit_basis_mismatch`).
+- Both refusals are gone. `test_isolated_mode_refuses_assertion_credit` and `test_evaluate_itself_refuses_isolated_assertion_credit` are replaced by `test_an_isolated_run_on_assertion_credit_gives_its_broker_the_properties[True|False]` and `test_evaluate_credits_isolated_assertions`. The latter runs `evaluate` end to end with the in-process stand-in for the sandbox: 1 of 1 detected per arm, no clean false positive, no journey failures.
+- `docs/VERIFICATION.md` and `docs/EVALUATION_SCORING.md` say what the isolated path now offers.
+
+**Red.** `uv run pytest -q tests/control_plane/test_isolated_journey.py tests/control_plane/test_journey_broker.py tests/evaluation/test_model_session.py tests/evaluation/test_run_model_eval.py`: 49 failed, 69 passed.
+- New tests failing for the missing feature:
+  - `test_on_assertion_credit_each_journey_offers_its_own_public_properties[login|search|cart]`, `test_an_unknown_credit_basis_is_refused`, `test_the_detector_config_carries_the_offers_through_json[login|search|cart]`;
+  - `test_on_assertion_credit_the_broker_offers_the_journeys_properties[x3]`, `test_an_assertion_on_an_offered_property_completes_with_that_assertion[x4]`, `test_a_refused_assertion_gets_the_in_process_harness_code[x10]`;
+  - `test_the_isolated_worker_on_assertion_credit_offers_its_journeys_properties[x3]`, `test_model_shop_refuses_an_isolated_worker_on_another_credit_basis`;
+  - `test_an_isolated_run_on_assertion_credit_gives_its_broker_the_properties[True|False]`, `test_evaluate_credits_isolated_assertions`.
+- The other 18 failures are existing broker tests. They failed because the shared fixture already passed the new `credit_basis` argument to `evaluation_journey`.
+
+**Green.** The same four files plus `test_isolated_eval_worker.py` and `test_mock_broker.py`: 156 passed.
+
+**Mutation check.** All 12 mutants were killed by the targeted tests.
+- Offer mutants: `evaluation_journey` ignores the basis; the broker's tools offer nothing; the detector config drops the offers; any offer list is accepted; the worker drops the basis; `main` drops the basis (paid and dry run); `model_shop`'s mismatch check is removed.
+- Check mutants: no item-on-page check; the reply is checked against no offers; the mug-only rule applies to every journey; the item check is a substring match.
+
+**Linux.** `scripts/codex_host.sh test tests/integration/test_isolated_model_eval.py tests/integration/test_isolated_eval_worker.py tests/control_plane/test_journey_broker.py tests/control_plane/test_isolated_journey.py -rs` in `qa-codex-host:0.153.0`, offline: 90 passed, none skipped. A rerun on the tree merged with main (#130, #132), mock fixes included, gave the same result: 90 passed, none skipped. This includes two new bubblewrap tests: `test_the_isolated_dry_run_credits_replayed_assertions` and `test_a_sandboxed_cart_assertion_is_replayed_and_verified`.
+
+**Dry-run mock fix (same PR, from the coordinating agent).** Under `search.drops_last_result`, Cart's `find_ceramic_mug` finds nothing. The next controls come back without evidence, but the mock still cited action 3, so 10 of 100 trials per arm failed with `invalid_report_evidence`. The harness's refusal is correct. `_mock_provider` now reads the tool results in the request. At the first action without evidence it stops and reports `bug_candidate` citing the last action that had evidence. On `replay_assertion` it sends the `report_assertion` step under the same rule, but only if the cited page lists the assertion's item. If not, it reports `passed`. Sending the assertion anyway was refused with `assertion_item_not_observed` (seen in the first green attempt), and that refusal is correct too. This is a departure from the brief as given.
+- Red: `uv run pytest -q tests/evaluation/test_run_model_eval.py -k "mock_cites or mock_script"`: 3 failed. These were `test_the_mock_cites_only_evidence_it_has_when_a_control_finds_nothing[journey_oracle|replay_assertion]` (`{'invalid_report_evidence': 1}`) and `test_the_mock_script_is_unchanged_while_every_action_has_evidence`.
+- Green: `tests/evaluation/test_run_model_eval.py`, 30 passed. `test_the_dry_run_can_credit_on_replayed_assertions` failed once (2 attempted, 1 reliable) while a second full suite ran at the same time. Alone it passed. The fix changes nothing while every action has evidence, and the new unit test pins that.
+
+**Review of dfe6ff6 (coordinating agent).** No live bug. One latent mock bug was confirmed. On `replay_assertion`, an early stop on Login or Search sent a plain `bug_candidate`, which those journeys' offers make `parse_report` refuse (`report_requires_assertion`). Also, `cited = max(pages, default=1)` cited an action without evidence when none had any.
+- Fix: on `replay_assertion`, the early stop for a journey whose last step is `report` now sends `report_assertion` on the journey's first property that takes no operands. When no action has evidence yet, no report could be accepted, so the mock does not stop and the script goes on. The harness then decides the journey as before.
+- Red: `uv run pytest -q tests/evaluation/test_run_model_eval.py -k mock_script`: 1 failed. `test_the_mock_script_is_unchanged_while_every_action_has_evidence` got `('report', 1) == ('report_assertion', 1)` for Login on replay credit.
+- Green: `-k "mock_script or mock_cites"`: 3 passed. The unit test runs the Login early stop through `parse_report` with `property_offers("login")` and checks that it is accepted.
+
+**Not covered.** No paid run was made. No seeded defect triggers the Login or Search early stop today, so it is covered at the unit level only.
+
+**After #131 merged.** main was merged in, with every log entry kept and main's first. In `docs/STUDY_3_PREREGISTRATION.md` and `docs/STUDY_3_DRY_RUN.md` the isolated broker's property offers (gap G19, the dependency table, D2) are marked as delivered by #133, still open. G13 is marked partly closed by the mock fix. On the merged tree before #131 (#131 changed docs only), the full macOS checks gave: 1346 passed, 74 skipped, 1 xfailed; ruff, format and mypy clean.
+
 **Human review.** None yet.

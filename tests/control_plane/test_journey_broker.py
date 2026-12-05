@@ -22,11 +22,11 @@ from benchmark.shop.controls import SHOP_CONTROLS
 from src.control_plane.budget import Account, BudgetLedger
 from src.control_plane.isolated_journey import evaluation_journey
 from src.control_plane.mock_broker import AttemptBroker
-from src.control_plane.models import JobRequest
+from src.control_plane.models import Assertion, JobRequest
 from src.control_plane.store import Store
 from src.harnesses.budgeted_model import BudgetedModel
 from src.harnesses.live_openai import LiveOpenAIModel
-from src.harnesses.live_shop import TEST_PLANS
+from src.harnesses.live_shop import TEST_PLANS, property_offers
 from tests.control_plane.test_mock_broker import send
 from tests.harnesses.test_live_model import KEY, key_file
 
@@ -38,8 +38,9 @@ CALL = 900 * 1 + 20 * 5  # the fixture's usage at the rate card
 class FakeBrowser:
     """Stands in for the supervisor's gateway. Records what the broker asked it to do."""
 
-    def __init__(self):
+    def __init__(self, listing: str = ""):
         self.calls: list[str] = []
+        self.listing = listing  # appended to every page after an action
 
     async def observe(self):
         self.calls.append("observe")
@@ -47,7 +48,10 @@ class FakeBrowser:
 
     async def activate(self, control):
         self.calls.append(control)
-        return {"text": f"Page after {control}", "evidence_ref": f"shot-{len(self.calls)}.png"}
+        return {
+            "text": f"Page after {control}{self.listing}",
+            "evidence_ref": f"shot-{len(self.calls)}.png",
+        }
 
 
 def _responses_reply(payload, name, arguments, number):
@@ -70,7 +74,16 @@ def _responses_reply(payload, name, arguments, number):
 
 @asynccontextmanager
 async def journey_broker(
-    tmp_path, journey, replies, *, job_cap=10**6, on_send=None, delay=0.0, seconds=60
+    tmp_path,
+    journey,
+    replies,
+    *,
+    job_cap=10**6,
+    on_send=None,
+    delay=0.0,
+    seconds=60,
+    credit_basis="journey_oracle",
+    listing="",
 ):
     tmp_path.mkdir(parents=True, exist_ok=True)
     store = Store(str(tmp_path / "queue.sqlite3"))
@@ -99,12 +112,12 @@ async def journey_broker(
         )
 
     model = LiveOpenAIModel(key_file(tmp_path), transport=httpx.MockTransport(handle))
-    browser = FakeBrowser()
+    browser = FakeBrowser(listing)
     broker = AttemptBroker(
         store=store,
         account=account,
         attempt=attempt,
-        journey=evaluation_journey(journey),
+        journey=evaluation_journey(journey, credit_basis),
         browser=browser,
         model=BudgetedModel(model, ledger, account, model.rate_card),
         seconds=seconds,
@@ -330,7 +343,7 @@ PARITY = [
 ]
 
 
-async def _in_process_code(tmp_path, journey, replies):
+async def _in_process_code(tmp_path, journey, replies, credit_basis="journey_oracle", listing=""):
     """The in-process live harness (live_shop's), driven by the same replies."""
     from src.harnesses.agent import AgentHarness
     from src.harnesses.contracts import Assignment, HarnessError, Limits, ModelCall, Pricing
@@ -354,7 +367,7 @@ async def _in_process_code(tmp_path, journey, replies):
 
     @asynccontextmanager
     async def browser(_assignment):
-        yield FakeBrowser()
+        yield FakeBrowser(listing)
 
     plan = evaluation_journey(journey)
     harness = AgentHarness(
@@ -364,6 +377,10 @@ async def _in_process_code(tmp_path, journey, replies):
         controls=plan.controls,
         limits=Limits(turns=plan.max_turns, actions=plan.max_actions),
         trace_root=tmp_path,
+        # live_factory's offers on this basis, taken from the catalog, not from the broker.
+        assertion_properties=(
+            property_offers(journey) if credit_basis == "replay_assertion" else ()
+        ),
     )
     assignment = Assignment(
         job_id=UUID(int=1), attempt=1, origin=ORIGIN, objective=plan.objective, timeout_seconds=60
@@ -395,6 +412,174 @@ async def test_a_refused_reply_gets_the_in_process_harness_code(
         assert await send(endpoint, seq=seq + 1) == {"error": "denied"}
         assert await send(endpoint, seq=seq + 2) == {"error": "denied"}
     assert len(browser.calls) == len(before)
+    assert broker.failure == broker.failure_code() == code
+
+
+# --- replay-assertion credit: each journey's public properties --------------------------
+
+MUG_ROW = '\n- row "Ceramic Mug $12.00 2"'
+ADD_MUG = ("activate", {"control": "add_ceramic_mug"})
+SEARCH_MUG = ("activate", {"control": "search_mug"})
+
+
+def _assert(prop, evidence=1, **operands):
+    return ("report_assertion", {"evidence_action": evidence, "property": prop, **operands})
+
+
+@pytest.mark.parametrize("journey", ["login", "search", "cart"])
+async def test_on_assertion_credit_the_broker_offers_the_journeys_properties(tmp_path, journey):
+    async with journey_broker(
+        tmp_path, journey, [("observe", {})], credit_basis="replay_assertion"
+    ) as (endpoint, _, _, _, _, sent, _):
+        assert (await send(endpoint))["result"]["name"] == "observe"
+    (payload,) = sent
+    tools = {tool["name"]: tool for tool in payload["tools"]}
+    assert set(tools) == {"report", "report_assertion", "observe", "activate"}
+    offered = tools["report_assertion"]["parameters"]["properties"]["property"]["enum"]
+    assert offered == [offer.name for offer in property_offers(journey)]
+    for offer in property_offers(journey):
+        assert offer.says in tools["report_assertion"]["description"]
+
+
+@pytest.mark.parametrize(
+    ("journey", "before", "report", "expected"),
+    [
+        pytest.param(
+            "cart",
+            ADD_MUG,
+            _assert("cart.line_quantity_total", item="Ceramic Mug", quantity=2),
+            Assertion(property="cart.line_quantity_total", item="Ceramic Mug", quantity=2),
+            id="cart-two-operands",
+        ),
+        pytest.param(
+            "cart",
+            ADD_MUG,
+            _assert("cart.discount_applied_once"),
+            Assertion(property="cart.discount_applied_once"),
+            id="cart-no-operand",
+        ),
+        pytest.param(
+            "search",
+            SEARCH_MUG,
+            _assert("search.lists_every_match"),
+            Assertion(property="search.lists_every_match"),
+            id="search",
+        ),
+        pytest.param(
+            "login",
+            ("activate", {"control": "open_login"}),
+            _assert("login.wrong_password_rejected"),
+            Assertion(property="login.wrong_password_rejected"),
+            id="login",
+        ),
+    ],
+)
+async def test_an_assertion_on_an_offered_property_completes_with_that_assertion(
+    tmp_path, journey, before, report, expected
+):
+    async with journey_broker(
+        tmp_path, journey, [before, report], credit_basis="replay_assertion", listing=MUG_ROW
+    ) as (endpoint, broker, *_):
+        assert (await send(endpoint))["result"]["name"] == "activate"
+        control = before[1]["control"]
+        assert "result" in await send(endpoint, seq=2, op="activate", control=control)
+        assert (await send(endpoint, seq=3))["result"]["name"] == "report_assertion"
+        assert await send(endpoint, seq=4, op="complete") == {"result": True}
+        result = broker.attempt_result(tmp_path / "agent.jsonl")
+    assert (result.outcome, result.assertion) == ("bug_candidate", expected)
+
+
+ASSERTION_PARITY = [
+    pytest.param(
+        "cart",
+        ADD_MUG,
+        _assert("login.logout_ends_session"),
+        "assertion_not_offered",
+        id="other-journeys-property",
+    ),
+    pytest.param(
+        "cart", ADD_MUG, _assert("cart.made_up"), "assertion_not_offered", id="unknown-property"
+    ),
+    pytest.param(
+        "cart",
+        ADD_MUG,
+        _assert("cart.line_quantity_total", item="Ceramic Mug", quantity=None),
+        "assertion_operand_missing",
+        id="operand-missing",
+    ),
+    pytest.param(
+        "cart",
+        ADD_MUG,
+        _assert("cart.discount_applied_once", item="Ceramic Mug"),
+        "assertion_operand_not_taken",
+        id="operand-not-taken",
+    ),
+    pytest.param(
+        "search",
+        SEARCH_MUG,
+        _assert("search.lists_every_match", item="Ceramic Mug"),
+        "assertion_operand_not_taken",
+        id="search-operand",
+    ),
+    pytest.param(
+        "cart",
+        ADD_MUG,
+        ("report", {"outcome": "bug_candidate", "evidence_action": 1}),
+        "report_requires_assertion",
+        id="plain-bug-report",
+    ),
+    pytest.param(
+        "cart",
+        ADD_MUG,
+        _assert("cart.discount_applied_once", note="x"),
+        "invalid_report",
+        id="extra-field",
+    ),
+    pytest.param(
+        "cart",
+        ADD_MUG,
+        _assert("cart.remove_removes_selected", item="Notebook"),
+        "assertion_item_not_observed",
+        id="item-not-on-page",
+    ),
+    pytest.param(
+        "cart",
+        ADD_MUG,
+        _assert("cart.remove_removes_selected", item="Ceramic"),
+        "assertion_item_not_observed",
+        id="item-fragment",
+    ),
+    pytest.param(
+        "cart",
+        ADD_MUG,
+        _assert("cart.discount_applied_once", evidence=2),
+        "invalid_report_evidence",
+        id="evidence-beyond",
+    ),
+]
+
+
+@pytest.mark.parametrize(("journey", "before", "bad", "code"), ASSERTION_PARITY)
+async def test_a_refused_assertion_gets_the_in_process_harness_code(
+    tmp_path, journey, before, bad, code
+):
+    in_process = await _in_process_code(
+        tmp_path / "in-process", journey, [before, bad], "replay_assertion", MUG_ROW
+    )
+    assert in_process == code
+    async with journey_broker(
+        tmp_path / "broker",
+        journey,
+        [before, bad],
+        credit_basis="replay_assertion",
+        listing=MUG_ROW,
+    ) as (endpoint, broker, *_):
+        assert (await send(endpoint))["result"]["name"] == "activate"
+        control = before[1]["control"]
+        assert "result" in await send(endpoint, seq=2, op="activate", control=control)
+        reply = await send(endpoint, seq=3)
+        if "result" in reply:  # refused only once the cited page is checked
+            assert await send(endpoint, seq=4, op="complete") == {"error": "denied"}
     assert broker.failure == broker.failure_code() == code
 
 

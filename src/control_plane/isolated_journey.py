@@ -9,13 +9,14 @@ sends can widen any of it.
 from dataclasses import dataclass
 
 from benchmark.shop.controls import SHOP_CONTROLS, Control
+from src.harnesses.contracts import PropertyOffer
 from src.harnesses.detector_ipc import (
     CART_ASSERTION,
     CART_OBJECTIVE,
     MAX_ISOLATED_TURNS,
     MAX_TURNS,
 )
-from src.harnesses.live_shop import TEST_PLANS
+from src.harnesses.live_shop import TEST_PLANS, property_offers
 
 # The in-process live harness's limits (live_shop.live_factory). The evaluation's isolated
 # detector must be the same detector, so a test pins the two together.
@@ -29,7 +30,8 @@ class IsolatedJourney:
     journey: str
     objective: str
     controls: tuple[str, ...]
-    assertions: tuple[str, ...] = ()
+    # Nothing, the original Cart attempt's bare name, or exactly the journey's catalog entries.
+    assertions: tuple[PropertyOffer | str, ...] = ()
     max_turns: int = MAX_TURNS
     max_actions: int = MAX_TURNS - 1
     max_seconds: float = 60.0
@@ -44,8 +46,10 @@ class IsolatedJourney:
             or not set(self.controls) <= offered.keys()
         ):
             raise ValueError("isolated_control_denied")
-        if self.assertions not in ((), (CART_ASSERTION,)) or (
-            self.assertions and self.journey != "cart"
+        if self.assertions not in (
+            (),
+            property_offers(self.journey),
+            *([(CART_ASSERTION,)] if self.journey == "cart" else []),
         ):
             raise ValueError("isolated_assertion_denied")
         if (
@@ -66,14 +70,18 @@ def cart_journey(controls: tuple[str, ...]) -> IsolatedJourney:
     return IsolatedJourney("cart", CART_OBJECTIVE, controls, (CART_ASSERTION,))
 
 
-def evaluation_journey(journey: str) -> IsolatedJourney:
-    """One journey of the AI-model evaluation: its test plan and all its shop controls."""
+def evaluation_journey(journey: str, credit_basis: str = "journey_oracle") -> IsolatedJourney:
+    """One journey of the AI-model evaluation: its test plan and all its shop controls. On
+    `replay_assertion` it also offers the journey's public properties, as `live_factory` does."""
+    if credit_basis not in {"journey_oracle", "replay_assertion"}:
+        raise ValueError("invalid_credit_basis")
     if journey not in TEST_PLANS:
         raise ValueError("isolated_journey_denied")
     return IsolatedJourney(
         journey,
         TEST_PLANS[journey],
         tuple(SHOP_CONTROLS[journey]),
+        property_offers(journey) if credit_basis == "replay_assertion" else (),
         max_turns=EVALUATION_TURNS,
         max_actions=EVALUATION_ACTIONS,
         max_seconds=EVALUATION_SECONDS,
