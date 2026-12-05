@@ -3058,24 +3058,44 @@ The new tests for a provider timeout and a lost lease, with a separate ledger, p
 **Specification.** Round 3, task E6 in `docs/handoffs/round-3-evaluation-gaps.md`. The brief for this change: write the preregistration for Study 3 so it can be frozen before any paid run, run the dry run of `scripts/run_model_eval.py` at widths 1 and 3 as far as `main` allows, and list every metric today's receipts cannot produce. No paid model call of any kind, and no edits to `benchmark/shop/`, `src/` or `scripts/`.
 
 **Changes.** Documents only.
-- **`docs/STUDY_3_PREREGISTRATION.md`.** A draft, not frozen. It fixes:
-  - **Arms:** `agents-1` and `agents-3` through the API, and `codex-cart`, the Codex CLI on Cart.
-  - **Grid:** the hidden manifest of Studies 1 and 2 (21 scenarios), 10 repetitions: 210 + 210 + 140 = 560 trials, after a 9-trial pilot.
+- **`docs/STUDY_3_PREREGISTRATION.md`.** A draft, not frozen. After the budget revision below it fixes:
+  - **Arms:** `agents-1` and `agents-3` through the API.
+  - **Grid:** 9 seeded scenarios and one clean entry, 10 repetitions: 100 + 100 = 200 trials, after a 6-trial pilot.
   - **Fixed:** the model snapshot, blind plans, controls, `replay_assertion` credit with decoys, the brokered path on the Linux host, seed `20261206` and the per-run limits.
-  - **Metrics:** one primary (attributed recall) and twelve secondary, each with its formula and receipt fields.
+  - **Metrics:** one primary (attributed recall on the nine defects) and thirteen secondary, each with its formula and receipt fields.
   - **Rules:** how every trial is counted, seven stop rules, and no reruns.
-  - **Analysis:** eleven comparisons with their interval or test, what ten repetitions can bound, and what the study cannot show.
-  - **Budget:** derived from Study 1's per-trial spend and the ten Codex receipts, with a blank approval block.
-  - **Threats and dependencies:** which of E1 to E5 addresses each earlier limit, and twelve checks the real dry run must pass.
-- **`docs/STUDY_3_DRY_RUN.md`.** The commands, where the receipts went, what each receipt holds, the results, the receipt fields against the metrics, and a 17-item gap list.
+  - **Analysis:** ten comparisons with their interval or test, what the smaller study can and cannot say about the main question, and what ten repetitions can bound.
+  - **Budget:** derived from Study 1's per-trial spend, with a blank approval block.
+  - **Threats and dependencies:** which of E1 to E5 addresses each earlier limit, and eleven checks the real dry run must pass.
+- **`docs/STUDY_3_DRY_RUN.md`.** The commands, where the receipts went, what each receipt holds, the results, the receipt fields against the metrics, and an 18-item gap list.
 
-**Choices made in the draft, for Elad's review.** Each is fixed in the file so that nothing is left to decide after the freeze. Elad may change any of them before it.
-- **The manifest stays as it is.** Its nine clean entries are one clean shop, so "clean" gets 90 trials per arm. That keeps the hash of Studies 1 and 2 and bounds the clean false-positive rate at 3.3% when none is seen. A grid with one clean entry would be 130 + 130 + 60 trials and cost about 40% less, with a bound of 26%.
-- **`codex-cart` runs Cart only**, on the 5 Cart scenarios and the 9 clean entries, because the Codex worker refuses other journeys. Its limits are raised to match the API Cart worker (16 turns, 14 activations, 16 requests). That is a code change this PR does not make.
-- **A pilot and a go rule** as in Studies 1 and 2, inside the caps. The repetitions are never reduced below 10 to fit a cap.
-- **Proposed caps:** $29.00 for the API arms (expected $22.97) and $11.00 for `codex-cart` (expected $8.40), $40.00 in all. Per run: $0.60 and $0.25. The approval block is blank.
+**First version.** The first commit of this PR proposed three arms (`agents-1`, `agents-3` and `codex-cart`, the Codex CLI on Cart), all 21 scenarios of the hidden manifest, 560 trials after a 9-trial pilot, and caps of $29.00 and $11.00, $40.00 in all, for an expected $31.37.
+
+**Budget revision.** After that commit Elad set a ceiling of $15 on all further model spend, in his words "i dont want to invest more money, max 15$ all around". The main session relayed it and asked for the grid to be cut to fit. The revision:
+- **Cut: the Codex arm.** It does not bear on the primary question, 50 seeded pairs could show only a very large harness effect, and it needs runner and worker changes nobody has started. The Codex numbers stay the ten live runs of 2026-12-04.
+- **Cut: eight of the nine clean entries.** They are one clean shop. Ten clean trials per arm meet the minimum. The bound on clean false positives weakens from 3.3% to 26% per arm, so a new metric, S13, counts publications on the 210 journey runs per arm that hold no seeded defect.
+- **Cut: three of the twelve defects,** one per journey, from those every arm of Studies 1 and 2 found every time: `login.valid_rejected`, `search.empty_query_error` and `cart.negative_quantity_accepted`. The rule is in the file. Recall on the nine is recall on the harder defects and is labelled so.
+- **Kept: ten repetitions and both widths.** The repetitions are the instructor's minimum. Without both widths there is no comparison.
+- **Proposed caps:** one run cap of $14.50, for an expected $11.27 (200 trials and a 6-trial pilot at $0.0547), and $0.60 per trial. $0.50 stays under the ceiling for any other paid run. The approval block is blank: the ceiling is not an approval.
+- **If the pilot costs more than planned,** scenarios are cut in a fixed order, never repetitions, down to a floor of six seeded scenarios.
+- **Stop rules.** R1 now halts the runner and voids the match group in progress, as the main session's runner PR will. R7 (a provider outage) now halts: continuing a paused run needs a resume that does not exist.
+- **What the smaller study can say about the main question,** stated in the file: it can detect a width difference of about 11 points, against about 8 for the first draft. If the true difference is the 7 points Study 1 saw on these nine defects, the chance of detecting it is about 30%. It cannot show that the widths are the same. The expected result is "not distinguishable".
+- **The runner PR.** The main session says its PR, not open yet, adds `--credit-basis replay_assertion`, a halt at the spend cap that voids the match group in progress and exits 2, and a highest `--run-cap-usd` of $15. The dependency table and gaps G1, G11 and G17 say so. That PR was not read or run for this change.
+
+**Review by the main session (an agent, not a human).** It checked the arithmetic and found no secret or scenario id, and asked for eight fixes. What changed:
+1. **Counting at a halt.** A trial now has five states. "Voided" is new: the match group in progress when the run cap refuses a call stays on disk, its spend counts, and it is not scored, so the arms stay paired. Later trials are `not_run` and the command exits 2. The counting table, the no-replacement rule, R1, the halt paragraph, check D7 and gap G17 say the same thing.
+2. **One run cap.** The file no longer speaks of an arm's cap. There is one `--run-cap-usd` of $14.50, shared by the pilot and the study on one ledger, and every later paid run's caps must sum to $15.00 or less. "Run" now means one invocation of the runner, and the per-trial cap is called that.
+3. **The Codex per-run cap.** The review found the first draft's $0.25 below the hold of a largest legal request (about $0.274). The Codex arm is cut, so the cap and its unsourced "$0.05" estimate are gone with it.
+4. **#130** (the decoys) is cited as open in both files.
+5. **Nothing planned reads as built.** Section 3's table has a column for what exists on `main` at `e25fedb`. The threats table says E1 and E2 "once merged" and names the gaps.
+6. **Earlier approvals.** The $17.56 sits under the $25 approval of 2026-12-03 and the $0.18 under the separate Codex approval of 2026-12-04. Neither covers this study, and the $15 ceiling applies to all new spend.
+7. **The 56 minutes** now cites the start and end times in `MODEL_EVALUATION.md`.
+8. **The scratch path** with a user id and a session id is removed from `STUDY_3_DRY_RUN.md`.
+
+**Other choices in the draft, for Elad's review.**
+- **A pilot and a go rule** as in Studies 1 and 2, inside the cap.
 - **E5 is not a start blocker.** The reconciliation needs the run's own usage export, so it follows the run.
-- **The caps stay at the ledger's conservative prices,** because that is what the ledger can enforce.
+- **The cap stays at the ledger's conservative prices,** because that is what the ledger can enforce.
 
 **Dry run (no cost).** On `main` at `44cd233`, macOS, Python 3.12.12, hidden manifest `f1fb1e8c…`, seed `20261206`, mocked provider:
 
@@ -3099,7 +3119,7 @@ uv run --offline --no-sync python -m scripts.run_model_eval ~/qa-private/manifes
 
 The dependency table and the gap list give each item's state at `e25fedb`. The preregistration's budget section now says the caps are at the ledger's prices and cites `docs/USAGE_RECONCILIATION.md`: on 2026-12-04 the ledger was about three times OpenAI's bill.
 
-**Not tested.** The design in the preregistration is planned, not tested: E1's decoys and E2 are not merged, the evaluation runner still scores journey-level credit, the runner has no Codex condition, and the real dry run (checks D1 to D12) has not been run. No paid call was made and `var/openai-api-key` was not read. The cost figures rest on two stated assumptions (300 more input tokens per request, and 12 requests per Codex run) that only the pilot can measure.
+**Not tested.** The design in the preregistration is planned, not tested: E1's decoys and E2 are not merged, the evaluation runner still scores journey-level credit, and the real dry run (the checks D1 to D12 that remain) has not been run. No paid call was made and `var/openai-api-key` was not read. The cost figure rests on one stated assumption (300 more input tokens per request) that only the pilot can measure.
 
 **Red and green.** No code or test changed, so there is no red or green run.
 
