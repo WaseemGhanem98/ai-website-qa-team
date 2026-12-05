@@ -7,10 +7,10 @@ from pathlib import Path
 
 from src.browser.gateway import EvidenceRef
 from src.control_plane.models import StrictModel
-from src.verification.gate import GateOutcome
-from src.verification.models import Candidate, CreditBasis, Severity
+from src.verification.gate import GateOutcome, Unresolved
+from src.verification.models import Candidate, CreditBasis, Severity, Verdict, VerdictKind
 
-_UNTRUSTED = "[untrusted detector claim] "
+UNTRUSTED = "[untrusted detector claim] "
 
 # Gate reasons where the verifier decided the claim is wrong. The web tier keeps an identical
 # copy (frontend/web/app.py), checked by a test, because it imports nothing from src.
@@ -44,6 +44,7 @@ class ReportFinding(StrictModel):
     oracle_id: str
     detector_evidence: tuple[EvidenceRef, ...]
     verifier_evidence: tuple[EvidenceRef, ...]
+    property: str | None = None  # the public property the finding committed to, if any
 
 
 class UnresolvedFinding(StrictModel):
@@ -51,7 +52,11 @@ class UnresolvedFinding(StrictModel):
     journey: str
     title: str
     claim: str
-    reason: str
+    reason: str  # the gate's reason: a verdict kind, or why the gate refused the verdict
+    property: str | None = None
+    # The signed verdict's kind and the verifier's own reason, when the gate had one.
+    verdict: VerdictKind | None = None
+    verifier_reason: str | None = None
 
 
 class Report(StrictModel):
@@ -71,13 +76,14 @@ def build_report(outcome: GateOutcome, *, detector_artifacts: Path) -> Report:
             journey=item.candidate.journey,
             title=item.candidate.title,
             severity=item.verdict.severity or "medium",
-            claim=_UNTRUSTED + item.candidate.claim,
+            claim=UNTRUSTED + item.candidate.claim,
             steps=_steps(root, item.candidate),
             expected=item.verdict.expected,
             observed=item.verdict.observed,
             oracle_id=item.verdict.oracle_id or "",
             detector_evidence=item.candidate.evidence,
             verifier_evidence=item.verdict.evidence,
+            property=_property(item.candidate),
         )
         for item in outcome.verified
     )
@@ -86,8 +92,11 @@ def build_report(outcome: GateOutcome, *, detector_artifacts: Path) -> Report:
             finding_id=item.candidate.finding_id,
             journey=item.candidate.journey,
             title=item.candidate.title,
-            claim=_UNTRUSTED + item.candidate.claim,
+            claim=UNTRUSTED + item.candidate.claim,
             reason=item.reason,
+            property=_property(item.candidate),
+            verdict=signed.verdict if (signed := _signed(item)) else None,
+            verifier_reason=signed.reason if signed else None,
         )
         for item in outcome.unresolved
     )
@@ -99,6 +108,15 @@ def build_report(outcome: GateOutcome, *, detector_artifacts: Path) -> Report:
         counts={"verified": len(verified), "unresolved": len(unresolved)},
         credit_basis=outcome.credit_basis,
     )
+
+
+def _property(candidate: Candidate) -> str | None:
+    return candidate.assertion.property if candidate.assertion is not None else None
+
+
+def _signed(item: Unresolved) -> Verdict | None:
+    """The verdict, unless the gate refused it for a bad signature: nothing unsigned is kept."""
+    return item.verdict if item.reason != "invalid_verdict_signature" else None
 
 
 def _steps(root: Path, candidate: Candidate) -> tuple[str, ...]:

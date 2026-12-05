@@ -469,3 +469,220 @@ def test_a_run_cap_too_small_for_one_call_halts_before_scoring_anything(tmp_path
         assert arm["attempted_trials"] == 0
         assert arm["voided_trials"] + arm["not_run_trials"] == 2
         assert arm["detected"] == 0
+
+
+# Study 3: per-finding receipts (gap G5) and planted cases for check D4 (gap G13).
+
+
+@pytest.mark.parametrize(
+    ("extra", "error"),
+    [
+        (["--credit-basis", "replay_assertion"], "plant_cases_requires_dry_run"),
+        (["--dry-run"], "plant_cases_requires_replay_assertion"),
+    ],
+)
+def test_planting_is_refused_outside_an_assertion_credit_dry_run(tmp_path, extra, error):
+    arguments = [str(_manifest(tmp_path)), str(tmp_path / "out"), "--plant-cases", *extra]
+    with pytest.raises(SystemExit, match=error):
+        run_model_eval.main(arguments)
+    assert not (tmp_path / "out").exists()
+
+
+def test_the_planted_mock_changes_only_the_login_and_search_reports():
+    import httpx
+
+    def last(transport, journey, done):
+        items = [{"role": "user", "content": run_model_eval.TEST_PLANS[journey]}]
+        for action in range(1, done + 1):
+            body = {"action_id": action, "untrusted_observation": "page", "has_evidence": True}
+            items += [
+                {"type": "function_call", "call_id": f"c{action}", "name": "activate"},
+                {
+                    "type": "function_call_output",
+                    "call_id": f"c{action}",
+                    "output": json.dumps(body),
+                },
+            ]
+        request = httpx.Request(
+            "POST", "http://mock/v1/responses", json={"model": "m", "input": items}
+        )
+        (item,) = transport.handle_request(request).json()["output"]
+        return item["name"], json.loads(item["arguments"])
+
+    plain = run_model_eval._mock_provider("replay_assertion")
+    planted = run_model_eval._mock_provider("replay_assertion", plant=True)
+    assert last(planted, "login", 4) == (
+        "report_assertion",
+        {"evidence_action": 4, "property": "login.signed_out_account_shows_login"},
+    )
+    assert last(planted, "search", 1) == (
+        "report_assertion",
+        {"evidence_action": 1, "property": "search.empty_query_prompts"},
+    )
+    assert last(planted, "cart", 3) == last(plain, "cart", 3)
+    assert last(plain, "login", 4) == ("report", {"outcome": "passed", "evidence_action": 4})
+    assert last(plain, "search", 1) == ("report", {"outcome": "passed", "evidence_action": 1})
+
+
+def test_a_planted_dry_run_counts_every_case_and_fails_no_journey(tmp_path, capsys):
+    # Check D4: a credited finding, a decoy claim, an inconclusive finding with its reason, a
+    # not_reproduced finding and an invalid one, all from the mock. Check D9: no journey
+    # fails, even on the shop where Cart's search step finds nothing. D5: nothing published
+    # on a journey that holds no seeded defect.
+    path = tmp_path / "planted.json"
+    path.write_text(
+        Manifest(
+            version=1,
+            scenarios=(
+                Scenario(id="public-clean", defects=()),
+                Scenario(id="public-cart", defects=(SEEDED,)),
+                Scenario(id="public-dropped", defects=("search.drops_last_result",)),
+            ),
+        ).model_dump_json()
+    )
+    out = tmp_path / "out"
+    arguments = [str(path), str(out), "--dry-run", "--seed", "5", "--plant-cases"]
+    code = run_model_eval.main([*arguments, "--credit-basis", "replay_assertion"])
+    printed, _ = capsys.readouterr()
+    assert code == 0
+    summary = json.loads(printed)
+    for arm in summary["arms"].values():
+        assert arm["journey_failures"] == {}
+        assert arm["attempted_trials"] == arm["reliable_trials"] == 3
+        assert arm["clean_with_verified_false_positive"] == 0
+    (claims_path,) = out.glob("*/claims.json")
+    claims = json.loads(claims_path.read_text())
+    assert not {"public-clean", "public-cart", "public-dropped"} & set(
+        claims_path.read_text().split('"')
+    )
+    tallies = run_model_eval.finding_tallies(claims)
+    assert tallies["credited"] > 0
+    assert tallies["decoy_claims"] > 0
+    assert tallies["verdicts"]["inconclusive"] > 0
+    assert tallies["inconclusive_reasons"] and None not in tallies["inconclusive_reasons"]
+    assert tallies["verdicts"]["not_reproduced"] > 0
+    assert tallies["verdicts"]["invalid"] > 0
+    # What a correct system keeps at zero stays at zero on the mock.
+    assert tallies["decoy_reproduced"] == 0
+    assert tallies["wrong_publications"] == 0
+    assert tallies["published_without_defect"] == 0
+    for row in claims:
+        assert {"property", "decoy", "verdict", "reason", "credited"} <= set(row)
+
+
+def _record(journey, findings, trial="t1"):
+    from src.evaluation.model_session import FindingReceipt, JourneyRecord
+
+    receipts = tuple(
+        FindingReceipt(
+            finding_id=f"f{n}",
+            property=prop,
+            decoy=decoy,
+            verdict=verdict,
+            reason=reason,
+            oracle=oracle,
+            claim="[untrusted detector claim] c",
+        )
+        for n, (prop, decoy, verdict, reason, oracle) in enumerate(findings)
+    )
+    return JourneyRecord(
+        trial_id=trial,
+        slot=0,
+        journey=journey,
+        state="COMPLETED",
+        outcome="bug_candidate",
+        failure=None,
+        candidates=len(receipts),
+        verified=tuple(r.oracle for r in receipts if r.verdict == "reproduced" and r.oracle),
+        claims=tuple(r.claim for r in receipts),
+        settled_microusd=0,
+        uncertain_microusd=0,
+        requests=1,
+        findings=receipts,
+    )
+
+
+def test_counters_a_correct_system_keeps_at_zero_count_synthetic_records():
+    # Check D4's second half: a clean false positive, a publication on a journey that holds
+    # no defect, a wrong publication and a reproduced decoy, on synthetic records.
+    from benchmark.shop.scoring import ScenarioScore
+    from src.evaluation.runner import TrialVerdict
+
+    def score(scenario, seeded, detected, unique):
+        return ScenarioScore(
+            scenario_id=scenario,
+            credit_basis="replay_assertion",
+            journeys=("login", "search", "cart"),
+            seeded=seeded,
+            eligible=seeded,
+            detected=detected,
+            missed=(),
+            incorrect_oracles=(),
+            unique_reported=unique,
+            duplicates=0,
+            candidates=unique,
+            reproduced=unique,
+            invalid=0,
+        )
+
+    total = ("cart.line_quantity_total", False, "reproduced", None, "cart.total_reflects_quantity")
+    decoy = (
+        "cart.prices_match_catalog",
+        True,
+        "reproduced",
+        None,
+        "decoy.cart.prices_match_catalog",
+    )
+    unsure = ("search.lists_every_match", False, "inconclusive", "ambiguous_state", None)
+    verdicts = [
+        TrialVerdict("t1", "agents-1", "seeded", True, score("seeded", (SEEDED,), (SEEDED,), 2)),
+        TrialVerdict("t2", "agents-1", "clean", True, score("clean", (), (), 1)),
+    ]
+    records = [
+        _record("cart", [total, decoy], "t1"),
+        _record("search", [unsure], "t1"),
+        _record("cart", [total], "t2"),
+    ]
+    result = {
+        "arms": {
+            name: {
+                "voided_trials": 0,
+                "not_run_trials": 0,
+                "cost_microusd": 0,
+                "uncertain_microusd": 0,
+                "p50_seconds": 0,
+                "p95_seconds": 0,
+            }
+            for name in ("agents-1", "agents-3")
+        },
+        "halted": None,
+        "credit_basis": "replay_assertion",
+        "mode": "offline_fixture",
+        "provider": "mock",
+        "model": "m",
+        "manifest_sha256": "0",
+        "configuration_sha256": "0",
+        "run_id": "r",
+        "seed": 1,
+        "repetitions": 1,
+        "aggregate_trial_budget": {},
+    }
+    scenarios = {"seeded": (SEEDED,), "clean": ()}
+    summary, claims = run_model_eval._analyse(result, verdicts, records, scenarios)
+    assert summary["arms"]["agents-1"]["clean_with_verified_false_positive"] == 1
+    tallies = run_model_eval.finding_tallies(claims)
+    assert tallies["findings"] == 4
+    assert tallies["credited"] == 1
+    assert tallies["decoy_claims"] == tallies["decoy_reproduced"] == 1
+    # The decoy on the seeded shop, and the total claimed on the clean shop.
+    assert tallies["wrong_publications"] == 2
+    assert tallies["published_without_defect"] == 1
+    assert tallies["verdicts"] == {"reproduced": 3, "inconclusive": 1}
+    assert tallies["inconclusive_reasons"] == {"ambiguous_state": 1}
+    rows = [(r["property"], r["decoy"], r["verdict"], r["reason"], r["credited"]) for r in claims]
+    assert rows[:3] == [
+        ("cart.line_quantity_total", False, "reproduced", None, True),
+        ("cart.prices_match_catalog", True, "reproduced", None, False),
+        ("search.lists_every_match", False, "inconclusive", "ambiguous_state", False),
+    ]
+    assert all("seeded" not in row.values() for row in claims)

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from src.control_plane.models import Result
-from src.reporting.report import build_report
+from src.reporting.report import UNTRUSTED, build_report
 from src.verification.candidates import CandidateError, candidate_from_evidence
 from src.verification.gate import Gate
 from src.verification.models import Candidate
@@ -82,8 +82,11 @@ class VerificationService:
         for job_id, attempt, result_json in pending:
             result = Result.model_validate_json(result_json)
             candidates: list[Candidate] = []
-            invalid: list[dict[str, str]] = []
+            invalid: list[dict[str, str | None]] = []
             for finding in result.findings:
+                assertion = (
+                    finding.assertion if self.gate.credit_basis == "replay_assertion" else None
+                )
                 try:
                     candidates.append(
                         candidate_from_evidence(
@@ -95,15 +98,18 @@ class VerificationService:
                             title=finding.title,
                             claim=finding.claim,
                             evidence_ref=finding.evidence_ref,
-                            assertion=(
-                                finding.assertion
-                                if self.gate.credit_basis == "replay_assertion"
-                                else None
-                            ),
+                            assertion=assertion,
                         )
                     )
                 except CandidateError as error:
-                    invalid.append({"finding_id": finding.finding_id, "reason": str(error)})
+                    invalid.append(
+                        {
+                            "finding_id": finding.finding_id,
+                            "reason": str(error),
+                            "property": assertion.property if assertion is not None else None,
+                            "claim": UNTRUSTED + finding.claim,
+                        }
+                    )
             verdicts = [await self.verifier.verify(candidate) for candidate in candidates]
             outcome = self.gate.publish(job_id, candidates, verdicts)
             report = build_report(outcome, detector_artifacts=self.artifacts).model_dump(

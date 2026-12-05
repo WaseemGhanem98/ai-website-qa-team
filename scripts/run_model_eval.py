@@ -60,7 +60,8 @@ from benchmark.shop.defects import DEFECTS
 from benchmark.shop.manifest import REPOSITORY, ManifestError, load_manifest, manifest_hash
 from scripts.run_baseline import flake_upper_95
 from src.control_plane.isolated_team import detector_sandbox_available
-from src.control_plane.models import Journey
+from src.control_plane.models import Job, Journey, Result
+from src.control_plane.store import Store
 from src.evaluation.model_session import (
     JOB_SECONDS,
     Isolated,
@@ -73,6 +74,7 @@ from src.evaluation.model_session import (
 )
 from src.evaluation.runner import Arms, Budget, Experiment, TrialVerdict, run_experiment
 from src.harnesses.agent import listed_items
+from src.harnesses.base import Worker
 from src.harnesses.live_openai import LiveOpenAIModel
 from src.harnesses.live_shop import TEST_PLANS, live_factory, property_offers
 from src.harnesses.openai_model import _MODEL
@@ -163,12 +165,34 @@ _MOCK_CART_ASSERTION = (
 )
 
 
-def _mock_provider(credit_basis: CreditBasis = "journey_oracle") -> httpx.MockTransport:
+# `--plant-cases` (dry run on `replay_assertion` only) plants check D4's cases of the Study 3
+# preregistration. Login commits a decoy and Search a property its own steps cannot decide
+# (`inconclusive`, reason `subject_mismatch`). Cart keeps its claim: credited on its defect,
+# `not_reproduced` elsewhere. `_plant_invalid` forges every second Search finding's evidence
+# reference, so the service refuses it before verification (`invalid`).
+_PLANTED: dict[str, tuple[str, dict[str, object]]] = {
+    "login": (
+        "report_assertion",
+        {"evidence_action": 4, "property": "login.signed_out_account_shows_login"},
+    ),
+    "search": (
+        "report_assertion",
+        {"evidence_action": 1, "property": "search.empty_query_prompts"},
+    ),
+}
+
+
+def _mock_provider(
+    credit_basis: CreditBasis = "journey_oracle", *, plant: bool = False
+) -> httpx.MockTransport:
     """A scripted stand-in for the Responses endpoint: the plan names the journey."""
     by_plan = {plan: journey for journey, plan in TEST_PLANS.items()}
     steps = dict(_MOCK_STEPS)
     if credit_basis == "replay_assertion":
         steps["cart"] = [*_MOCK_STEPS["cart"][:-1], _MOCK_CART_ASSERTION]
+    if plant:
+        for journey, report in _PLANTED.items():
+            steps[journey] = [*_MOCK_STEPS[journey][:-1], report]
 
     def handle(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
@@ -196,7 +220,7 @@ def _mock_provider(credit_basis: CreditBasis = "journey_oracle") -> httpx.MockTr
                 arguments = {"evidence_action": cited, "property": free.name}
             elif name == "report":
                 arguments = {"outcome": "bug_candidate", "evidence_action": cited}
-            elif arguments.get("item") in listed_items(pages[cited]):
+            elif "item" not in arguments or arguments["item"] in listed_items(pages[cited]):
                 arguments = {**arguments, "evidence_action": cited}
             else:
                 # The cited page does not list the item, so no assertion about it can stand.
@@ -223,7 +247,9 @@ def _mock_provider(credit_basis: CreditBasis = "journey_oracle") -> httpx.MockTr
     return httpx.MockTransport(handle)
 
 
-def _mock_worker(key_file: Path, credit_basis: CreditBasis = "journey_oracle") -> WorkerFactory:
+def _mock_worker(
+    key_file: Path, credit_basis: CreditBasis = "journey_oracle", *, plant: bool = False
+) -> WorkerFactory:
     def build(origin: str, artifacts: Path, ledger: str, job_cap: int, run_cap: int):  # type: ignore[no-untyped-def]
         return live_factory(
             origin=origin,
@@ -232,9 +258,57 @@ def _mock_worker(key_file: Path, credit_basis: CreditBasis = "journey_oracle") -
             ledger=ledger,
             job_cap_microusd=str(job_cap),
             run_cap_microusd=str(run_cap),
-            transport=_mock_provider(credit_basis),
+            transport=_mock_provider(credit_basis, plant=plant),
             credit_basis=credit_basis,
         )
+
+    return build
+
+
+class _ForgedEvidence:
+    """A dry-run detector that forges every second Search finding's evidence reference, as a
+    misbehaving detector could. `seen` counts Search findings across the whole run."""
+
+    def __init__(self, worker: Worker, seen: Counter[str]):
+        self._worker = worker
+        self._seen = seen
+        self.name = worker.name
+
+    async def start(self, task: Job) -> Result:
+        result = await self._worker.start(task)
+        if task.request.journey != "search" or not result.findings:
+            return result
+        self._seen["search"] += 1
+        if self._seen["search"] % 2:
+            return result
+        forged = [f.model_copy(update={"evidence_ref": "forged.png"}) for f in result.findings]
+        return result.model_copy(update={"findings": forged})
+
+    async def status(self, job_id: str) -> str:
+        return await self._worker.status(job_id)
+
+    async def cancel(self, job_id: str) -> None:
+        await self._worker.cancel(job_id)
+
+    async def resume(self, job_id: str) -> None:
+        await self._worker.resume(job_id)
+
+
+def _plant_invalid(worker: WorkerFactory | Isolated) -> WorkerFactory | Isolated:
+    seen: Counter[str] = Counter()
+    if isinstance(worker, Isolated):
+        inner = worker.build
+
+        def isolated(
+            store: Store, origin: str, artifacts: Path, ledger: str, job_cap: int, run_cap: int
+        ) -> Worker:
+            return _ForgedEvidence(inner(store, origin, artifacts, ledger, job_cap, run_cap), seen)
+
+        return Isolated(isolated, worker.credit_basis)
+    factory = worker
+
+    def build(origin: str, artifacts: Path, ledger: str, job_cap: int, run_cap: int) -> Worker:
+        return _ForgedEvidence(factory(origin, artifacts, ledger, job_cap, run_cap), seen)
 
     return build
 
@@ -260,6 +334,46 @@ def mcnemar_exact(only_first: int, only_second: int) -> float:
         return 1.0
     tail = sum(math.comb(n, i) for i in range(min(only_first, only_second) + 1)) / 2**n
     return min(1.0, 2 * tail)
+
+
+def claim_rows(arm: str, record: JourneyRecord, defects: Sequence[str]) -> list[dict[str, object]]:
+    """One `claims.json` row per finding of a journey: its receipt, joined to the defects
+    seeded on that journey. A row names no scenario."""
+    seeded = sorted(d for d in defects if DEFECTS[d].journey == record.journey)
+    oracles = {DEFECTS[d].oracle for d in seeded}
+    return [
+        {
+            "arm": arm,
+            "journey": record.journey,
+            "seeded": seeded,
+            "verified": list(record.verified),
+            "claim": finding.claim,
+            "property": finding.property,
+            "decoy": finding.decoy,
+            "verdict": finding.verdict,
+            "reason": finding.reason,
+            "credited": finding.verdict == "reproduced" and finding.oracle in oracles,
+        }
+        for finding in record.findings
+    ]
+
+
+def finding_tallies(claims: Sequence[dict[str, object]]) -> dict[str, object]:
+    """Check D4's counters over `claims.json` rows. On a correct system `decoy_reproduced`,
+    `wrong_publications` and `published_without_defect` stay at zero."""
+    published = [row for row in claims if row["verdict"] == "reproduced"]
+    return {
+        "findings": len(claims),
+        "credited": sum(bool(row["credited"]) for row in published),
+        "wrong_publications": sum(not row["credited"] for row in published),
+        "published_without_defect": sum(not row["seeded"] for row in published),
+        "decoy_claims": sum(bool(row["decoy"]) for row in claims),
+        "decoy_reproduced": sum(bool(row["decoy"]) for row in published),
+        "verdicts": dict(Counter(str(row["verdict"]) for row in claims)),
+        "inconclusive_reasons": dict(
+            Counter(row["reason"] for row in claims if row["verdict"] == "inconclusive")
+        ),
+    }
 
 
 @dataclass
@@ -331,18 +445,7 @@ def _analyse(
             else:
                 arm.unseeded_journeys += 1
                 arm.unseeded_candidates += raised
-            for claim in record.claims:
-                claims.append(
-                    {
-                        "arm": verdict.arm,
-                        "journey": record.journey,
-                        "seeded": sorted(
-                            d for d in defects if DEFECTS[d].journey == record.journey
-                        ),
-                        "verified": list(record.verified),
-                        "claim": claim,
-                    }
-                )
+            claims.extend(claim_rows(verdict.arm, record, defects))
     pairs = [
         (narrow, wide)
         for (scenario, arm_name), runs in found.items()
@@ -546,7 +649,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--credit-basis", choices=["journey_oracle", "replay_assertion"], default="journey_oracle"
     )
+    parser.add_argument("--plant-cases", action="store_true", help="dry run: plant check D4")
     args = parser.parse_args(argv)
+    if args.plant_cases and not args.dry_run:
+        raise SystemExit("plant_cases_requires_dry_run")
+    if args.plant_cases and args.credit_basis != "replay_assertion":
+        raise SystemExit("plant_cases_requires_replay_assertion")
     # Refuse before anything is written: the isolated path never falls back to a keyed child.
     if args.isolated and not detector_sandbox_available():
         raise SystemExit("isolated_sandbox_unavailable")
@@ -563,14 +671,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             key.write_text("sk-mock-dry-run-not-a-real-key-000000\n")
             key.chmod(0o600)
             ledger = Path(dry) / "ledger.sqlite3"
+            plant = args.plant_cases
             worker: WorkerFactory | Isolated = (
                 isolated_worker(
-                    LiveOpenAIModel(key, transport=_mock_provider(args.credit_basis)),
+                    LiveOpenAIModel(key, transport=_mock_provider(args.credit_basis, plant=plant)),
                     args.credit_basis,
                 )
                 if args.isolated
-                else _mock_worker(key, args.credit_basis)
+                else _mock_worker(key, args.credit_basis, plant=plant)
             )
+            worker = _plant_invalid(worker) if plant else worker
         else:
             if args.key_file is None or not args.key_file.expanduser().is_file():
                 raise SystemExit("key_file_missing")
