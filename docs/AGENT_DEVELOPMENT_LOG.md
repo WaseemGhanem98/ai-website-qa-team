@@ -2622,6 +2622,20 @@ The earlier findings, from "Review of #113, and uncompressed provider replies":
 
 **Human review.** None yet. Elad reviews this change, including the security parts, not Waseem.
 
+## Round 3 task 1: Codex broker reservation diagnostics (2026-12-04, Waseem, Codex)
+
+**Integration.** Verified that #120 was open at `3391ec42ee4bce606d5496d3d6ad8b6950be14a1` and both head checks had passed ([pull request CI](https://github.com/WaseemGhanem98/ai-website-qa-team/actions/runs/47419886359), [push CI](https://github.com/WaseemGhanem98/ai-website-qa-team/actions/runs/47419883275)). Ran `gh pr merge 120 --merge --match-head-commit 3391ec42ee4bce606d5496d3d6ad8b6950be14a1` and verified GitHub reported merge commit `59cb58340da7e873c9cae10d5100b0ab94c7ce67`. Follow-ups branch from that main commit. [Post-merge main CI](https://github.com/WaseemGhanem98/ai-website-qa-team/actions/runs/47433344683).
+
+**Specification.** Unexpected reservation failures need a fixed supervisor-side code without a provider request, a new ledger hold or disclosure of exception text. Genuine request-policy refusals keep their codes.
+
+**Red.** `uv run --offline pytest -q tests/harnesses/test_codex_cli.py -k 'failed_reservation or outside_policy' --basetemp /tmp/qa-r3-broker-red` on Linux x86-64, Python 3.12.12. `test_broker_reports_a_failed_reservation_as_an_internal_error` failed with `cli_protocol_denied` after the SQLite exception escaped the broker. The three policy cases passed.
+
+**Green.** The scoped reservation exception handler closes the broker and reports `broker_budget_failed` as a worker diagnostic and a plain-language job explanation. Provider HTTP calls and holds remained zero in the fault test. `uv run --offline pytest -q tests/harnesses/test_codex_cli.py tests/frontend/test_web_errors.py tests/integration/test_codex_cli_conformance.py tests/control_plane/test_sandbox_portability.py --basetemp /tmp/q-r3a` gave 55 passed and 4 skipped. The skipped cases require the pinned Codex binary on the test host. Ruff check, Ruff format check and mypy passed.
+
+**Mutations.** In a temporary checkout, all six original protections and the new reservation diagnostic each failed their selected guard when independently removed. The first five used #120's broker tests. Closing after a report used the local `test_broker_refuses_a_wrong_token_and_a_finished_attempt_without_spending`, which now calls `CodexSession.finish()`. Rerunning that mutation through the real Codex conformance test still requires the ARM64 image. The new reservation regression caught removal of its diagnostic handler.
+
+**Review and environment.** Used the available gstack plan and review guidance and ran the AGENTS.md checks directly. The full Codex gstack setup and a standalone verify skill were unavailable. Self-review followed the diagnostic through session, control plane and web and checked the provider-send ordering. Human review pending. Current evidence is from Linux x86-64 and a scripted provider. macOS and the pinned Codex ARM64 image remain to be verified.
+
 ## Architecture and Codex harness diagrams (2026-12-04)
 
 **Specification.** Elad asked for the harness and architecture diagrams to be "clear and elaborated, eye catchy".

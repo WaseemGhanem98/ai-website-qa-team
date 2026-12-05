@@ -368,6 +368,10 @@ class ResponsesBroker:
         except BudgetError:
             self.failure = self.failure or Diagnostic.COST_BUDGET_EXHAUSTED
             return await _reply(writer, 402, "budget_exhausted")
+        except Exception:
+            self.failure = Diagnostic.BROKER_BUDGET_FAILED
+            self.closed = True
+            return await _reply(writer, 500, self.failure.value)
         if self._policy.attempt is None:
             self._policy.ledger.mark_sent(key)
         self.requests += 1
