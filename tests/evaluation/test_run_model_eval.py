@@ -491,10 +491,11 @@ def test_planting_is_refused_outside_an_assertion_credit_dry_run(tmp_path, extra
 def test_the_planted_mock_changes_only_the_login_and_search_reports():
     import httpx
 
-    def last(transport, journey, done):
+    def last(transport, journey, done, missing=()):
         items = [{"role": "user", "content": run_model_eval.TEST_PLANS[journey]}]
         for action in range(1, done + 1):
-            body = {"action_id": action, "untrusted_observation": "page", "has_evidence": True}
+            evidence = action not in missing
+            body = {"action_id": action, "untrusted_observation": "page", "has_evidence": evidence}
             items += [
                 {"type": "function_call", "call_id": f"c{action}", "name": "activate"},
                 {
@@ -522,6 +523,11 @@ def test_the_planted_mock_changes_only_the_login_and_search_reports():
     assert last(planted, "cart", 3) == last(plain, "cart", 3)
     assert last(plain, "login", 4) == ("report", {"outcome": "passed", "evidence_action": 4})
     assert last(plain, "search", 1) == ("report", {"outcome": "passed", "evidence_action": 1})
+    # An early stop keeps the planted claim, citing the last action that had evidence.
+    assert last(planted, "login", 2, missing={2}) == (
+        "report_assertion",
+        {"evidence_action": 1, "property": "login.signed_out_account_shows_login"},
+    )
 
 
 def test_a_planted_dry_run_counts_every_case_and_fails_no_journey(tmp_path, capsys):
@@ -560,6 +566,8 @@ def test_a_planted_dry_run_counts_every_case_and_fails_no_journey(tmp_path, caps
     assert tallies["decoy_claims"] > 0
     assert tallies["verdicts"]["inconclusive"] > 0
     assert tallies["inconclusive_reasons"] and None not in tallies["inconclusive_reasons"]
+    # The planted Search claim, apart from the decoy (which Login's steps also leave undecided).
+    assert any(r["verdict"] == "inconclusive" and not r["decoy"] for r in claims)
     assert tallies["verdicts"]["not_reproduced"] > 0
     assert tallies["verdicts"]["invalid"] > 0
     # What a correct system keeps at zero stays at zero on the mock.
