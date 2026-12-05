@@ -66,6 +66,17 @@ def site(outside: str) -> tuple[FastAPI, Counter[str], dict[str, str]]:
         <img src="{outside}/pixel.png">
         <script>fetch("{outside}/beacon").catch(() => {{}});</script>"""
 
+    @app.get("/slow-form", response_class=HTMLResponse)
+    def slow_form() -> str:
+        return """<!doctype html><title>Slow form</title>
+        <form method="post" action="/slow-submit"><label>Note <input name="note"></label></form>"""
+
+    @app.post("/slow-submit", response_class=HTMLResponse)
+    async def slow_submit() -> str:
+        # The response arrives well after the key goes up, so the browser commits it late.
+        await asyncio.sleep(0.5)
+        return "<!doctype html><title>Sent</title><h1>Submitted</h1>"
+
     @app.get("/keyboard-controls", response_class=HTMLResponse)
     def keyboard_controls() -> str:
         return """<!doctype html><title>Keyboard controls</title>
@@ -372,6 +383,21 @@ async def test_enter_respects_the_destructive_control_policy(servers, tmp_path, 
             ActionRequest(kind="press", key="Enter", locator=Locator(role="button", name="Allowed"))
         )
         assert allowed.outcome == "ok"
+
+
+async def test_enter_waits_for_the_submit_it_starts(servers, tmp_path):
+    # Enter in a field submits its form, so the screenshot after it must show the result. It
+    # showed the form while the response was on its way, and on Linux CI a fast response
+    # committed mid-screenshot (browser_error). An observe happened to wait; a screenshot didn't.
+    origin, _, _, _ = servers
+    async with gateway(origin, tmp_path) as browser:
+        await browser.perform(ActionRequest(kind="navigate", path="/slow-form"))
+        pressed = await browser.perform(
+            ActionRequest(kind="press", key="Enter", locator=Locator(label="Note"))
+        )
+        shot = await browser.perform(ActionRequest(kind="screenshot", label="after-enter"))
+    assert pressed.outcome == "ok"
+    assert (shot.outcome, shot.url) == ("ok", "/slow-submit")
 
 
 async def test_destructive_http_methods_are_blocked(servers, tmp_path):
