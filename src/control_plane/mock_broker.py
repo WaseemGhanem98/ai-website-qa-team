@@ -1,8 +1,15 @@
-"""One localhost Cart attempt and one restricted detector IPC endpoint."""
+"""One localhost attempt of one journey, and one restricted detector IPC endpoint.
+
+The broker is the trusted half of an isolated detector. It holds the provider adapter and
+composes every prompt from the journey's fixed objective and its own browser observations.
+Each model call goes through a `BudgetedModel`, so a hold is reserved in the ledger before
+anything is sent. The worker can only ask for the next turn or one named control.
+"""
 
 import asyncio
 import hmac
 import json
+import re
 import secrets
 import time
 from collections.abc import AsyncIterator
@@ -16,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.browser.tools import GatewayTools
 from src.control_plane.attempts import Attempt, live_attempt
 from src.control_plane.budget import Account, BudgetLedger
+from src.control_plane.isolated_journey import IsolatedJourney, cart_journey
 from src.control_plane.model_run import ModelRunApproval
 from src.control_plane.models import Assertion
 from src.control_plane.store import Store
@@ -29,14 +37,11 @@ from src.harnesses.contracts import (
     Observation,
     Report,
 )
-from src.harnesses.detector_ipc import (
-    CART_ASSERTION,
-    CART_OBJECTIVE,
-    MAX_FRAME,
-    MAX_TURNS,
-    Endpoint,
-)
+from src.harnesses.detector_ipc import MAX_FRAME, MAX_ISOLATED_TURNS, Endpoint
 from src.harnesses.openai_model import OpenAIModel
+
+_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_BUDGET_CODES = {"insufficient_budget", "cost_budget_exhausted"}
 
 
 class _Request(BaseModel):
@@ -46,44 +51,56 @@ class _Request(BaseModel):
     job: str
     run: str
     attempt: int
-    seq: int = Field(ge=1, le=2 * MAX_TURNS)
+    seq: int = Field(ge=1, le=2 * MAX_ISOLATED_TURNS)
     op: Literal["model", "observe", "activate", "complete"]
     control: str | None = None
 
 
-class CartAttemptBroker:
+def _code(error: object) -> str:
+    """A fixed failure code. Anything else becomes a generic one, never exception text."""
+    text = str(error)
+    return text if _CODE.fullmatch(text) else "broker_failed"
+
+
+class AttemptBroker:
     def __init__(
         self,
         *,
         store: Store,
-        ledger: BudgetLedger,
         account: Account,
         attempt: Attempt,
-        controls: tuple[str, ...],
+        journey: IsolatedJourney,
         browser: GatewayTools | None,
         model: BudgetedModel,
         seconds: float,
         approval: ModelRunApproval | None = None,
         blocked_value: str | None = None,
+        cost_limit_microusd: int | None = None,
     ):
         if (
             account.run is None
             or account.job != attempt.job_id
-            or not 0 < seconds <= 60
-            or Path(store.path).resolve() != Path(ledger.path).resolve()
+            or not 0 < seconds <= journey.max_seconds
         ):
-            raise ValueError("invalid_cart_broker")
+            raise ValueError("invalid_attempt_broker")
+        # Every provider call must reserve a durable hold before it is sent.
+        if not isinstance(model, BudgetedModel):
+            raise ValueError("budgeted_model_required")
         self.model = model
-        self.max_turns = approval.policy.max_requests if approval else MAX_TURNS
+        self.journey = journey
+        self.max_turns = approval.policy.max_requests if approval else journey.max_turns
+        self.max_actions = journey.max_actions
         self.call_timeout = approval.policy.timeout_seconds if approval else 16
+        # The in-process harness refuses a call its remaining share cannot hold. So does this.
+        self.cost_limit = cost_limit_microusd
         self.store = store
         self.account = account
         self.attempt = attempt
-        self.controls = controls
+        self.controls = journey.controls
         self.browser = browser
         self._blocked_value = blocked_value
         self.deadline = asyncio.get_running_loop().time() + seconds
-        self.history: list[JsonObject] = [{"role": "user", "content": CART_OBJECTIVE}]
+        self.history: list[JsonObject] = [{"role": "user", "content": journey.objective}]
         self.lock = asyncio.Lock()
         self.token = secrets.token_hex(32)
         self.seq = 0
@@ -92,8 +109,11 @@ class CartAttemptBroker:
         self.replies: list[ModelCall] = []
         self.observations: list[Observation] = []
         self.steps: list[str] = []
+        self.spent = 0
         self.completed = False
         self.closed = False
+        # The broker's own reason the attempt stopped, as a fixed code. Never page text.
+        self.failure: str | None = None
         self._listening = False
         self._handlers: set[asyncio.Task[None]] = set()
 
@@ -147,7 +167,11 @@ class CartAttemptBroker:
                         response = await self._dispatch(request)
                 writer.write(json.dumps(response).encode() + b"\n")
                 await writer.drain()
-        except (OSError, TimeoutError):
+        except TimeoutError:
+            # The attempt's own deadline, possibly mid-call: a sent request's hold stays
+            # uncertain, and nothing more is served.
+            self._fail("attempt_deadline_exceeded")
+        except OSError:
             pass
         finally:
             writer.close()
@@ -183,34 +207,59 @@ class CartAttemptBroker:
                 return await self._browser(request)
             return {"error": "denied"}
         except TimeoutError:
-            self.closed = True
-            return {"error": "provider_timeout"}
+            return self._fail("provider_timeout", "provider_timeout")
         except HarnessError as error:
-            self.closed = True
-            code = "budget_exhausted" if str(error) == "insufficient_budget" else "denied"
-            return {"error": code}
+            code = _code(error)
+            return self._fail(code, "budget_exhausted" if code in _BUDGET_CODES else "denied")
         except Exception:
-            self.closed = True
-            return {"error": "denied"}
+            return self._fail("broker_failed")
+
+    def _fail(self, code: str, reply: str = "denied") -> JsonObject:
+        self.closed = True
+        if self.failure is None:
+            self.failure = code
+        return {"error": reply}
+
+    def failure_code(self) -> str | None:
+        """Why the attempt produced no result, from the broker's own record, if it knows."""
+        if self.failure is not None or self.completed:
+            return self.failure
+        # The worker may quit on a report its own check refused, without asking to complete.
+        if self.pending is not None and self.pending.name in {"report", "report_assertion"}:
+            try:
+                self._report()
+            except HarnessError as error:
+                return _code(error)
+        return None
+
+    def _actions_open(self) -> bool:
+        return self.turn < self.max_turns and len(self.steps) < self.max_actions
 
     async def _model(self) -> JsonObject:
         if self.turn >= self.max_turns:
             return {"error": "denied"}
+        pricing = self.model.pricing
+        if self.cost_limit is not None and self.spent + pricing.reservation > self.cost_limit:
+            raise HarnessError("cost_budget_exhausted")
         self.turn += 1
         tools = model_tools(
-            self.controls, (CART_ASSERTION,), actions_open=self.turn < self.max_turns
+            self.controls, self.journey.assertions, actions_open=self._actions_open()
         )
         async with asyncio.timeout(self.call_timeout):
             reply = await self.model.call(SYSTEM, self.history, tools)
+        self.spent += pricing.charge(reply.input_tokens, reply.output_tokens)
+        if not self._live():
+            return self._fail("attempt_inactive")
         if (
-            not self._live()
-            or self._contains_private_value(reply.model_dump_json())
+            self._contains_private_value(reply.model_dump_json())
             or self.token in reply.model_dump_json()
-            or reply.input_tokens > self.model.pricing.max_input_tokens
-            or reply.output_tokens > self.model.pricing.max_output_tokens
         ):
-            self.closed = True
-            return {"error": "denied"}
+            return self._fail("invalid_reply")
+        if (
+            reply.input_tokens > pricing.max_input_tokens
+            or reply.output_tokens > pricing.max_output_tokens
+        ):
+            return self._fail("model_reservation_exceeded")
         reply = self._validated_reply(reply)
         self.pending = reply
         self.replies.append(reply)
@@ -220,29 +269,41 @@ class CartAttemptBroker:
         return self._blocked_value is not None and self._blocked_value in text
 
     def _validated_reply(self, reply: ModelCall) -> ModelCall:
-        arguments = json.loads(reply.arguments, object_pairs_hook=_unique_keys)
+        # The in-process harness's checks, in its order and with its codes (agent.py), so an
+        # isolated study's journey_failures read like the earlier studies'.
+        try:
+            arguments = json.loads(reply.arguments, object_pairs_hook=_unique_keys)
+        except (ValueError, RecursionError):
+            raise HarnessError("malformed_tool_arguments") from None
         if not isinstance(arguments, dict):
-            raise HarnessError("invalid_reply")
-        if reply.name in {"observe", "activate"} and self.turn < self.max_turns:
+            raise HarnessError("malformed_tool_arguments")
+        if reply.name in {"observe", "activate"}:
+            if len(self.steps) >= self.max_actions:
+                raise HarnessError("action_budget_exhausted")
+            if self.turn >= self.max_turns:
+                raise HarnessError("model_turn_budget_exhausted")
             control = arguments.get("control")
             if reply.name == "observe" and arguments == {}:
                 return reply.model_copy(update={"arguments": "{}"})
             if (
                 reply.name == "activate"
                 and set(arguments) == {"control"}
+                and isinstance(control, str)
                 and control in self.controls
             ):
                 return reply.model_copy(update={"arguments": json.dumps({"control": control})})
-        elif reply.name in {"report", "report_assertion"}:
-            report, assertion = parse_report(reply.name, arguments, (CART_ASSERTION,))
-            if assertion is None or assertion.item == "Ceramic Mug":
-                canonical = (
-                    report.model_dump(mode="json")
-                    if assertion is None
-                    else assertion.model_dump(mode="json")
-                    | {"evidence_action": report.evidence_action}
-                )
-                return reply.model_copy(update={"arguments": json.dumps(canonical)})
+            raise HarnessError("browser_action_denied")
+        if reply.name not in {"report", "report_assertion"}:
+            raise HarnessError("unknown_tool")
+        report, assertion = parse_report(reply.name, arguments, self.journey.assertions)
+        # Only the public Cart assertion is ever offered, and only about the mug.
+        if assertion is None or assertion.item == "Ceramic Mug":
+            canonical = (
+                report.model_dump(mode="json")
+                if assertion is None
+                else assertion.model_dump(mode="json") | {"evidence_action": report.evidence_action}
+            )
+            return reply.model_copy(update={"arguments": json.dumps(canonical)})
         raise HarnessError("invalid_reply")
 
     async def _browser(self, request: _Request) -> JsonObject:
@@ -265,8 +326,7 @@ class CartAttemptBroker:
             return {"error": "denied"}
         # An authorized action can outlast the lease or overlap cancellation.
         if not self._live():
-            self.closed = True
-            return {"error": "denied"}
+            return self._fail("attempt_inactive")
         self.pending = None
         observed = Observation.model_validate(raw)
         self.observations.append(observed)
@@ -308,16 +368,17 @@ class CartAttemptBroker:
         report, assertion = parse_report(
             reply.name,
             json.loads(reply.arguments, object_pairs_hook=_unique_keys),
-            (CART_ASSERTION,),
+            self.journey.assertions,
         )
+        # The same rule, and the same code, as the in-process harness's own check.
         index = report.evidence_action
         if index > len(self.observations) or not any(
             step.startswith("Activate ") for step in self.steps[:index]
         ):
-            raise HarnessError("invalid_report")
+            raise HarnessError("invalid_report_evidence")
         observation = self.observations[index - 1]
         if observation.evidence_ref is None:
-            raise HarnessError("invalid_report")
+            raise HarnessError("invalid_report_evidence")
         return report, assertion, observation
 
     def attempt_result(self, trace: Path) -> AttemptResult:
@@ -347,7 +408,7 @@ class CartAttemptBroker:
                 )
         return AttemptResult(
             outcome=report.outcome,
-            expected=CART_OBJECTIVE,
+            expected=self.journey.objective,
             observed=observation.text,
             action_ids=tuple(range(1, index + 1)),
             steps=tuple(self.steps[:index]),
@@ -357,6 +418,44 @@ class CartAttemptBroker:
             input_tokens=inputs,
             output_tokens=outputs,
             assertion=assertion,
+        )
+
+
+class CartAttemptBroker(AttemptBroker):
+    """The original isolated Cart attempt. Its holds are bound to the attempt's lease, so the
+    ledger must live in the job store's own database."""
+
+    def __init__(
+        self,
+        *,
+        store: Store,
+        ledger: BudgetLedger,
+        account: Account,
+        attempt: Attempt,
+        controls: tuple[str, ...],
+        browser: GatewayTools | None,
+        model: BudgetedModel,
+        seconds: float,
+        approval: ModelRunApproval | None = None,
+        blocked_value: str | None = None,
+    ):
+        if (
+            account.run is None
+            or account.job != attempt.job_id
+            or not 0 < seconds <= 60
+            or Path(store.path).resolve() != Path(ledger.path).resolve()
+        ):
+            raise ValueError("invalid_cart_broker")
+        super().__init__(
+            store=store,
+            account=account,
+            attempt=attempt,
+            journey=cart_journey(controls),
+            browser=browser,
+            model=model,
+            seconds=seconds,
+            approval=approval,
+            blocked_value=blocked_value,
         )
 
 
