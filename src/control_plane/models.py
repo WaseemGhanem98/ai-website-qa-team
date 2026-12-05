@@ -47,11 +47,14 @@ class JobRequest(StrictModel):
 
 
 class Assertion(StrictModel):
-    """A public property and typed operands submitted by the detector."""
+    """A public property and the typed operands it needs, submitted by the detector.
+
+    Which operands a property takes is decided on the trusted side, by the assertion suite.
+    """
 
     property: str = Field(pattern=r"^[a-z]+\.[a-z_]{1,48}$")
-    item: str = Field(min_length=1, max_length=60)
-    quantity: int = Field(strict=True, ge=1, le=99)
+    item: str | None = Field(default=None, min_length=1, max_length=60)
+    quantity: int | None = Field(default=None, strict=True, ge=1, le=99)
 
 
 class Finding(StrictModel):

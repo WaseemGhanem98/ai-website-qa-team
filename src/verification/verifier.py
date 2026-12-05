@@ -194,7 +194,7 @@ class Verifier:
             return self._signed(recorded, verdict="inconclusive", reason="replay_diverged")
         if seen.truncated:
             return self._signed(recorded, verdict="inconclusive", reason="observation_truncated")
-        check = suite.probe(assertion, seen.text)
+        check = suite.probe(assertion, seen.text, actions)
         if check.status == "inconclusive":
             return self._signed(recorded, verdict="inconclusive", reason=check.reason)
         if check.status == "pass":

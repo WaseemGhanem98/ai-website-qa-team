@@ -37,20 +37,21 @@ The recommendation is 3 now (cheap, honest, unblocks #10) and 1 later. Changing 
 
 ## Pilot: replay-bound assertions (`credit_basis: replay_assertion`)
 
-This follows Waseem's design in `docs/ATTRIBUTION_PROPOSAL.md`. It is on Cart only, and it sits beside the legacy path rather than replacing it.
+This follows Waseem's design in `docs/ATTRIBUTION_PROPOSAL.md`. It sits beside the legacy path rather than replacing it.
 
-- **Contract.** A candidate may carry an `Assertion`: a public property name plus typed operands (`item`, `quantity`). The only property so far is `cart.line_quantity_total`, which says the shown total should equal the sum of price × quantity for the line items. No oracle or defect id reaches the detector. The property-to-oracle mapping lives in `benchmark/shop/assertions.py`, on the trusted side.
+- **Contract.** A candidate may carry an `Assertion`: a public property name plus the typed operands that property takes (`item`, `quantity`, or none). Every seeded defect in Login, Search and Cart has one public property; `docs/VERIFICATION.md` lists them. No oracle or defect id reaches the detector. The property-to-oracle mapping lives in `benchmark/shop/assertions.py`, on the trusted side.
 - **Verifier.** `Verifier(credit_basis="replay_assertion", assertions=SHOP_ASSERTIONS)` resets the shop and replays the candidate's checked actions in a fresh context. It then probes that same page read-only. The probe never acts, so a failure that needs extra verifier actions earns nothing.
   - Credit is given only when the asserted property fails.
   - These cases are `inconclusive` with a reason, never credited:
-    - a missing or unsupported assertion;
+    - a missing or unsupported assertion, or the wrong operands for its property;
     - replay divergence;
-    - a subject that doesn't match the replayed state (item missing, or a different quantity);
-    - an ambiguous state (a discount line, or a non-positive quantity);
-    - a truncated observation.
+    - a replayed step the probes can't follow (`unmodeled_action`);
+    - a subject that doesn't match the replayed state (`subject_not_found`, `subject_mismatch`);
+    - an ambiguous state, which another defect could also explain;
+    - a page the probe can't read, or a truncated observation.
   - The verdict signs the credit basis, exact assertion and candidate digest (identity, text, cited action IDs and evidence references).
 - **Gate.** `Gate(signer, credit_basis=...)` publishes only verdicts of its own basis, whose signed assertion equals the candidate's.
 - **Scoring.** Reports and scores carry `credit_basis`. `score_scenario(..., credit_basis=...)` rejects reports of another basis, and `summarize` rejects mixed bases.
 - **Tests.** `tests/verification/test_replay_assertion.py` follows the proposal's acceptance table. The quantity claim against the discount-only seed gets no credit. Two active defects credit only the asserted one. The legacy strict xfail is unchanged.
 
-The opt-in offline team harness can submit the public Cart assertion. The verification service transfers it from the stored finding when configured for replay attribution. The default API, web quickstart and historical evaluation runner use journey-level credit. The pilot still supports one property, and carts too long for the 1,500-character observation remain inconclusive. Pilot promotion and shared-contract changes require joint review.
+The opt-in offline team harness can submit the public Cart total assertion, and its report tool still offers only that one property (E2 offers the rest). The verification service transfers it from the stored finding when configured for replay attribution. The default API, web quickstart and historical evaluation runner use journey-level credit. Carts too long for the 1,500-character observation remain inconclusive. Elad reviews and decides pilot promotion and shared-contract changes.

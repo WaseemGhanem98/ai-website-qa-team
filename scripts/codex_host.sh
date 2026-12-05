@@ -19,7 +19,7 @@ image="qa-codex-host:0.153.0"
 isolation=(
   --security-opt seccomp=unconfined
   --security-opt systempaths=unconfined
-  --cpus 4 --memory 4g --pids-limit 512
+  --init --cpus 4 --memory 4g --pids-limit 2048
   --read-only --tmpfs /tmp:rw,exec,size=1g --tmpfs /home/qa:rw,size=64m
 )
 
@@ -34,7 +34,10 @@ case "${1:-}" in
     ;;
   test)
     shift
+    # Importing the API constructs its default store, even when tests inject their own.
     exec docker run --rm --network none "${isolation[@]}" \
+      --env QA_DB=/tmp/qa-codex-test/qa.sqlite3 \
+      --env QA_ARTIFACTS=/tmp/qa-codex-test/artifacts \
       -v "$root:/work:ro" "$image" \
       python -m pytest -q -p no:cacheprovider --basetemp /tmp/pt "$@"
     ;;

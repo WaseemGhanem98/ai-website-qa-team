@@ -4,6 +4,7 @@ import asyncio
 import os
 import re
 import secrets
+import shutil
 import signal
 import socket
 import subprocess
@@ -11,9 +12,12 @@ import sys
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
+import pytest
 from playwright.async_api import async_playwright
 
 from frontend.web.users import UserStore
+
+pytestmark = pytest.mark.skipif(shutil.which("uv") is None, reason="start.sh requires uv on PATH")
 
 REPO = Path(__file__).resolve().parents[2]
 PORT_FLAGS = ("--api-port", "--shop-port", "--admin-port", "--web-port")
