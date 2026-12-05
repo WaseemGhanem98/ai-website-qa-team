@@ -3526,4 +3526,6 @@ The preregistration's budget section now says the caps are at the ledger's price
 
 **Not covered.** No paid run was made. No seeded defect triggers the Login or Search early stop today, so it is covered at the unit level only.
 
+**After #131 merged.** main was merged in, with every log entry kept and main's first. In `docs/STUDY_3_PREREGISTRATION.md` and `docs/STUDY_3_DRY_RUN.md` the isolated broker's property offers (gap G19, the dependency table, D2) are marked as delivered by #133, still open. G13 is marked partly closed by the mock fix. On the merged tree before #131 (#131 changed docs only), the full macOS checks gave: 1346 passed, 74 skipped, 1 xfailed; ruff, format and mypy clean.
+
 **Human review.** None yet.
