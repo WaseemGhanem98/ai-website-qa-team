@@ -2558,6 +2558,20 @@ The earlier findings, from "Review of #113, and uncompressed provider replies":
 
 **Human review.** None yet. Elad reviews this change, including the API, integration and security parts, not Waseem.
 
+## Round 3 task 2: offline-host test setup (2026-12-04, Waseem, Codex)
+
+**Startup tests.** On merged `main` at `59cb583`, ran `env PATH=/usr/bin:/bin .venv/bin/python -m pytest -q -rs tests/control_plane/test_offline_startup.py --basetemp /tmp/qa-r3-startup-red`. Both `test_occupied_port_fails_before_launching_and_leaves_owner_alive` and `test_launcher_starts_and_stops_a_verified_local_cart_workflow` failed with `Startup needs uv`. With the module skip in place, the same test module gave 2 skips without `uv` and 2 passes with `uv`, including the real Chromium Cart workflow.
+
+**Read-only test checkout.** The Linux x86-64 run using bubblewrap with a read-only worktree, loopback-only network and four CPUs initially stopped during collection with 18 errors. The default API import attempted to create `var` on a read-only filesystem. Added `test_offline_host_keeps_test_state_off_the_read_only_checkout`, which failed with no Docker environment arguments, then passed when `scripts/codex_host.sh test` set `QA_DB` and `QA_ARTIFACTS` under its existing writable `/tmp`. The Docker invocation check uses a stub. The full-suite reproduction uses real pytest and Chromium. The Dockerfile requires no new dependencies.
+
+**Specialist fixture.** With test state redirected, the full offline x86-64 run reached 817 passes, 17 skips and 1 xfail, with failures in Elad's WebRTC test and `test_specialist_batch_keeps_cart_result_when_search_crashes_and_login_hangs`. Reproduced the latter by running `python -m pytest -q -p no:cacheprovider tests/control_plane/test_specialists.py` on a pristine read-only checkout with the test database under `/tmp`. All three workers reported `worker_setup_failed` because their fixture imported the API and the worker's filtered environment omitted the parent database path. Moved the API import into the API test that uses it. The same offline environment then gave 6 passes and 2 expected startup skips across the specialist, startup and portability modules. Worker environment filtering remains in place.
+
+**Web diagnostics fixture.** A pristine full-suite rerun reached the web diagnostics integration test, whose worker also failed before reaching its scripted provider. On the same read-only checkout, `env -u QA_DB -u QA_ARTIFACTS python -c 'from tests.integration.test_ai_model_web_diagnostics import fixture_factory'` reproduced `OSError: Read-only file system: 'var'`. Both the fixture module and its imported harness test helpers loaded the API indirectly at module import. Moved the web/API-only imports into the tests that use them. The existing real-browser diagnostics test and its shared web helper test then both passed on the same read-only, loopback-only host. This test integration change is included for joint review.
+
+**Widths 5 and 7.** Ran `tests/evaluation/test_run_model_eval.py::test_the_dry_run_at_widths_five_and_seven_counts_a_duplicate_finding_once` unchanged on Linux x86-64 with the normal host, four-CPU affinity, and four-CPU affinity plus a read-only checkout and loopback-only network. Also ran it with a four-CPU cgroup quota, 4 GiB memory, 512 tasks, a 1 GiB temporary filesystem and loopback-only networking, and inspected the receipts from the full offline suite. All five executions passed. Each inspected receipt reported one reliable trial per arm, `failure: null` for each trial, and every worker completed. The original ARM64 failure category is still unknown. No timeout adjustment was made without a failing receipt. The test's output and receipt files stayed in temporary storage.
+
+**Review and environment.** Used available gstack plan and review guidance and ran the AGENTS.md checks directly. The full Codex gstack setup and a standalone verify skill were unavailable. The diff was checked against the host launcher and the API's default state paths. Human review pending. The exact ARM64 image and macOS remain to be verified. Elad owns the WebRTC failure.
+
 ## Codex CLI production harness: a real production CLI on the Linux host (issue #5, 2026-12-04)
 
 **Specification.** Elad asked to "work on 4 5 6" as top priority; #5 is a real production CLI run. He took over Waseem's #5 work on 2026-12-04 and made these decisions in this session:
@@ -2679,6 +2693,42 @@ The earlier findings, from "Review of #113, and uncompressed provider replies":
 - Elad then said Waseem takes over the check that was still running on #120. At 20:45 UTC one of the two checks on `3391ec4` had passed and the other was still running. Branch protection had refused Elad's merge, and his admin merge too, while a required check ran. Elad's agent stopped its own wait. The handoff now tells Waseem to merge #120 on green, pinned to `3391ec4`, before #121. Elad has already approved that merge.
 
 **Human review.** None yet. Elad reviews it.
+
+## Review of #124, and a Linux host that reaps its processes (2026-12-05)
+
+Elad's side, generated by Claude Code. Elad reviews every PR. The approval on #124 was posted from his account by Claude Code, under his go-ahead of 2026-12-05 to review and merge without asking. Test-first for the launcher fix.
+
+**Review of #124 at `cd61014` (Waseem's Round 3 task 2).** Its own changes are right:
+- `scripts/codex_host.sh test` points `QA_DB` and `QA_ARTIFACTS` at the container's writable `/tmp`;
+- the two startup tests skip only when `uv` is missing, and still run on macOS;
+- the lazy imports change no assertion.
+
+On macOS, `uv run pytest -q` on that head gave 770 passed, 66 skipped and 1 xfailed, with `ruff` and `mypy` clean.
+
+**What the container showed.** `scripts/codex_host.sh test` on that head, arm64, nothing else running: 92 failed, 720 passed, 24 skipped and 1 xfailed, twice. Most failures were `BlockingIOError: [Errno 11]` or "Cannot launch Node.js". The same suite with `--init` added by hand gave 2 failed (WebRTC and the width 5/7 dry run) and 821 passed.
+
+**Two causes, both in the launcher from #120.**
+- **No init process.** Pytest ran as PID 1. Browser helpers that outlive their parent become zombies that PID 1 never reaps, and they count against `--pids-limit` until `fork` fails.
+- **A limit below one test's need.** The width 5/7 dry run alone, with `--init`, failed at `--pids-limit 512` and passed at 1024, 2048 and 4096. Its measured peak was 665 tasks (`/sys/fs/cgroup/pids.peak`, aarch64). Threads count as tasks.
+
+**A correction.** My review on #124 said Waseem's x86-64 runs had no task cap. His log says one ran at 512 tasks and passed. I corrected that in a comment on the PR. Why x86-64 stays under 512 wasn't checked.
+
+**Red.** `uv run pytest -q tests/control_plane/test_codex_host.py --basetemp /tmp/qa-pf`: `test_the_host_reaps_orphaned_processes_under_its_pid_limit[test]` and `[shell]` failed, because the `docker run` arguments had no `--init`.
+
+**Fix.** `scripts/codex_host.sh` now runs the container with `--init` and `--pids-limit 2048`, about three times the measured peak. Nothing else in the isolation changed: no network, read-only root, 4 CPUs, 4 GiB.
+
+**Green.**
+- The same command: 2 passed. With #124's launcher test, 4 passed.
+- **Full suite in the container** through the fixed launcher (`scripts/codex_host.sh test -rf`): 1 failed, 825 passed, 13 skipped and 1 xfailed in 8 minutes. The one failure is `tests/browser/test_gateway.py::test_webrtc_cannot_send_udp_around_the_gateway`, which has no network interface under `--network none`. That meets task 2's bar.
+- `uv run ruff check .`, `uv run ruff format --check .` and `uv run mypy` were clean on macOS. The full macOS suite wasn't rerun for this commit. CI runs it on the PR.
+
+**Mutation checks.** Each of these made both test cases fail: dropping `--init`, putting the limit back to 512, and raising it to 1,000,000 (the test keeps a ceiling of 4096).
+
+**How #124 landed.** Branch protection needs a PR to be up to date with main, and nobody pushes to another person's branch. So this branch is #124's head with main merged in, plus the fix. Merging it lands Waseem's commits unchanged.
+
+**Not done.** The WebRTC test still fails in the container. It needs a network interface, which `--network none` removes on purpose.
+
+**Human review.** None yet. No person has read #124's diff or the launcher fix.
 
 ## Public assertions for every journey (Round 3, E1, 2026-12-04)
 

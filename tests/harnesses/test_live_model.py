@@ -28,7 +28,6 @@ from src.verification.gate import Gate
 from src.verification.service import ReportStore, VerificationService
 from src.verification.verifier import VerdictSigner
 from tests.conftest import benchmark_server
-from tests.frontend.test_web import ALICE, login
 from tests.verification.test_verifier import shop, verifier
 
 KEY = "sk-test-not-a-real-key-0123456789"
@@ -480,6 +479,7 @@ def _fake_api(jobs: dict, created: list[dict]) -> FastAPI:
 def test_the_web_says_an_ai_model_ran_and_gives_it_time(tmp_path):
     from frontend.web.app import create_web
     from frontend.web.users import UserStore
+    from tests.frontend.test_web import ALICE, login
 
     jobs: dict = {}
     created: list[dict] = []

@@ -8,11 +8,9 @@ from playwright.async_api import async_playwright
 
 from frontend.web.app import create_web
 from frontend.web.users import UserStore
-from src.api.app import create_app
 from src.control_plane.budget import Account, BudgetLedger
 from src.harnesses.live_shop import TEST_PLANS, live_factory
 from tests.conftest import benchmark_server
-from tests.frontend.test_web import ALICE
 from tests.harnesses.test_live_model import CART, key_file, provider
 from tests.verification.test_verifier import shop
 
@@ -59,6 +57,10 @@ def fixture_factory(origin, artifacts, key_file, ledger, job_cap_microusd, run_c
 async def test_web_uses_process_worker_for_all_ai_journeys_and_shows_safe_failure(
     tmp_path, monkeypatch
 ):
+    # The worker imports the fixture without the parent API's database environment.
+    from src.api.app import create_app
+    from tests.frontend.test_web import ALICE
+
     database = str(tmp_path / "queue.sqlite3")
     artifacts = tmp_path / "artifacts"
     secret = key_file(tmp_path)
