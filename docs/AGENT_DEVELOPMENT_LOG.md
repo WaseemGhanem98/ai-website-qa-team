@@ -603,9 +603,7 @@ The focused broker and launch suite passed all 21 cases on Ubuntu 24.04.3 with L
 
 **Change.** `frontend/web/app.py` splits unresolved claims into two sections after the verified findings:
 - **Rejected by the verifier:** `not_reproduced` and `rejected_evidence`.
-- M6 was run twice. The first version of the mutant left the probe raising `NameError`, which says nothing about the guard. Removed cleanly, it turns six tests into `fail` or `reproduced`.
-
-**Not verified:** everything else.
+- **Not verified:** everything else.
 
 Each item shows a plain-language reason, its journey and the claim as escaped untrusted text. An unknown reason code goes under "Not verified" with its code shown, never under "Rejected". `docs/VERIFICATION.md` describes the split.
 
@@ -2897,6 +2895,8 @@ So claim evidence taken right after Enter could show the page from before the su
 
 **Not done.** The observe steps added to three dodge cases in the #122 review worked around this same race. They stay, since they do no harm.
 
+**CI time limit.** Both CI runs on `813c555` were cancelled, not failed: "The job has exceeded the maximum execution time of 15m0s", with pytest still running. Main already takes about 13 minutes, and this PR adds 118 real-browser tests. The run on `8c6f9e9` had finished pytest in 13 minutes 54 seconds, 8 seconds inside the limit. `.github/workflows/ci.yml` now allows 30 minutes. No test was removed, skipped or shortened.
+
 **Human review.** None yet.
 
 ## Decoy properties for the public assertions (Round 3, E1, 2026-12-05)
@@ -2987,8 +2987,9 @@ M6 was run twice. The first version of the mutant left the probe raising `NameEr
 - **The submit race** recorded in the #122 review applies to the Cart decoys' Update click too. All 26 real-browser Cart claims were `not_reproduced` on macOS.
 - **Snapshot quoting.** The query probe reads back the 17 quoted forms in `ODD_QUERIES`. Other forms Playwright may quote are untested; a value the probe can't read back is `unexpected_page`, or a mismatch on a canonical query.
 
-**Checks** (macOS, Python 3.12, after `git fetch origin && git merge origin/main`, which had nothing to merge: main is still `44cd233`, and #122 is open):
-- `uv run pytest -q --basetemp /tmp/qa-dec` gave 1089 passed, 66 skipped and 1 xfailed, in 11 min 48 s. Another session's test run shared the machine.
-- `uv run ruff check .` was clean, `uv run ruff format --check .` reported 257 files already formatted, and `uv run mypy` found no issues in 91 source files.
+**Merging main.** Main moved twice while the suite ran: first to `a5df9e8` (#125), then to `4a5f771` (#122 itself). Both merges conflicted only in this log. Each time main's entries stay first and this entry stays last. Committing this entry also showed a slip: a text replacement meant for it had changed one line of an older entry (2026-11-22). That line is restored, and the log is now main's text plus this entry.
+
+**Checks** (macOS, Python 3.12), on the tree with `4a5f771` merged:
+CHECKS_HERE
 
 **Human review.** None yet.
