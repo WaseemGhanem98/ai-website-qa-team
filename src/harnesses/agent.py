@@ -18,6 +18,7 @@ from src.harnesses.contracts import (
     Limits,
     Model,
     Observation,
+    PropertyOffer,
     Report,
 )
 
@@ -30,6 +31,31 @@ SYSTEM = (
 )
 
 _CONTROL = re.compile(r"[a-z][a-z0-9_]{0,39}")
+_OPERAND_TYPES = {"item": "string", "quantity": "integer"}
+
+# Callers on the brokered path still name this one property without its entry. A bare name is
+# accepted only for it, with the two operands it has always needed.
+_BARE_NAMES = {
+    "cart.line_quantity_total": PropertyOffer(
+        name="cart.line_quantity_total",
+        says=(
+            "With `item` in the cart at `quantity`, the total is the sum of each price times "
+            "its quantity."
+        ),
+        operands=("item", "quantity"),
+    )
+}
+
+type Offers = tuple[PropertyOffer | str, ...]
+
+
+def offered(properties: Offers) -> tuple[PropertyOffer, ...]:
+    """The offers as entries, each property once. Anything else is refused."""
+    offers = tuple(_BARE_NAMES.get(p) if isinstance(p, str) else p for p in properties)
+    names = [offer.name for offer in offers if offer is not None]
+    if len(names) != len(properties) or len(set(names)) != len(names):
+        raise ValueError("invalid_assertion_properties")
+    return tuple(offer for offer in offers if offer is not None)
 
 
 def _function(name: str, description: str, properties: JsonObject) -> JsonObject:
@@ -49,32 +75,58 @@ def _function(name: str, description: str, properties: JsonObject) -> JsonObject
     }
 
 
-def model_tools(
-    controls: tuple[str, ...], assertion_properties: tuple[str, ...], *, actions_open: bool
-) -> list[JsonObject]:
-    report_tool = _function(
-        "report",
-        "Finish with the action number of a supporting observation that has evidence.",
-        {
-            "outcome": {"type": "string", "enum": ["passed", "bug_candidate"]},
-            "evidence_action": {"type": "integer"},
-        },
+def _assertion_tool(offers: tuple[PropertyOffer, ...]) -> JsonObject:
+    """One call that commits a finding to one offered property and that property's operands."""
+    fields: JsonObject = {
+        "evidence_action": {"type": "integer"},
+        "property": {"type": "string", "enum": [offer.name for offer in offers]},
+    }
+    for operand, kind in _OPERAND_TYPES.items():
+        takers = sum(operand in offer.operands for offer in offers)
+        if takers:  # null is for a property that does not take this operand
+            fields[operand] = {"type": kind if takers == len(offers) else [kind, "null"]}
+    intro = (
+        "Report a bug candidate by committing to exactly one property below: the one the cited "
+        "observation shows does not hold. Give the operands that property lists and no others."
     )
-    report_tools = [report_tool]
-    if assertion_properties:
-        report_tools.append(
+    if "item" in fields:
+        intro += " An item is a product name exactly as the cited observation shows it."
+    lines = [
+        f"- {offer.name}: {offer.says} Operands: {', '.join(offer.operands) or 'none'}."
+        for offer in offers
+    ]
+    return _function("report_assertion", "\n".join([intro, *lines]), fields)
+
+
+def model_tools(
+    controls: tuple[str, ...], assertion_properties: Offers, *, actions_open: bool
+) -> list[JsonObject]:
+    offers = offered(assertion_properties)
+    if offers:
+        # Every bug is bound to one property, so the plain report can only say "passed".
+        report_tools = [
             _function(
-                "report_assertion",
-                "Report a bug candidate about the cart total equaling the sum of price "
-                "times quantity. Supply the observed item, quantity and supporting action.",
+                "report",
+                "Finish with a pass, citing the action number of a supporting observation that "
+                "has evidence. A bug is reported with report_assertion.",
                 {
+                    "outcome": {"type": "string", "enum": ["passed"]},
                     "evidence_action": {"type": "integer"},
-                    "property": {"type": "string", "enum": list(assertion_properties)},
-                    "item": {"type": "string"},
-                    "quantity": {"type": "integer"},
+                },
+            ),
+            _assertion_tool(offers),
+        ]
+    else:
+        report_tools = [
+            _function(
+                "report",
+                "Finish with the action number of a supporting observation that has evidence.",
+                {
+                    "outcome": {"type": "string", "enum": ["passed", "bug_candidate"]},
+                    "evidence_action": {"type": "integer"},
                 },
             )
-        )
+        ]
     action_tools = [
         _function("observe", "Inspect the current benchmark screen.", {}),
         _function(
@@ -103,7 +155,7 @@ class AgentHarness:
         controls: tuple[str, ...],
         limits: Limits,
         trace_root: Path,
-        assertion_properties: tuple[str, ...] = (),
+        assertion_properties: Offers = (),
     ):
         self.origin = JobRequest(target_url=origin, authorized=True).target_url
         if (
@@ -117,7 +169,7 @@ class AgentHarness:
         self.browser = browser
         self.limits = limits
         self.trace_root = trace_root
-        self.assertion_properties = assertion_properties
+        self.assertion_properties = offered(assertion_properties)
 
     async def run(self, assignment: Assignment) -> AttemptResult:
         if assignment.origin != self.origin:
@@ -219,6 +271,10 @@ class AgentHarness:
                 observation = observations[index - 1]
                 if observation.evidence_ref is None:
                     raise HarnessError("invalid_report_evidence")
+                item = assertion.item if assertion is not None else None
+                if item is not None and item not in observation.text:
+                    # The one free-text operand must come from the cited page.
+                    raise HarnessError("assertion_item_not_observed")
                 return AttemptResult(
                     outcome=report.outcome,
                     expected=assignment.objective,
@@ -298,18 +354,29 @@ class AgentHarness:
 
 
 def parse_report(
-    name: str, args: JsonObject, assertion_properties: tuple[str, ...]
+    name: str, args: JsonObject, assertion_properties: Offers
 ) -> tuple[Report, Assertion | None]:
+    """A report the offers allow, or a HarnessError naming why not. Nothing is repaired."""
+    offers = {offer.name: offer for offer in offered(assertion_properties)}
     try:
         if name == "report":
-            return Report.model_validate(args), None
+            report = Report.model_validate(args)
+            if offers and report.outcome != "passed":
+                raise HarnessError("report_requires_assertion")
+            return report, None
         raw = AssertionReport.model_validate(args)
-        if raw.property not in assertion_properties:
-            raise HarnessError("assertion_not_offered")
-        assertion = Assertion.model_validate(raw.model_dump(exclude={"evidence_action"}))
-        return Report(outcome="bug_candidate", evidence_action=raw.evidence_action), assertion
     except ValueError:
         raise HarnessError("invalid_report") from None
+    offer = offers.get(raw.property)
+    if offer is None:
+        raise HarnessError("assertion_not_offered")
+    given = {operand for operand in _OPERAND_TYPES if getattr(raw, operand) is not None}
+    if set(offer.operands) - given:
+        raise HarnessError("assertion_operand_missing")
+    if given - set(offer.operands):
+        raise HarnessError("assertion_operand_not_taken")
+    assertion = Assertion(property=raw.property, item=raw.item, quantity=raw.quantity)
+    return Report(outcome="bug_candidate", evidence_action=raw.evidence_action), assertion
 
 
 def _unique_keys(pairs: list[tuple[str, object]]) -> JsonObject:

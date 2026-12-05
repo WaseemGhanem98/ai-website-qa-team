@@ -120,7 +120,7 @@ Each member writes their own reflection in `docs/reflections/`. Nobody else can 
 | Task | What | Status on 2026-12-05 |
 |---|---|---|
 | E1 | Public assertions for Login, Search and Cart in `benchmark/shop/assertions.py`: one per tested behavior, plus decoy properties that no seeded defect breaks. Tests follow the acceptance table in `ATTRIBUTION_PROPOSAL.md`. | In review as [#122](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/122); decoys still to come |
-| E2 | The AI harness offers each journey's properties in its report tool and commits one per finding, with `replay_assertion` credit everywhere. | After E1 |
+| E2 | The AI harness offers each journey's properties in its report tool and commits one per finding, with `replay_assertion` credit everywhere. | Harness side in review on branch `claude/harness-offers-properties-861141`, stacked on #122. The runner and `scripts/run_model_eval.py` pass the option after E4 |
 | E3 | Test plans rewritten by a fresh agent that sees only a public behavior spec, never the defect catalog. Neutral control names in `benchmark/shop/controls.py`. A test pins the plans' hash. | Not started |
 | E4 | The evaluation worker on the brokered, isolated path, on the Linux host from #120. The worker never reads the key. | Not started |
 | E5 | Reconcile the ledgers with OpenAI's records. Elad exports usage from the OpenAI dashboard; no admin key goes in the code. | Needs Elad's export |

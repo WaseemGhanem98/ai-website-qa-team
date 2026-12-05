@@ -1,10 +1,12 @@
 """The AI-model detector for the benchmark shop: a real model drives the team harness.
 
 The model sees the journey's objective and the shop's named controls, and chooses which to
-use. It never sees a URL it could change, a credential or a free-form browser action. Every
-call is reserved in the durable budget ledger against a per-check cap and a total cap
-before it is sent, and settled at a conservative rate card after. The verifier then
-replays any claim in a fresh browser, exactly as for the scripted detectors.
+use. It never sees a URL it could change, a credential or a free-form browser action. With
+replay-assertion credit it is also given the journey's public properties, from the public
+catalog, and must commit each finding to one of them. Every call is reserved in the durable
+budget ledger against a per-check cap and a total cap before it is sent, and settled at a
+conservative rate card after. The verifier then replays any claim in a fresh browser, exactly
+as for the scripted detectors.
 """
 
 from pathlib import Path
@@ -12,13 +14,14 @@ from pathlib import Path
 import httpx
 
 from benchmark.shop.controls import SHOP_CONTROLS
+from benchmark.shop.properties import for_journey
 from src.browser.gateway import Scope
 from src.browser.tools import gateway_factory
 from src.control_plane.budget import Account, BudgetLedger
 from src.control_plane.models import Job
 from src.harnesses.agent import AgentHarness
 from src.harnesses.budgeted_model import BudgetedModel
-from src.harnesses.contracts import Assignment, AttemptResult, Limits
+from src.harnesses.contracts import Assignment, AttemptResult, Limits, PropertyOffer
 from src.harnesses.live_openai import LiveOpenAIModel
 from src.harnesses.team_worker import TeamAgentWorker
 
@@ -60,6 +63,16 @@ class _PlannedHarness(AgentHarness):
         return await super().run(assignment.model_copy(update={"objective": self.plan}))
 
 
+def property_offers(journey: str) -> tuple[PropertyOffer, ...]:
+    """The journey's entries in the public catalog, as the data the harness is built with."""
+    return tuple(
+        PropertyOffer.model_validate(
+            {"name": entry.name, "says": entry.says, "operands": entry.operands}
+        )
+        for entry in for_journey(journey)
+    )
+
+
 def live_factory(
     origin: str,
     artifacts: str,
@@ -68,7 +81,12 @@ def live_factory(
     job_cap_microusd: str,
     run_cap_microusd: str,
     transport: httpx.AsyncBaseTransport | None = None,
+    credit_basis: str = "journey_oracle",
 ) -> TeamAgentWorker:
+    """With `credit_basis="replay_assertion"` the model is offered the journey's public
+    properties and must commit each finding to one. The default offers none."""
+    if credit_basis not in {"journey_oracle", "replay_assertion"}:
+        raise ValueError("invalid_credit_basis")
     scope = Scope(origin=origin)
     root = Path(artifacts).resolve()
     job_cap, run_cap = int(job_cap_microusd), int(run_cap_microusd)
@@ -97,6 +115,9 @@ def live_factory(
             controls=tuple(controls),
             limits=Limits(turns=16, actions=14, cost_microusd=job_cap),
             trace_root=root,
+            assertion_properties=(
+                property_offers(journey) if credit_basis == "replay_assertion" else ()
+            ),
         )
         planned.plan = TEST_PLANS[journey]
         return planned

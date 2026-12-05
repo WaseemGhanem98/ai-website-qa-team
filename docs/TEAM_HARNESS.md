@@ -8,7 +8,7 @@ The trusted caller configures the exact loopback benchmark origin and a small li
 
 The model sees only the objective, approved tool schemas and sanitized observations. It can choose which approved control to use and when. There is no model-supplied navigation, selector, input value, credential reference, shell, or file path. The runtime checks the exact origin before opening the gateway. Unknown tools, unknown controls and extra arguments stop the attempt. The prompt is an additional cue to treat observations as data. The allowlist is the enforcement mechanism. Browser and network isolation still depend on the injected gateway.
 
-A final report cites an observation with an evidence reference at or after the first control activation. The runtime supplies the actual steps, observation text and evidence reference. Passes and bug candidates remain detector judgments. Infrastructure errors and invalid evidence fail the attempt. A separate verifier must produce any verification verdict.
+A final report cites an observation with an evidence reference at or after the first control activation. The runtime supplies the actual steps, observation text and evidence reference. Passes and bug candidates remain detector judgments. Infrastructure errors and invalid evidence fail the attempt. A separate verifier must produce any verification verdict. When the harness is built with property offers, a bug candidate must name one offered public property and its operands through `report_assertion`, and the plain `report` can only pass (`docs/VERIFICATION.md`, "What the harness is offered").
 
 ## Running and accounting
 

@@ -74,7 +74,32 @@ Review of #122 found each of these rules by earning credit on the clean shop.
 - replayed against each other defect of its journey, alone (34 pairs), no property is reproduced;
 - thirteen claims built from steps a probe can't follow, or from values the server never got, earn no credit on the clean shop.
 
-Decoy properties, which no seeded defect breaks, come next. The harness's report tool offers these properties in E2.
+Decoy properties, which no seeded defect breaks, come next.
+
+## What the harness is offered (`benchmark/shop/properties.py`)
+
+The public catalog has one entry per property: its name, its journey, its operands and one sentence a tester reads. It's plain data. It imports nothing from the benchmark, so it holds no oracle id, no defect and no probe. `tests/benchmark/test_properties.py` keeps it in step with the probe table on names, journeys and operands, and checks that no sentence names a defect or an expected amount.
+
+`live_factory(..., credit_basis="replay_assertion")` copies the journey's entries into the harness as `PropertyOffer` data. The harness never imports the benchmark. With properties offered:
+
+- **`report_assertion` lists them.** The tool names each offered property with its sentence and operands, in name order. Its only fields are the property, the cited action and the operands some offered property takes. Login and Search have no operand fields at all.
+- **`report` can only say `passed`.** A bug has to go through `report_assertion`, so every finding is bound to one property.
+- **A report the offer doesn't allow fails the attempt.** Nothing is repaired and there's no second try. The trace records one of these codes:
+
+| Code | The report |
+|---|---|
+| `assertion_not_offered` | names a property that wasn't offered for this journey |
+| `assertion_operand_missing` | leaves out an operand the property takes, or sends it as null |
+| `assertion_operand_not_taken` | gives an operand the property doesn't take |
+| `assertion_item_not_observed` | names an item that isn't on the cited page |
+| `report_requires_assertion` | reports a bug through the plain `report` tool |
+| `invalid_report` | has any other field, or a value of the wrong type |
+
+The item is the only free text a model can put in a finding, and it must appear in the cited observation. The claim text is the page the gateway observed, never the model's words.
+
+With no properties offered, which is still the default, both tools behave as before. The brokered path and the Codex worker still pass the bare name `cart.line_quantity_total`. A bare name is accepted for that one property only, with both operands required, and the rules above apply to it too.
+
+**Tests.** `tests/harnesses/test_property_offers.py` covers the tool and each refusal with scripted models. `tests/harnesses/test_live_properties.py` runs a scripted model through `live_factory` on the loopback shop: one Login, one Search and two Cart defects are each reproduced by the verifier from the committed property, and the same runs on the clean shop aren't.
 
 ## Gate (`src/verification/gate.py`)
 
@@ -92,7 +117,7 @@ A candidate is verified only when a verdict with the same job, attempt and findi
 
 ## Limits
 
-- Verification is journey-level. The verifier runs every oracle of the candidate's journey and credits the first failure, whatever the claim said. A vague claim in a journey with a real bug is verified with that bug's oracle. The report stays truthful about the site (the oracle's expected and observed values are shown), but the detector gets credit it may not deserve. A strict expected-failure test pins this, and `docs/EVALUATION_SCORING.md` lists the options. Replay-bound credit (`credit_basis="replay_assertion"`, above) credits a candidate only when its own public assertion fails on its own replayed state. It now covers every journey; the model studies so far used journey-level credit.
+- Verification is journey-level. The verifier runs every oracle of the candidate's journey and credits the first failure, whatever the claim said. A vague claim in a journey with a real bug is verified with that bug's oracle. The report stays truthful about the site (the oracle's expected and observed values are shown), but the detector gets credit it may not deserve. A strict expected-failure test pins this, and `docs/EVALUATION_SCORING.md` lists the options. Replay-bound credit (`credit_basis="replay_assertion"`, above) credits a candidate only when its own public assertion fails on its own replayed state. It now covers every journey, and the AI harness can commit to any of a journey's properties (above). The evaluation runner doesn't ask for it yet, and the model studies so far used journey-level credit.
 - The key is per process. A durable verifier service would need key storage.
 - The oracles are the shop's. A real staging target needs its own expected-behavior oracles before verdicts mean anything.
 - A detector can only get a finding verified if the journey actually has a failing oracle. A real bug outside the oracles stays unresolved. That is the intended precision-over-recall trade-off.
