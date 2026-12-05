@@ -7,13 +7,21 @@ Every model here is a script. The offers come from the public catalog through
 import json
 import subprocess
 import sys
+from uuid import uuid4
 
 import pytest
 
 from benchmark.shop.assertions import SHOP_ASSERTIONS
 from benchmark.shop.properties import PUBLIC_PROPERTIES, for_journey
+from src.harnesses import agent
 from src.harnesses.agent import AgentHarness, model_tools, parse_report
-from src.harnesses.contracts import HarnessError, Limits, Observation, PropertyOffer
+from src.harnesses.contracts import (
+    Assignment,
+    HarnessError,
+    Limits,
+    Observation,
+    PropertyOffer,
+)
 from src.harnesses.live_shop import property_offers
 from tests.harnesses.test_team_agent import (
     ORIGIN,
@@ -26,11 +34,41 @@ from tests.harnesses.test_team_agent import (
 
 JOURNEYS = ("login", "search", "cart")
 CONTROLS = ("prepare_fixture", "submit_login")
-CART_PAGE = (
-    "Page /cart\n"
-    '- status: "Subtotal: $12.00"\n'
-    '- row "Ceramic Mug $12.00 Quantity for Ceramic Mug 2 Update Ceramic Mug":'
-)
+# Trimmed from what the gateway observes on the loopback shop's cart and search pages.
+CART_PAGE = """Page /cart
+- paragraph: "Items: 3"
+- main:
+  - heading "Cart" [level=1]
+  - status: "Subtotal: $30.50"
+  - status: "Total: $30.50"
+  - table:
+    - rowgroup:
+      - row "Item Price Quantity":
+        - columnheader "Item"
+      - row "Ceramic Mug $12.00 Quantity for Ceramic Mug 2 Update Ceramic Mug Remove Ceramic Mug":
+        - cell "Ceramic Mug"
+        - cell "$12.00"
+        - cell "Quantity for Ceramic Mug 2 Update Ceramic Mug":
+          - text: Quantity for Ceramic Mug
+          - textbox "Quantity for Ceramic Mug": "2"
+          - button "Update Ceramic Mug"
+      - row "Notebook $6.50 Quantity for Notebook 1 Update Notebook Remove Notebook":
+        - cell "Notebook"
+  - text: Discount code
+  - button "Apply code"
+  - textbox "Discount code": Desk Lamp $20.00"""
+SEARCH_PAGE = """Page /search?q=mug
+- main:
+  - heading "Search" [level=1]
+  - status: 2 results for "mug"
+  - list "Results":
+    - listitem:
+      - text: Ceramic Mug $12.00
+      - button "Add Ceramic Mug": Add to cart
+    - listitem:
+      - text: Travel Mug $15.00
+      - button "Add Travel Mug": Add to cart"""
+BARE = ("cart.line_quantity_total",)
 
 
 def tool(tools: list[dict], name: str) -> dict:
@@ -38,15 +76,30 @@ def tool(tools: list[dict], name: str) -> dict:
     return found
 
 
-def offered_run(tmp_path, journey, *replies):
-    """A harness that offers the journey's properties, over a browser showing a cart page."""
+def offered_run(tmp_path, offers, *replies, page=CART_PAGE):
+    """A harness built with a journey's offers, or the offers given, over a browser on a page."""
     model = FakeModel(call("activate", '{"control":"submit_login"}'), *replies)
-    harness, browser, assignment = setup(tmp_path, model)
-    harness.assertion_properties = property_offers(journey)
+    browser = FakeBrowser()
+    harness = AgentHarness(
+        model=model,
+        browser=browser.open,
+        origin=ORIGIN,
+        controls=CONTROLS,
+        limits=Limits(),
+        trace_root=tmp_path / "traces",
+        assertion_properties=property_offers(offers) if isinstance(offers, str) else offers,
+    )
+    assignment = Assignment(
+        job_id=uuid4(),
+        attempt=1,
+        origin=ORIGIN,
+        objective="Exercise the journey.",
+        timeout_seconds=1.0,
+    )
 
     async def activate(control):
         browser.actions.append(control)
-        return Observation(text=CART_PAGE, evidence_ref=f"{control}.png")
+        return Observation(text=page, evidence_ref=f"{control}.png")
 
     browser.activate = activate
     return harness, browser, assignment, model
@@ -154,8 +207,25 @@ TOTAL = {"property": "cart.line_quantity_total", "item": "Ceramic Mug", "quantit
         ("cart", {"property": "cart.made_up_property"}, "assertion_not_offered"),
         ("cart", {"property": "search.ignores_letter_case"}, "assertion_not_offered"),
         ("search", TOTAL, "assertion_not_offered"),
-        # The item has to be on the cited page, so it cannot carry other text.
+        # The item has to be a whole product name the cited page lists.
         ("cart", {**TOTAL, "item": "total ignores quantity"}, "assertion_item_not_observed"),
+        ("cart", {**TOTAL, "item": " "}, "assertion_item_not_observed"),
+        ("cart", {**TOTAL, "item": "Sub"}, "assertion_item_not_observed"),
+        ("cart", {**TOTAL, "item": "$12.00"}, "assertion_item_not_observed"),
+        ("cart", {**TOTAL, "item": "Ceramic"}, "assertion_item_not_observed"),
+        ("cart", {**TOTAL, "item": "ceramic mug"}, "assertion_item_not_observed"),
+        ("cart", {**TOTAL, "item": " Ceramic Mug"}, "assertion_item_not_observed"),
+        ("cart", {**TOTAL, "item": "Ceramic Mug $12.00"}, "assertion_item_not_observed"),
+        ("cart", {**TOTAL, "item": "Quantity for Ceramic Mug"}, "assertion_item_not_observed"),
+        ("cart", {**TOTAL, "item": "Subtotal: $30.50"}, "assertion_item_not_observed"),
+        ("cart", {**TOTAL, "item": "Item Price Quantity"}, "assertion_item_not_observed"),
+        # Text typed into a field is not a listed product.
+        ("cart", {**TOTAL, "item": "Desk Lamp"}, "assertion_item_not_observed"),
+        # A control character is refused outright, so no fragment can span lines.
+        ("cart", {**TOTAL, "item": "Ceramic Mug\n"}, "invalid_report"),
+        ("cart", {**TOTAL, "item": 'Mug"\n- cell "$12.00'}, "invalid_report"),
+        ("cart", {**TOTAL, "item": "Ceramic\tMug"}, "invalid_report"),
+        ("cart", {**TOTAL, "item": "Ceramic Mug\x7f"}, "invalid_report"),
         # Anything beyond the property and its operands.
         ("cart", {**TOTAL, "expected": "Total: $24.00"}, "invalid_report"),
         ("cart", {**TOTAL, "outcome": "bug_candidate"}, "invalid_report"),
@@ -252,6 +322,71 @@ async def test_an_allowed_report_commits_the_finding_to_that_one_property(
     assert result.observed == CART_PAGE and result.expected == assignment.objective
 
 
+@pytest.mark.parametrize(
+    ("page", "item"),
+    [(CART_PAGE, "Ceramic Mug"), (CART_PAGE, "Notebook"), (SEARCH_PAGE, "Travel Mug")],
+)
+async def test_an_item_the_cited_page_lists_as_a_row_or_a_result_is_accepted(tmp_path, page, item):
+    report = {"evidence_action": 1, "property": "cart.remove_removes_selected", "item": item}
+    harness, _, assignment, _ = offered_run(
+        tmp_path, "cart", call("report_assertion", json.dumps(report)), page=page
+    )
+    result = await harness.run(assignment)
+    assert result.assertion is not None and result.assertion.item == item
+
+
+# --- the callers that still pass the one bare name --------------------------------------
+
+
+def test_a_bare_name_gets_the_same_tools_as_its_catalog_entry():
+    (entry,) = [offer for offer in property_offers("cart") if offer.name == BARE[0]]
+    assert agent._BARE_NAMES == {BARE[0]: entry}
+    assert model_tools(CONTROLS, BARE, actions_open=True) == model_tools(
+        CONTROLS, (entry,), actions_open=True
+    )
+    report = tool(model_tools(CONTROLS, BARE, actions_open=False), "report")
+    assert report["parameters"]["properties"]["outcome"]["enum"] == ["passed"]
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "code"),
+    [
+        ("report", {"outcome": "bug_candidate", "evidence_action": 1}, "report_requires_assertion"),
+        (
+            "report_assertion",
+            {"evidence_action": 1, **TOTAL, "item": "Sub"},
+            "assertion_item_not_observed",
+        ),
+        (
+            "report_assertion",
+            {"evidence_action": 1, **TOTAL, "item": "Desk Lamp"},
+            "assertion_item_not_observed",
+        ),
+    ],
+)
+async def test_a_bare_name_caller_is_held_to_the_same_rules(tmp_path, name, arguments, code):
+    # The Codex worker and the brokered path build their harness this way.
+    harness, _, assignment, _ = offered_run(tmp_path, BARE, call(name, json.dumps(arguments)))
+    with pytest.raises(HarnessError, match=f"^{code}$"):
+        await harness.run(assignment)
+    assert receipt(harness, assignment)[-1]["code"] == code
+
+
+def test_a_plain_bug_report_is_refused_wherever_a_bare_name_is_parsed():
+    # `mock_broker.py` calls parse_report itself, with the bare name.
+    with pytest.raises(HarnessError, match="^report_requires_assertion$"):
+        parse_report("report", {"outcome": "bug_candidate", "evidence_action": 1}, BARE)
+    passed, assertion = parse_report("report", {"outcome": "passed", "evidence_action": 1}, BARE)
+    assert (passed.outcome, assertion) == ("passed", None)
+
+
+async def test_a_bare_name_caller_can_still_report_the_cart_total(tmp_path):
+    arguments = json.dumps({"evidence_action": 1, **TOTAL})
+    harness, _, assignment, _ = offered_run(tmp_path, BARE, call("report_assertion", arguments))
+    result = await harness.run(assignment)
+    assert result.assertion is not None and result.assertion.model_dump() == TOTAL
+
+
 # --- how offers reach the harness -------------------------------------------------------
 
 
@@ -266,32 +401,48 @@ def test_offers_are_plain_data_copied_from_the_public_catalog():
 
 def test_a_bare_property_name_still_means_the_cart_total_with_both_operands():
     # The brokered path still passes this one name. It keeps its two required operands.
-    legacy = ("cart.line_quantity_total",)
-    report = tool(model_tools(CONTROLS, legacy, actions_open=True), "report_assertion")
+    report = tool(model_tools(CONTROLS, BARE, actions_open=True), "report_assertion")
     assert report["parameters"]["properties"] == {
         "evidence_action": {"type": "integer"},
-        "property": {"type": "string", "enum": list(legacy)},
+        "property": {"type": "string", "enum": list(BARE)},
         "item": {"type": "string"},
         "quantity": {"type": "integer"},
     }
-    parsed, assertion = parse_report("report_assertion", {"evidence_action": 1, **TOTAL}, legacy)
+    parsed, assertion = parse_report("report_assertion", {"evidence_action": 1, **TOTAL}, BARE)
     assert parsed.outcome == "bug_candidate" and assertion is not None
     assert assertion.model_dump() == TOTAL
     with pytest.raises(HarnessError, match="^assertion_operand_missing$"):
-        parse_report("report_assertion", {"property": legacy[0], "evidence_action": 1}, legacy)
+        parse_report("report_assertion", {"property": BARE[0], "evidence_action": 1}, BARE)
+
+
+class _Lookalike:
+    """Has an offer's three fields, all valid, but is not one."""
+
+    name, operands, says = "cart.discount_applied_once", (), "Looks like an offer."
+
+
+ONCE = PropertyOffer(name="cart.discount_applied_once", says="Stated once.")
 
 
 @pytest.mark.parametrize(
     "offers",
     [
         ("login.valid_password_signs_in",),  # a bare name says nothing about operands
-        (
-            PropertyOffer(name="cart.discount_applied_once", says="Stated once."),
-            PropertyOffer(name="cart.discount_applied_once", says="Stated twice."),
-        ),
+        (ONCE, PropertyOffer(name="cart.discount_applied_once", says="Stated twice.")),
+        ({"name": "cart.discount_applied_once", "says": "A dict.", "operands": ()},),
+        (_Lookalike(),),
+        (ONCE.model_dump(),),
+        # Built without validation: an operand the harness has no field for.
+        (PropertyOffer.model_construct(name=ONCE.name, says=ONCE.says, operands=("expected",)),),
+        (PropertyOffer.model_construct(name="Cart Total!", says=ONCE.says, operands=()),),
+        (None,),
+        [ONCE],  # not a tuple
+        {BARE[0]: ONCE},  # a dict whose key is the bare name
+        BARE[0],  # a string, not a tuple of names
     ],
+    ids=lambda value: type(value).__name__,
 )
-def test_an_unusable_offer_list_is_refused_when_the_harness_is_built(tmp_path, offers):
+def test_an_unusable_offer_list_is_refused_everywhere_it_is_read(tmp_path, offers):
     browser = FakeBrowser()
     with pytest.raises(ValueError, match="^invalid_assertion_properties$"):
         AgentHarness(
@@ -303,6 +454,10 @@ def test_an_unusable_offer_list_is_refused_when_the_harness_is_built(tmp_path, o
             trace_root=tmp_path,
             assertion_properties=offers,
         )
+    with pytest.raises(ValueError, match="^invalid_assertion_properties$"):
+        model_tools(CONTROLS, offers, actions_open=True)
+    with pytest.raises(ValueError, match="^invalid_assertion_properties$"):
+        parse_report("report", {"outcome": "passed", "evidence_action": 1}, offers)
 
 
 @pytest.mark.parametrize(

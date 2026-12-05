@@ -59,13 +59,13 @@ PUBLIC_PROPERTIES: tuple[PublicProperty, ...] = (
         "search.empty_query_prompts",
         "search",
         (),
-        "Searching with nothing typed asks you to enter a search term.",
+        "Searching with nothing typed shows a prompt on the search page.",
     ),
     PublicProperty(
         "search.no_results_message",
         "search",
         (),
-        "A search that matches no product says that no products were found.",
+        "A search that matches no product says so in a message.",
     ),
     PublicProperty(
         "cart.line_quantity_total",
@@ -84,7 +84,7 @@ PUBLIC_PROPERTIES: tuple[PublicProperty, ...] = (
         "cart.rejects_non_positive_quantity",
         "cart",
         _ITEM,
-        "Setting the quantity of `item` to zero or less is refused, and the cart keeps its "
+        "A quantity for `item` that is not a positive number is refused, and the cart keeps its "
         "quantity.",
     ),
     PublicProperty(
@@ -97,7 +97,7 @@ PUBLIC_PROPERTIES: tuple[PublicProperty, ...] = (
         "cart.discount_applied_once",
         "cart",
         (),
-        "The discount code takes ten percent off the subtotal, one time.",
+        "Applying the discount code reduces the total by that code's discount and no more.",
     ),
 )
 

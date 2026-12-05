@@ -48,14 +48,39 @@ _BARE_NAMES = {
 
 type Offers = tuple[PropertyOffer | str, ...]
 
+# A product the page lists: a table row or a result line that starts with the name, then a price.
+_LISTED = re.compile(r'^\s*- (?:row "|text: )(?P<name>[^"$\n]+?) \$\d+\.\d\d(?=[ "]|$)', re.M)
+
+
+def _checked(entry: object) -> PropertyOffer | None:
+    """The entry validated again, or None. Looking like an offer is not enough."""
+    if isinstance(entry, str):
+        return _BARE_NAMES.get(entry)
+    if not isinstance(entry, PropertyOffer):
+        return None
+    try:
+        fields = {name: getattr(entry, name) for name in ("name", "says", "operands")}
+        return PropertyOffer.model_validate(fields)
+    except (AttributeError, ValueError):
+        return None
+
 
 def offered(properties: Offers) -> tuple[PropertyOffer, ...]:
-    """The offers as entries, each property once. Anything else is refused."""
-    offers = tuple(_BARE_NAMES.get(p) if isinstance(p, str) else p for p in properties)
-    names = [offer.name for offer in offers if offer is not None]
-    if len(names) != len(properties) or len(set(names)) != len(names):
+    """The offers as validated entries, each property once. Anything else is refused."""
+    if not isinstance(properties, tuple):
         raise ValueError("invalid_assertion_properties")
-    return tuple(offer for offer in offers if offer is not None)
+    offers: dict[str, PropertyOffer] = {}
+    for entry in properties:
+        offer = _checked(entry)
+        if offer is None or offer.name in offers:
+            raise ValueError("invalid_assertion_properties")
+        offers[offer.name] = offer
+    return tuple(offers.values())
+
+
+def listed_items(text: str) -> frozenset[str]:
+    """The product names an observation lists as cart rows or search results."""
+    return frozenset(match["name"] for match in _LISTED.finditer(text))
 
 
 def _function(name: str, description: str, properties: JsonObject) -> JsonObject:
@@ -272,8 +297,9 @@ class AgentHarness:
                 if observation.evidence_ref is None:
                     raise HarnessError("invalid_report_evidence")
                 item = assertion.item if assertion is not None else None
-                if item is not None and item not in observation.text:
-                    # The one free-text operand must come from the cited page.
+                if item is not None and item not in listed_items(observation.text):
+                    # The one free-text operand must be a whole product name the cited page
+                    # lists. It still chooses among those names, which is what an operand is.
                     raise HarnessError("assertion_item_not_observed")
                 return AttemptResult(
                     outcome=report.outcome,

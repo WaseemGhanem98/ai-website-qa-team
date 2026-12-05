@@ -78,9 +78,15 @@ Decoy properties, which no seeded defect breaks, come next.
 
 ## What the harness is offered (`benchmark/shop/properties.py`)
 
-The public catalog has one entry per property: its name, its journey, its operands and one sentence a tester reads. It's plain data. It imports nothing from the benchmark, so it holds no oracle id, no defect and no probe. `tests/benchmark/test_properties.py` keeps it in step with the probe table on names, journeys and operands, and checks that no sentence names a defect or an expected amount.
+The public catalog has one entry per property: its name, its journey, its operands and one sentence a tester reads. It's plain data and imports only `dataclasses`, so it reads no oracle, defect or probe. `tests/benchmark/test_properties.py` keeps it in step with the probe table on names, journeys and operands.
 
-`live_factory(..., credit_basis="replay_assertion")` copies the journey's entries into the harness as `PropertyOffer` data. The harness never imports the benchmark. With properties offered:
+**What the catalog does give away.**
+- **Five names are also oracle ids.** `cart.discount_applied_once`, `cart.rejects_non_positive_quantity`, `login.logout_ends_session`, `search.empty_query_prompts` and `search.no_results_message` equal their internal oracle id character for character. They aren't renamed, because #122 and the decoys build on them. A test pins the set, so a sixth coincidence fails. An oracle id scores nothing by itself: the verifier maps a property to its oracle on the trusted side whatever the names are.
+- **Until the decoys land, the offered list is the list of what can break.** Every property in the catalog today has one seeded defect behind it. So each journey's offered list is exactly the set of behaviors that can be broken there, and a detector could guess. No scored run should offer properties before the decoys are in the catalog.
+
+**What a sentence may say.** It states the behavior. The tests refuse a digit, a number word such as "ten" or "once", quoted text, any message the shop shows and a paraphrase that uses all of a message's words. They also refuse a defect's or an oracle's words. This is a word check, not proof that a sentence gives nothing away.
+
+`live_factory(..., credit_basis="replay_assertion")` copies the journey's entries into the harness as `PropertyOffer` data. `src/harnesses/agent.py`, `contracts.py` and `team_worker.py` load no benchmark module. `live_shop.py` imports two, `benchmark.shop.controls` and `benchmark.shop.properties`, and both are public. A test checks this in a fresh interpreter. With properties offered:
 
 - **`report_assertion` lists them.** The tool names each offered property with its sentence and operands, in name order. Its only fields are the property, the cited action and the operands some offered property takes. Login and Search have no operand fields at all.
 - **`report` can only say `passed`.** A bug has to go through `report_assertion`, so every finding is bound to one property.
@@ -91,15 +97,21 @@ The public catalog has one entry per property: its name, its journey, its operan
 | `assertion_not_offered` | names a property that wasn't offered for this journey |
 | `assertion_operand_missing` | leaves out an operand the property takes, or sends it as null |
 | `assertion_operand_not_taken` | gives an operand the property doesn't take |
-| `assertion_item_not_observed` | names an item that isn't on the cited page |
+| `assertion_item_not_observed` | names an item the cited page doesn't list |
 | `report_requires_assertion` | reports a bug through the plain `report` tool |
-| `invalid_report` | has any other field, or a value of the wrong type |
+| `invalid_report` | has any other field, a value of the wrong type, or a control character in the item |
 
-The item is the only free text a model can put in a finding, and it must appear in the cited observation. The claim text is the page the gateway observed, never the model's words.
+**The item.** It's the only free text a model can put in a finding. It must equal, whole, a product name the cited observation lists: a cart row or a search result that starts with the name and then a price. A fragment, a price, a total, text typed into a field and anything with a control character are refused. The model still chooses which listed product to name, which is what the operand is for. The claim text is the page the gateway observed, never the model's words.
 
-With no properties offered, which is still the default, both tools behave as before. The brokered path and the Codex worker still pass the bare name `cart.line_quantity_total`. A bare name is accepted for that one property only, with both operands required, and the rules above apply to it too.
+**Offers are checked, not trusted.** The harness takes a tuple of `PropertyOffer` instances and validates each again. A dict, a look-alike object, an entry built without validation or a property offered twice raises `invalid_assertion_properties`.
 
-**Tests.** `tests/harnesses/test_property_offers.py` covers the tool and each refusal with scripted models. `tests/harnesses/test_live_properties.py` runs a scripted model through `live_factory` on the loopback shop: one Login, one Search and two Cart defects are each reproduced by the verifier from the committed property, and the same runs on the clean shop aren't.
+**Callers that pass a bare name.** With no properties offered, which is still `live_factory`'s default, both tools behave as before. The Codex worker (`codex_worker.py`), the executable prototype (`experimental_production.py`) and the brokered path (`detector_entry.py`, `mock_broker.py`) pass the bare name `cart.line_quantity_total`. A bare name is accepted for that one property only, and a test keeps its sentence and operands equal to the catalog's. These callers changed behavior with this work:
+- a plain `bug_candidate` report is now refused with `report_requires_assertion`, wherever the harness or `parse_report` reads it;
+- in the Codex worker, the prototype and the isolated detector, which run `AgentHarness`, the item must be a listed product.
+
+`mock_broker.py` validates a report with `parse_report` and its own rules. It has no item-on-page check; it accepts only "Ceramic Mug".
+
+**Tests.** `tests/harnesses/test_property_offers.py` covers the tool, each refusal, the bare-name callers and the offer checks with scripted models. `tests/harnesses/test_live_properties.py` runs a scripted model through `live_factory` on the loopback shop: one Login, one Search and two Cart defects are each reproduced by the verifier from the committed property, and the same runs on the clean shop aren't.
 
 ## Gate (`src/verification/gate.py`)
 

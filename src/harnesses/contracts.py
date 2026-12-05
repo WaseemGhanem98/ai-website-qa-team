@@ -1,5 +1,6 @@
 """Harness-local types. The shared V1 API and proposed V2 schema remain separate."""
 
+import re
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from typing import Literal, Protocol
@@ -10,6 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from src.control_plane.models import Assertion
 
 type JsonObject = dict[str, object]
+
+# C0 and C1 controls, DEL and the Unicode line and paragraph separators.
+_CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
 
 class Strict(BaseModel):
@@ -121,6 +125,13 @@ class AssertionReport(Assertion):
     """
 
     evidence_action: int = Field(strict=True, ge=1)
+
+    @field_validator("item")
+    @classmethod
+    def _no_control_characters(cls, item: str | None) -> str | None:
+        if item is not None and _CONTROL_CHARACTERS.search(item):
+            raise ValueError("control_character")
+        return item
 
 
 class AttemptResult(Strict):
