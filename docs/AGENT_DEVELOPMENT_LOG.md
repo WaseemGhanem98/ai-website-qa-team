@@ -3261,3 +3261,5 @@ Known limits, left as they are:
 - `model_shop(watch=None)` creates a watch nobody reads. Only callers that pass a watch get a halt.
 - Holds still in flight from sibling workers count toward the run total, so a halt can come up to about three holds ($0.13) before real spend reaches the cap. This is conservative.
 - In a halted run, `requests` and `journey_failures` count committed trials only.
+
+**Integration rehearsal.** A zero-cost rehearsal merged this branch with #130 and the Study 3 preregistration. It found that `tests/harnesses/test_live_model.py::test_the_total_cap_counts_spend_across_checks` still expected `insufficient_budget`. In that test the second job's own cap has room and the run's total refuses the call, so `run_budget_insufficient` is the right code. The expectation is updated. This failure was missed here because the full suite was not run on this branch before pushing; CI is the check of record.
