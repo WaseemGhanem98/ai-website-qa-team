@@ -40,7 +40,7 @@ from src.control_plane.attempts import Attempt
 from src.control_plane.budget import Account, BudgetError, BudgetLedger, RateCard
 from src.control_plane.isolated_team import detector_python
 from src.control_plane.worker_diagnostic import Diagnostic, WorkerFailure
-from src.harnesses.agent import SYSTEM, _unique_keys, model_tools
+from src.harnesses.agent import SYSTEM, Offers, _unique_keys, model_tools
 from src.harnesses.contracts import HarnessError, JsonObject, ModelCall, Pricing
 from src.harnesses.openai_model import _MODEL, OpenAIModel
 
@@ -94,9 +94,7 @@ class Upstream:
     transport: httpx.AsyncBaseTransport | None = None
 
 
-def gateway_tools(
-    controls: tuple[str, ...], assertion_properties: tuple[str, ...]
-) -> list[JsonObject]:
+def gateway_tools(controls: tuple[str, ...], assertion_properties: Offers) -> list[JsonObject]:
     """The team harness's own tools, as MCP tool descriptions."""
     return [
         {

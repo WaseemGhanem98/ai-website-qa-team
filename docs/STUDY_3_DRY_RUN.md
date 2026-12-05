@@ -1,6 +1,6 @@
 # Study 3: zero-cost dry run on today's `main`, and what is missing
 
-**2026-12-05.** This records a dry run of `scripts/run_model_eval.py` at widths 1 and 3 on `main` at `44cd233`, before any of Round 3's tasks E1 to E5 was merged. Four of their PRs were merged later the same day. The section "After the merges" repeats the short run on that `main`, and the gap list gives each gap's state there. It checks today's plumbing and shows which numbers of [STUDY_3_PREREGISTRATION.md](STUDY_3_PREREGISTRATION.md) today's receipts can and cannot produce.
+**2026-12-05.** This records a dry run of `scripts/run_model_eval.py` at widths 1 and 3 on `main` at `44cd233`, before any of Round 3's tasks E1 to E5 was merged. Five of their PRs were merged later the same day. The section "After the merges" repeats the short run on that `main`, and the gap list gives each gap's state there. It checks today's plumbing and shows which numbers of [STUDY_3_PREREGISTRATION.md](STUDY_3_PREREGISTRATION.md) today's receipts can and cannot produce.
 
 **The study's grid changed after these runs.** They were sized for the first draft of the preregistration: 21 scenarios, 420 trials in the two API arms, and a Codex arm. On 2026-12-05 Elad set a $15 ceiling on all further model spend, and the grid was cut to 10 scenarios and 200 trials with no Codex arm. The runs below stand as recorded. They cover every scenario of the smaller grid.
 
@@ -165,14 +165,14 @@ docker run --rm --network none --security-opt seccomp=unconfined --security-opt 
 
 ## Gap list: what must land before the real dry run
 
-Each gap was found on `main` at `44cd233`. The last column gives its state at the end of 2026-12-05, on `main` at `e25fedb`, after #122, #126, #127 and #128 were merged. File and line references are for `e25fedb`. No defect was found in the code this dry run exercised: G17 is behaviour that fits Studies 1 and 2 and does not fit Study 3's rules.
+Each gap was found on `main` at `44cd233`. The last column gives its state at the end of 2026-12-05, on `main` at `52eedab`, after #122, #126, #127, #128 and #129 were merged. File and line references are for `52eedab`. No defect was found in the code this dry run exercised: G17 is behaviour that fits Studies 1 and 2 and does not fit Study 3's rules.
 
-| # | Gap | Where it shows | Task | State at `e25fedb` |
+| # | Gap | Where it shows | Task | State at `52eedab` |
 |---|---|---|---|---|
 | G1 | **The evaluation runner scores journey-level credit only.** `run.json` hard-codes `"credit_basis": "journey_oracle"` (`src/evaluation/runner.py:483`). The model session builds `Gate(signer)` and `Verifier(...)` with the default basis and no assertion suite (`src/evaluation/model_session.py:181`). `score_scenario` is called without a basis (`runner.py:376`). The configuration also says `journey_oracle` (`scripts/run_model_eval.py:111`). Blocks P1, S1, S2, S3, S9, S13. | Every receipt of this dry run | E6, the runner PR | **Open.** The main session's runner PR, not open yet, adds `--credit-basis replay_assertion`. Not read or run for this list. |
 | G2 | **Properties for Login and Search, and the other four Cart properties.** At `44cd233` there was one property, `cart.line_quantity_total`. | | E1 | **Closed** by #122: 12 properties. |
 | G3 | **Decoys.** None exist, and no property id is marked as scoring nothing. Blocks S4 and H4. | `benchmark/shop/assertions.py` | E1 | **Open.** #130 is open. |
-| G4 | **The evaluation worker commits no property.** The mock's report is an outcome and an evidence action. The live shop harness is built without `assertion_properties`. | `_MOCK_STEPS` in `scripts/run_model_eval.py` | E2 | **Open.** #129, in review, adds the option to the harness and leaves it off. The runner's mock and its paid worker still need to turn it on. |
+| G4 | **The evaluation worker commits no property.** The mock's report is an outcome and an evidence action, and the runner builds the live shop harness without property offers (`scripts/run_model_eval.py:172`, `src/evaluation/model_session.py:113`). | `_MOCK_STEPS` in `scripts/run_model_eval.py` | E2 and the runner work | **Half closed.** #129 is merged: `live_factory(..., credit_basis="replay_assertion")` offers the journey's properties. It is off by default. The runner's mock, its paid worker and its isolated worker still need to turn it on. |
 | G5 | **Per-finding receipt fields.** `JourneyRecord` and `claims.json` keep a count, the verified oracle ids and the claim text. They need, per finding: the property, whether it is a decoy, the verdict and the verifier's reason. The gate records only the verdict kind for an unresolved finding (`src/verification/gate.py:93`), and `UnresolvedFinding` has one `reason` field. Blocks S4, S5, S6, S9, S13. | `claims.json` keys: `arm`, `claim`, `journey`, `seeded`, `verified` | Runner work | **Open.** No PR. |
 | G6 | **Blind plans and neutral control names.** At `44cd233` the plans' hash was still Study 1's, `62aca631…b2889c`. | | E3 | **Closed** by #126: the plans' hash is `c18ba7ea…2831`, pinned in `tests/benchmark/test_blind_plans.py`. |
 | G7 | **The isolated, brokered path for the evaluation worker.** At `44cd233` the dry run's worker was built in the runner's own process with a key file path, and the paid worker read the key file itself. | `_mock_worker` and `process_worker` | E4 | **Closed** by #128: `--isolated`. The default path is unchanged, so the study's commands must pass the flag. |
@@ -190,4 +190,4 @@ Each gap was found on `main` at `44cd233`. The last column gives its state at th
 
 **Still open:** G1, G3, G4, G5, G12 to G15, G17 and G18, and the host run of G8. **Closed:** G2, G6, G7, G16. **No longer needed or no longer blocking:** G9, G10, G11.
 
-**Order.** G1 and G17 are in the main session's runner PR. G4 needs #129 (E2). The decoy counts (G3, and S4 in G5) need #130. G5 and G12 to G15 are the rest of the runner work. G18 is one file.
+**Order.** G1 and G17 are in the main session's runner PR. G4 is now runner work too: #129 gave the harness the option. The decoy counts (G3, and S4 in G5) need #130. G5 and G12 to G15 are the rest of the runner work. G18 is one file.
