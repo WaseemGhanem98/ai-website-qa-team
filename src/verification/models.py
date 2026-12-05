@@ -2,11 +2,12 @@
 
 import hashlib
 import re
+from collections.abc import Sequence
 from typing import Literal, Protocol
 
 from pydantic import Field, field_validator
 
-from src.browser.gateway import EvidenceRef, Gateway
+from src.browser.gateway import ActionRequest, EvidenceRef, Gateway
 from src.control_plane.models import Assertion as Assertion
 from src.control_plane.models import StrictModel
 
@@ -42,7 +43,11 @@ class AssertionCheck(StrictModel):
 class AssertionSuite(Protocol):
     def supports(self, journey: str, prop: str) -> bool: ...
     def oracle_for(self, prop: str) -> str: ...
-    def probe(self, assertion: Assertion, page_text: str) -> AssertionCheck: ...
+    def probe(
+        self, assertion: Assertion, page_text: str, actions: Sequence[ActionRequest]
+    ) -> AssertionCheck:
+        """Read-only: the page the replay ended on and the replayed actions that got there."""
+        ...
 
 
 class OracleSuite(Protocol):

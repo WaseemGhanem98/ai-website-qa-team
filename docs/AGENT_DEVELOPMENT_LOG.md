@@ -2727,3 +2727,174 @@ On macOS, `uv run pytest -q` on that head gave 770 passed, 66 skipped and 1 xfai
 **Not done.** The WebRTC test still fails in the container. It needs a network interface, which `--network none` removes on purpose.
 
 **Human review.** None yet. No person has read #124's diff or the launcher fix.
+
+## Public assertions for every journey (Round 3, E1, 2026-12-04)
+
+**Specification.**
+- **Request.** Elad said "No weak spots - work on all", then "Start E1".
+- **The weak spot.** The model studies used journey-level credit: any failing oracle in the journey credits the finding, so a vague or wrong claim can still score. Replay-bound credit (`credit_basis="replay_assertion"`) fixes that, but it had one public property, for Cart only.
+- **E1.** One public property per seeded defect, across Login, Search and Cart. Each must fail only when its own defect is the sole explanation. The table is in `docs/VERIFICATION.md`.
+
+**Design decisions** (made by Elad's agent; Elad hasn't reviewed them yet):
+- **The probe sees the replayed actions.** `AssertionSuite.probe` now takes the replayed actions as well as the page text. Page text alone can't tell "a wrong password was accepted" from a valid login: both end on "Signed in as qa-user". The actions are the candidate's own, already checked against its log. The probe still never acts.
+- **Optional operands.** `Assertion.item` and `Assertion.quantity` are now optional. The suite, on the trusted side, decides which operands each property takes, and any other combination is `operands_mismatch`. The harness's report tool builds its own schema, so it is unchanged until E2.
+- **Ambiguity is inconclusive.**
+  - The two search properties compare the listed results with both the case-insensitive and the exact-case matches. A list that both defects explain is `ambiguous_state`.
+  - The discount property checks the total against the subtotal the page shows, not the line items.
+  - The persistence property refuses any replay with a removal.
+- **Deferred.** Decoy properties, which no seeded defect breaks, come next. Each needs its own non-scoring id, so scoring changes first.
+
+**Test first.**
+- **Red.** `uv run pytest -q tests/verification/test_journey_assertions.py`: 53 failed. Two causes, as expected:
+  - `Assertion` still required `item` and `quantity`, a pydantic "Field required" error;
+  - the new properties and `properties()` didn't exist.
+- **Green.** The new file and `tests/verification/test_replay_assertion.py`: 65 passed.
+- **A vacuous case.** Printing each cross-defect verdict showed that the remove property's replay just diverged. `cart.not_persisted` empties the cart before the Remove click. The cross test then changed from "all other defects at once" to one other defect at a time: 34 pairs, all `not_reproduced` or `inconclusive`. The only intended `ambiguous_state` among the all-at-once cases was `search.ignores_letter_case` on "MUG" with the drop-last defect.
+
+**Mutation checks.** Each protection was removed in turn, and a test failed each time. The files were restored after each run.
+
+| Mutant | Killed by |
+|---|---|
+| The verifier passes no actions to the probe | `test_property_is_reproduced_only_on_its_own_defect` |
+| The wrong-password probe ignores what was submitted | `test_login_probes_use_the_replayed_submission` |
+| The letter-case probe ignores the drop-last explanation | `test_a_count_both_search_defects_explain_is_inconclusive` |
+| The every-match probe ignores the letter-case explanation | `test_a_count_both_search_defects_explain_is_inconclusive` |
+| The discount is checked against the line items, not the shown subtotal | `test_the_discount_property_ignores_a_wrong_subtotal` |
+| Persistence credits a cart after a removal | `test_persistence_probe_does_not_credit_a_removed_item` |
+| Operands aren't checked | `test_each_property_takes_exactly_its_operands` |
+| The remove probe accepts any last action | `test_remove_probe_needs_the_remove_click_to_be_last` |
+
+**Checks** (macOS):
+- **Wrong interpreter first.** The first full run gave 2 failures, both in `test_offline_startup.py`. The new worktree's virtualenv had been built on Python 3.14, because the repo has no `.python-version`, and the launcher refuses anything but 3.12.
+- **Rebuilt.** `uv sync --frozen --offline --python 3.12`, then `uv run pytest -q`: 821 passed, 62 skipped and 1 xfailed. `uv run ruff check .`, `uv run ruff format --check .` (248 files) and `uv run mypy` (88 files) were clean.
+
+**What this doesn't change yet.** The published study numbers still use journey-level credit. E2 makes the AI harness commit to these properties, and E6 reruns the study with them.
+
+**Human review.** None yet.
+
+
+## Review of #122: steps the probes can't follow (2026-12-05)
+
+**Who decided.** Elad reviews every PR. On 2026-12-05 he told the agent to fix the review findings and merge without asking again.
+
+**What the review found.** A probe reads the replayed steps to know what was submitted. It only modeled some kinds of step, so a claim could act one way and let the probe believe another. Each case below earned a signed `reproduced` on the clean shop, so it credited a defect that wasn't there:
+- `/search?q=Mug&q=Ceramic`. The shop searches the last value, the probe read the first. Credited `search.lists_every_match`, and with `q=L&q=Lamp`, `search.ignores_letter_case`.
+- Filling the search box by its text, or as the page's only unnamed textbox. Credited `search.lists_every_match`.
+- Removing an item by the Remove button's text, or with Tab, Tab, Enter. Credited `cart.keeps_items_across_pages`.
+- Enter on the "Account" link after typing a wrong password. Credited `login.wrong_password_rejected`.
+- Filling the username again by its text. Credited `login.valid_password_signs_in`.
+- Names with a trailing space (found by the security reviewer subagent). Playwright trims and collapses whitespace before an exact match, so `"Password "` fills the Password field under another key, `"Log in "` logs in again unseen, and `"Add Ceramic Mug "` records an item name no row has. Credited the valid-login, logout and persistence properties.
+
+The adversarial reviewer subagent found two more, also on the clean shop:
+- **Typed but never submitted.** `cart.line_quantity_total` read the live page. The cart row and the discount box show what was typed, so ending a claim on a quantity fill of 2, or on `Total: $99.00` typed into the discount box, was credited. The second one is new in this branch, which took the last "Total:" on the page instead of the first.
+- **A line break in the password.** A text field drops it, so the server signs in while the probe sees a wrong password. Today only the detector's secret redaction blocks this, and the probe shouldn't depend on that.
+
+Also found: `AssertionReport` inherited the now-optional operands, so the harness accepted a Cart report with no item or quantity. `docs/EVALUATION_SCORING.md` still said Cart only.
+
+One case was not a hole. An unnamed textbox fill on the login page diverges, because the password field is also a textbox in the accessibility snapshot. That case moved to the search page, which has only one textbox.
+
+**Test first.** New tests in `tests/verification/test_journey_assertions.py`:
+- `test_steps_a_probe_cannot_follow_earn_no_credit`, 11 real-browser claims on the clean shop;
+- `test_search_probes_follow_only_steps_they_can_model`, 17 probe rows;
+- `test_enter_submits_the_login_form_only_from_its_own_fields`;
+- `test_enter_in_a_login_field_counts_as_logging_in`, which keeps Enter from a login field working.
+
+There is also `tests/harnesses/test_team_agent.py::test_a_cart_assertion_report_still_needs_its_item_and_quantity`.
+
+**Red run, first round.** `uv run pytest -q tests/verification/test_journey_assertions.py tests/harnesses/test_team_agent.py -k "probe_cannot or follow_only or own_fields or item_and_quantity"` gave 30 failed:
+- all 11 browser claims, each `verdict='reproduced'`;
+- all 17 rows;
+- the login Enter test;
+- the report test.
+
+Two red runs needed fixing first:
+- The Enter-on-link claim lost its screenshot to the navigation. An `observe` step lets the page settle.
+- The keyboard removal once failed its next navigation, for the same reason. It got the same fix.
+
+**The fix**, in `benchmark/shop/assertions.py`:
+- **One gate.** `ShopAssertionSuite.probe` returns `unmodeled_action` unless every replayed step is one of these:
+  - a navigation with no repeated query parameter;
+  - a fill, or an Enter, in a field named by its label or its textbox name;
+  - a click on a button or link named by role and name.
+
+  Every name must be printable ASCII words with single spaces.
+- **Enter submits a form** only from that form's own fields.
+- **A search count** must name the exact term the replay searched for.
+- **The search box is forgotten** after any click or key press before the submit.
+- `AssertionReport` requires `item` and `quantity` again until E2.
+- `PASSWORD_REF` now comes from `benchmark/shop/oracles.py`.
+- `run_claim` takes a `Journey`, so its `# type: ignore` is gone.
+
+**Green run, first round.** The two files above plus `tests/verification/test_replay_assertion.py`, without `-k`, gave 144 passed, every red test included.
+
+**Red run, second round** (the adversarial findings). `uv run pytest -q tests/verification/test_journey_assertions.py -k "probe_cannot or browser_would or freshly_loaded"` gave 9 failed:
+- the two new browser claims, each `reproduced`;
+- `test_a_value_the_browser_would_change_is_unmodeled` for a line feed, a carriage return and a tab;
+- four rows of `test_the_total_is_read_from_a_freshly_loaded_cart`: two unsubmitted last steps, and two pages with a second total.
+
+**The fix, second round:**
+- **The Cart total** needs the last step to load the cart.
+- **Rows and totals** match whole snapshot lines only, and the first total wins.
+- **A fill value** with a control character is `unmodeled_action`.
+
+**Green run, second round.** The three files gave 155 passed.
+
+**Mutation checks.** Each protection was removed in turn, with the files restored after each run. All 12 mutants were killed:
+
+| Mutant | Killed by |
+|---|---|
+| No gate | `test_steps_a_probe_cannot_follow_earn_no_credit` (trailing-space re-login) |
+| Any Enter submits | `test_search_probes_follow_only_steps_they_can_model` (Enter in the discount field) |
+| The summary's term isn't checked | the same test (a count for "Ceramic" after searching "Mug") |
+| Names aren't checked for canonical form | `test_steps_a_probe_cannot_follow_earn_no_credit` (trailing-space re-login) |
+| A repeated query parameter is allowed | `test_search_probes_follow_only_steps_they_can_model` (`q=Mug&q=Ceramic`) |
+| A click doesn't reset the search box | the same test (a Search link click before the submit) |
+| Clicks of any role are allowed | the same test (a checkbox click) |
+| The report's operands are optional | `test_a_cart_assertion_report_still_needs_its_item_and_quantity` |
+| The Cart total doesn't need a reloaded cart | `test_steps_a_probe_cannot_follow_earn_no_credit` (quantity typed, never submitted) |
+| Any line can be a total | `test_the_total_is_read_from_a_freshly_loaded_cart` (a typed total above the real one) |
+| The last total wins | the same test (two Total status lines) |
+| Control characters are allowed in fill values | `test_a_value_the_browser_would_change_is_unmodeled` |
+
+The "any line can be a total" mutant first survived. On a real cart page, typed text comes after the status lines, so first-match alone hides a typed total. A row with the typed total above the status lines now kills it. The row anchor for cart lines is defense in depth with no test of its own: the snapshot escapes quotes inside a field's value, so a typed value can't form a row line.
+
+**Not fixed here.**
+- **The password name.** The login probe assumes the verifier's `qa_password` secret is the fixture password. A verifier given another value under that name would credit every rejected login. Today every verifier gets the fixture password.
+- **The submit race.** The remove and non-positive probes rely on the gateway settling the POST, redirect and GET before the verifier observes. That's 30 of 30 `not_reproduced` on macOS, but it's unconfirmed on Linux.
+
+Both are recorded for E2.
+
+**Checks after both rounds** (macOS, Python 3.12):
+- `uv run ruff check .`, `uv run ruff format --check .` (256 files) and `uv run mypy` (91 files) were clean.
+- `uv run pytest -q` gave 888 passed, 66 skipped and 1 xfailed.
+
+**Human review.** None yet.
+
+## Enter waits for the submit it starts (2026-12-05)
+
+Found while landing #122, in `src/browser/gateway.py` (Elad's code). Generated by Claude Code, test-first.
+
+**What broke.** CI on `8c6f9e9` failed `tests/verification/test_journey_assertions.py::test_enter_in_a_login_field_counts_as_logging_in`. The claim screenshot taken right after Enter came back as `browser_error`.
+
+**Cause.** The gateway sent Enter with `page.keyboard.press`, which returns before a form submit it starts has navigated. A timed run against a form whose response takes 0.5 s showed it:
+- the press returned in 28 ms;
+- an observe after it waited 0.53 s and read the submitted page, because Playwright's locator call blocks on the pending document;
+- a screenshot after it returned in 21 ms and showed the form.
+
+So claim evidence taken right after Enter could show the page from before the submit. Against the fast shop on CI, the new page committed mid-screenshot, which is the `browser_error`.
+
+**Red.** `uv run pytest -q tests/browser/test_gateway.py -k enter_waits --basetemp /tmp/qa-e1g`: `test_enter_waits_for_the_submit_it_starts` failed, with the screenshot at `/slow-form` where `/slow-submit` was expected.
+
+**Fix.** The gateway still inspects the focused control first, then presses Enter through the `:focus` locator. In the Playwright 1.65.2 driver, a locator press runs inside `waitForSignalsCreatedBy`, which holds until a navigation the key started has committed. The raw keyboard call doesn't. A click already waited this way.
+
+**Green.**
+- `uv run pytest -q tests/browser/test_gateway.py`: 49 passed, including the destructive-control checks for Enter.
+- `uv run pytest -q tests/verification/test_journey_assertions.py`: 118 passed.
+- `uv run ruff check .`, `uv run ruff format --check .` and `uv run mypy` were clean.
+- The full suite wasn't rerun locally for this commit. CI runs it on the PR.
+
+**Not done.** The observe steps added to three dodge cases in the #122 review worked around this same race. They stay, since they do no harm.
+
+**CI time limit.** Both CI runs on `813c555` were cancelled, not failed: "The job has exceeded the maximum execution time of 15m0s", with pytest still running. Main already takes about 13 minutes, and this PR adds 118 real-browser tests. The run on `8c6f9e9` had finished pytest in 13 minutes 54 seconds, 8 seconds inside the limit. `.github/workflows/ci.yml` now allows 30 minutes. No test was removed, skipped or shortened.
+
+**Human review.** None yet.
