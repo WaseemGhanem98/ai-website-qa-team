@@ -109,7 +109,7 @@ scripts/codex_host.sh build
 scripts/codex_host.sh test tests/integration/test_codex_cli_conformance.py
 ```
 
-`test` runs offline (`--network none`) on a read-only checkout. In this container the repository's isolated tests run instead of skipping.
+`test` runs offline (`--network none`) on a read-only checkout and puts the default API database and artifacts in the container's temporary filesystem. The isolated tests can run in this image. The two foreground launcher tests skip when `uv` is absent from `PATH`.
 
 ## Live runs
 

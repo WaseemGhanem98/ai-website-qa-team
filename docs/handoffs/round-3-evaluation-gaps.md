@@ -53,7 +53,7 @@ scripts/codex_host.sh test
 
 ## Waseem's tasks (the last 10%)
 
-**Status on 2026-12-05.** Waseem merged #120 at `59cb583` after both checks passed, and CI passed on main. Task 1 is done: Elad reviewed and merged [#123](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/123) on 2026-12-05. Task 2 is [#124](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/124), in Elad's review. Task 3 is still open.
+**Status on 2026-12-05.** Waseem merged #120 at `59cb583` after both checks passed, and CI passed on main. Task 1 is done: Elad reviewed and merged [#123](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/123) on 2026-12-05. Task 2 is done: Elad approved [#124](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/124) and landed it from his branch `fix/codex-host-reaps-processes` together with a launcher fix (`--init`, `--pids-limit 2048`). The suite in the container now fails only Elad's WebRTC test. Task 3 is still open.
 
 ### First: make sure #120 is good
 
