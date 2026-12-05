@@ -24,29 +24,35 @@ from src.harnesses.team_worker import TeamAgentWorker
 
 TENANT = "live-demo"
 
-# General test plans for each journey, written without the seeded defects' names or expected
-# values. The team objective ("Exercise the cart and inspect totals and quantities.") left a
-# real model stopping after one add (the 2026-12-03 live run), so the AI detector gets a plan
-# a human tester would follow. The verifier stays independent of it.
+# Test plans for each journey, written on 2026-12-05 by a fresh agent that saw only
+# docs/SHOP_SPEC.md, the control list and the harness limits, never the defect catalog (E3).
+# This is the third blind run; docs/designs/blind-test-plans-brief.md has the brief and why
+# the first two were rejected. tests/benchmark/test_blind_plans.py pins the text: any change
+# needs a new, logged blind run.
 TEST_PLANS = {
     "login": (
-        "Test login with the preauthorized account. Try a correct sign-in, a wrong password "
-        "and signing out, observing the page after each step. Report a bug candidate if any "
-        "of them behaves unlike a normal login page; otherwise report a pass."
+        "Test login against the spec, working out each expected value from the spec and the "
+        "page. Observe after each change before acting again; semicolons split changes: "
+        "open_login, enter_username, enter_other_password, submit_login; enter_username, "
+        "enter_password, submit_login, open_account; log_out; open_account. As soon as an "
+        "observation contradicts the spec, stop and report bug_candidate citing that "
+        "observation's action number; report passed only if every check held."
     ),
     "search": (
-        "Test search. Try several queries: matching ones, different letter case, an empty "
-        "query and one that matches nothing. Observe the results after each and check they "
-        "are complete, consistent and clearly worded. Report a bug candidate if any is wrong; "
-        "otherwise report a pass."
+        "Test search against the spec. Use open_search, search_ceramic, search_mug, "
+        "search_mug_uppercase, search_tee, search_zzqx and search_blank, observing after "
+        "each change before acting again. Each time, work out from the spec and the page "
+        "what should show, then compare message, products, prices and query box. As soon as "
+        "an observation contradicts the spec, stop and report bug_candidate citing that "
+        "observation's action number; report passed only if every check held."
     ),
     "cart": (
-        "Test the cart like a careful shopper: add two products, change a quantity, try an "
-        "invalid quantity, remove an item and apply a discount code, one change at a time. "
-        "After each change, before acting again, check the cart shown: each price times its "
-        "quantity, their sum against the subtotal, and the total after any discount. As soon "
-        "as a number or item is wrong, stop and report a bug candidate citing that action. "
-        "Report a pass only if every check held."
+        "Test the cart against the spec, working out each expected value from the spec and "
+        "the page. Observe after each change before acting again; semicolons split changes: "
+        "find_ceramic_mug, add_ceramic_mug, find_notebook, add_notebook; "
+        "set_mug_quantity_two; set_mug_quantity_minus_one; apply_discount; remove_notebook. "
+        "As soon as an observation contradicts the spec, stop and report bug_candidate "
+        "citing that observation's action number; report passed only if every check held."
     ),
 }
 
