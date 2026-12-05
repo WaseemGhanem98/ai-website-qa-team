@@ -206,7 +206,6 @@ def test_the_isolated_worker_gets_a_supervisor_side_model_and_no_key_path(tmp_pa
     from src.control_plane.store import Store
     from src.evaluation.model_session import Isolated, isolated_worker
     from src.harnesses.live_openai import LiveOpenAIModel
-    from tests.harnesses.test_live_model import KEY
 
     key = key_file(tmp_path)
     factory = isolated_worker(LiveOpenAIModel(key))
@@ -223,4 +222,4 @@ def test_the_isolated_worker_gets_a_supervisor_side_model_and_no_key_path(tmp_pa
     assert worker.name == "isolated-ai-model"
     assert worker.factory == "src.harnesses.detector_entry:main"
     assert worker.config == {}
-    assert str(key) not in repr(vars(worker)) and KEY not in repr(vars(worker))
+    assert str(key) not in repr(vars(worker))  # the key file path; the launch tests cover the key

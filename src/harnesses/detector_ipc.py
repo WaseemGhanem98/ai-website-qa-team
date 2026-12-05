@@ -28,7 +28,7 @@ class DetectorConfig(Strict):
     """Everything the sandboxed detector is told. It names no credential and no host path."""
 
     job: str = Field(pattern=r"^[0-9a-f]{32}$")
-    run: str = Field(min_length=1, max_length=64)
+    run: str = Field(min_length=1, max_length=128)  # policy_db identifiers
     attempt: int = Field(ge=1)
     token: str = Field(pattern=r"^[0-9a-f]{64}$")
     origin: str = Field(max_length=200)

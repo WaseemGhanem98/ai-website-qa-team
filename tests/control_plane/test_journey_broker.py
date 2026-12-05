@@ -6,9 +6,14 @@ run's ledger before sending it and settles it after. The worker only asks for th
 turn or for one named control. The provider here is an httpx.MockTransport.
 """
 
+import asyncio
 import json
+import shutil
 import sqlite3
+import tempfile
 from contextlib import asynccontextmanager
+from pathlib import Path
+from uuid import UUID
 
 import httpx
 import pytest
@@ -55,7 +60,8 @@ def _responses_reply(payload, name, arguments, number):
                 "id": f"fc_{number}",
                 "call_id": f"call_{number}",
                 "name": name,
-                "arguments": json.dumps(arguments),
+                # A string is sent as the model wrote it, malformed or not.
+                "arguments": arguments if isinstance(arguments, str) else json.dumps(arguments),
             }
         ],
         "usage": {"input_tokens": 900, "output_tokens": 20},
@@ -63,7 +69,9 @@ def _responses_reply(payload, name, arguments, number):
 
 
 @asynccontextmanager
-async def journey_broker(tmp_path, journey, replies, *, job_cap=10**6, on_send=None):
+async def journey_broker(
+    tmp_path, journey, replies, *, job_cap=10**6, on_send=None, delay=0.0, seconds=60
+):
     tmp_path.mkdir(parents=True, exist_ok=True)
     store = Store(str(tmp_path / "queue.sqlite3"))
     job = store.create(JobRequest(target_url=ORIGIN, authorized=True, journey=journey))
@@ -75,9 +83,11 @@ async def journey_broker(tmp_path, journey, replies, *, job_cap=10**6, on_send=N
     sent: list[dict] = []
     headers: list[str] = []
 
-    def handle(request):
+    async def handle(request):
         if on_send is not None:
             on_send(ledger, account, len(sent) + 1)
+        if delay:
+            await asyncio.sleep(delay)  # a provider that has not answered yet
         payload = json.loads(request.content)
         sent.append(payload)
         headers.append(request.headers["authorization"])
@@ -97,11 +107,16 @@ async def journey_broker(tmp_path, journey, replies, *, job_cap=10**6, on_send=N
         journey=evaluation_journey(journey),
         browser=browser,
         model=BudgetedModel(model, ledger, account, model.rate_card),
-        seconds=60,
+        seconds=seconds,
         cost_limit_microusd=job_cap,
     )
-    async with broker.listen(tmp_path / "ipc") as endpoint:
-        yield endpoint, broker, browser, ledger, account, sent, headers
+    # A short directory: pytest's tmp_path can exceed the 104-byte AF_UNIX path limit.
+    sockets = Path(tempfile.mkdtemp(prefix="qa-jb-"))
+    try:
+        async with broker.listen(sockets / "ipc") as endpoint:
+            yield endpoint, broker, browser, ledger, account, sent, headers
+    finally:
+        shutil.rmtree(sockets, ignore_errors=True)
 
 
 def _holds(ledger, account):
@@ -212,7 +227,7 @@ async def test_a_control_of_another_journey_is_refused_in_a_reply_and_in_a_reque
         assert await send(endpoint) == {"error": "denied"}
         assert await send(endpoint, seq=2) == {"error": "denied"}
     assert len(sent) == 1 and browser.calls == []
-    assert broker.failure == "invalid_reply"
+    assert broker.failure == "browser_action_denied"
 
     # The worker asking for a Cart control during Login is refused without a browser action.
     async with journey_broker(
@@ -256,7 +271,7 @@ async def test_the_broker_closes_the_actions_at_the_journeys_limit_and_keeps_the
     assert len(browser.calls) == 14 and len(sent) == 15
     assert all({tool["name"] for tool in payload["tools"]} >= {"activate"} for payload in sent[:14])
     assert {tool["name"] for tool in sent[14]["tools"]} == {"report"}
-    assert broker.failure == "invalid_reply"
+    assert broker.failure == "action_budget_exhausted"  # the in-process harness's code
 
 
 async def test_a_spent_share_is_refused_before_anything_is_reserved_or_sent(tmp_path):
@@ -287,3 +302,174 @@ async def test_a_report_citing_no_activated_control_is_diagnosed_after_the_worke
     assert broker.failure is None
     assert broker.failure_code() == "invalid_report_evidence"
     assert RESERVATION == 42_240
+
+
+# --- the same failure codes as the in-process harness ----------------------------------
+
+SEARCH = ("activate", {"control": "search_mug"})
+PARITY = [
+    pytest.param("search", [], ("activate", "{not json"), "malformed_tool_arguments", id="json"),
+    pytest.param("search", [], ("activate", "[]"), "malformed_tool_arguments", id="not-object"),
+    pytest.param("search", [], ("navigate", {}), "unknown_tool", id="unknown-tool"),
+    pytest.param(
+        "login",
+        [],
+        ("activate", {"control": "add_ceramic_mug"}),
+        "browser_action_denied",
+        id="foreign-control",
+    ),
+    pytest.param(
+        "search",
+        [],
+        ("activate", {"control": "search_mug", "extra": 1}),
+        "browser_action_denied",
+        id="extra-argument",
+    ),
+    pytest.param("search", [], ("observe", {"x": 1}), "browser_action_denied", id="observe-args"),
+    pytest.param("search", [SEARCH] * 14, SEARCH, "action_budget_exhausted", id="action-limit"),
+]
+
+
+async def _in_process_code(tmp_path, journey, replies):
+    """The in-process live harness (live_shop's), driven by the same replies."""
+    from src.harnesses.agent import AgentHarness
+    from src.harnesses.contracts import Assignment, HarnessError, Limits, ModelCall, Pricing
+
+    class Scripted:
+        pricing = Pricing(
+            max_input_tokens=32_000,
+            max_output_tokens=2_048,
+            input_microusd_per_token=0,
+            output_microusd_per_token=0,
+        )
+
+        def __init__(self):
+            self.turn = 0
+
+        async def call(self, system, history, tools):
+            name, arguments = replies[self.turn]
+            self.turn += 1
+            text = arguments if isinstance(arguments, str) else json.dumps(arguments)
+            return ModelCall(name=name, arguments=text, input_tokens=900, output_tokens=20)
+
+    @asynccontextmanager
+    async def browser(_assignment):
+        yield FakeBrowser()
+
+    plan = evaluation_journey(journey)
+    harness = AgentHarness(
+        model=Scripted(),
+        browser=browser,
+        origin=ORIGIN,
+        controls=plan.controls,
+        limits=Limits(turns=plan.max_turns, actions=plan.max_actions),
+        trace_root=tmp_path,
+    )
+    assignment = Assignment(
+        job_id=UUID(int=1), attempt=1, origin=ORIGIN, objective=plan.objective, timeout_seconds=60
+    )
+    with pytest.raises(HarnessError) as error:
+        await harness.run(assignment)
+    return str(error.value)
+
+
+@pytest.mark.parametrize(("journey", "before", "bad", "code"), PARITY)
+async def test_a_refused_reply_gets_the_in_process_harness_code(
+    tmp_path, journey, before, bad, code
+):
+    # journey_failures must stay comparable with the earlier, in-process studies.
+    assert await _in_process_code(tmp_path / "in-process", journey, [*before, bad]) == code
+    async with journey_broker(tmp_path / "broker", journey, [*before, bad]) as (
+        endpoint,
+        broker,
+        browser,
+        *_,
+    ):
+        seq = 0
+        for _, arguments in before:
+            seq += 1
+            assert "result" in await send(endpoint, seq=seq)
+            seq += 1
+            control = arguments["control"]
+            assert "result" in await send(endpoint, seq=seq, op="activate", control=control)
+        assert await send(endpoint, seq=seq + 1) == {"error": "denied"}
+        assert await send(endpoint, seq=seq + 2) == {"error": "denied"}
+    assert len(browser.calls) == len(before)
+    assert broker.failure == broker.failure_code() == code
+
+
+# --- the broker's own deadline, a provider timeout and a lost lease ----------------------
+
+
+async def _send_raw(endpoint, **changes):
+    message = endpoint.request(1, "model") | changes
+    reader, writer = await asyncio.open_unix_connection(endpoint.path)
+    try:
+        writer.write(json.dumps(message).encode() + b"\n")
+        await writer.drain()
+        return await reader.readline()
+    finally:
+        writer.close()
+
+
+async def test_the_attempt_deadline_during_a_call_fails_the_attempt_and_keeps_the_hold(tmp_path):
+    async with journey_broker(tmp_path, "search", [SEARCH], delay=5, seconds=0.5) as (
+        endpoint,
+        broker,
+        browser,
+        ledger,
+        account,
+        *_,
+    ):
+        assert await _send_raw(endpoint) == b""  # the deadline closes the connection
+        assert broker.closed
+        assert await send(endpoint, seq=2) == {"error": "denied"}
+    # The request may have reached the provider: its hold stays uncertain, never released.
+    assert _holds(ledger, account) == ["uncertain"]
+    assert broker.failure == broker.failure_code() == "attempt_deadline_exceeded"
+    assert browser.calls == []
+
+
+async def test_a_provider_timeout_keeps_the_hold_uncertain_and_closes_the_broker(tmp_path):
+    async with journey_broker(tmp_path, "search", [SEARCH, SEARCH], delay=5) as (
+        endpoint,
+        broker,
+        browser,
+        ledger,
+        account,
+        sent,
+        _,
+    ):
+        broker.call_timeout = 0.2
+        assert await send(endpoint) == {"error": "provider_timeout"}
+        assert broker.closed
+        assert await send(endpoint, seq=2) == {"error": "denied"}
+    assert _holds(ledger, account) == ["uncertain"]
+    assert broker.failure == "provider_timeout"
+    assert browser.calls == []
+
+
+async def test_a_lease_lost_during_a_call_settles_the_hold_and_takes_no_action(tmp_path):
+    def lose_lease(_ledger, _account, _number):
+        # The supervisor gave the attempt up while the provider was answering.
+        with sqlite3.connect(tmp_path / "queue.sqlite3") as db:
+            db.execute("UPDATE attempts SET lease_until = 0")
+
+    async with journey_broker(tmp_path, "search", [SEARCH, SEARCH], on_send=lose_lease) as (
+        endpoint,
+        broker,
+        browser,
+        ledger,
+        account,
+        sent,
+        _,
+    ):
+        assert await send(endpoint) == {"error": "denied"}
+        assert await send(endpoint, seq=2, op="activate", control="search_mug") == {
+            "error": "denied"
+        }
+        assert await send(endpoint, seq=2) == {"error": "denied"}
+    assert len(sent) == 1
+    assert _holds(ledger, account) == ["settled"]
+    assert broker.failure == "attempt_inactive"
+    assert browser.calls == []

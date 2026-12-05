@@ -216,7 +216,6 @@ def test_a_paid_isolated_run_gives_its_workers_a_broker_and_never_the_key_file(
     from src.control_plane.isolated_team import IsolatedEvaluationWorker
     from src.control_plane.store import Store
     from src.evaluation.model_session import Isolated
-    from tests.harnesses.test_live_model import KEY
 
     captured, key = _paid(tmp_path, monkeypatch, "--isolated")
     assert (captured["isolated"], captured["live"]) == (True, True)
@@ -232,7 +231,7 @@ def test_a_paid_isolated_run_gives_its_workers_a_broker_and_never_the_key_file(
     )
     assert isinstance(worker, IsolatedEvaluationWorker)
     assert worker.config == {}
-    assert str(key) not in repr(vars(worker)) and KEY not in repr(vars(worker))
+    assert str(key) not in repr(vars(worker))  # the key file path; the launch tests cover the key
 
 
 def test_without_isolated_a_paid_run_keeps_the_process_worker(tmp_path, monkeypatch):

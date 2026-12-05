@@ -55,7 +55,7 @@ How a job moves through it:
 
 1. **Submit.** An operator submits a job. The API accepts only the loopback benchmark and stores it as PENDING.
 2. **Claim.** The supervisor claims it in one SQLite transaction and opens a leased attempt. A run splits into specialists, one journey each (Login, Search, Cart).
-3. **Budget.** Before any paid call, the ledger reserves a hold against the job cap and the run cap, bound to the live attempt. Anything over budget or out of scope escalates to a human.
+3. **Budget.** Before any paid call, the ledger reserves a hold against the job cap and the run cap. On the Codex and isolated Cart paths the hold is bound to the live attempt. On the isolated evaluation path (`--isolated`) the run's ledger is a separate file, so the broker checks the lease itself before and after each call (ADR-013). Anything over budget or out of scope escalates to a human.
 4. **Propose.** A worker explores: the scripted detector, the AI model team or the Codex CLI. All three share one contract, and none has authority.
 5. **Act.** Every page action goes through the scoped browser gateway: loopback only, named controls, secrets by reference. Each action is recorded as evidence.
 6. **Think.** Codex reaches the model only through the key broker, with a per-attempt bearer. The isolated Cart path uses the same pattern with a mock-only broker. The model study worker reads the key itself unless run with `--isolated` (Round 3 task E4, Linux only). Then each journey's detector runs under bubblewrap with no key, and a live broker in the supervisor reserves each call before sending it.

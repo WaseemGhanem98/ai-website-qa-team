@@ -2929,3 +2929,36 @@ So claim evidence taken right after Enter could show the page from before the su
 **Decisions left to Elad.** The isolated evaluation uses the ledger's job and run caps without a `ModelRunApproval`, as the in-process evaluation does: the approval policy allows at most 4 requests, and a journey needs up to 16. The run's ledger is its own file, so the holds are not fenced to the job store's attempt lease; the broker checks the lease itself before and after each call. The broker's per-call timeout is 16 s. No paid isolated run has been made.
 
 **Human review.** None yet.
+
+### Review fixes on #128 (2026-12-05)
+
+**Specification.** An independent adversarial review of #128 found no key leak, no unmetered call and no IPC escalation, and accepted both decisions above. It asked for eight fixes. First, `origin/main` was merged in. That brought #125 (the container now runs with `--init --pids-limit 2048`) and #122. This log kept every entry, main's first.
+
+**Changes.**
+- The reaper fixture and the one-shop dry run in `tests/integration/test_isolated_model_eval.py` are gone; the host now has an init process. The isolated dry run again uses the public two-shop manifest. It has every assertion of the in-process dry run: the clean shop, the false alarm the gate drops, `clean_with_verified_false_positive`, `paired_seeded`, and no scenario ids printed.
+- The broker's reply checks now follow the in-process harness's order and codes (`src/harnesses/agent.py`):
+  - `malformed_tool_arguments` for unparsable or non-object arguments;
+  - `unknown_tool`;
+  - `browser_action_denied` for a control not offered or extra arguments;
+  - `action_budget_exhausted`, then `model_turn_budget_exhausted`, at the limits.
+  The turn code can't be reached under the validated limits (actions are always fewer than turns), on either path.
+- `DetectorConfig.run` allows 128 characters, as `policy_db` identifiers do.
+- When the broker's own attempt deadline fires, even mid-call, it records `attempt_deadline_exceeded` and closes.
+- `test_journey_broker.py` binds its socket in a short `mkdtemp` directory, not `tmp_path`.
+- Two assertions that could not fail were dropped: they checked that the key text was absent from a model whose repr never shows it. The launch and probe tests cover the key.
+- `docs/ARCHITECTURE.md` now says which paths bind holds to the attempt. ADR-013 in `docs/DECISIONS.md` records the two decisions.
+
+**Red.** `uv run pytest -q --basetemp /tmp/e4r tests/control_plane/test_journey_broker.py tests/control_plane/test_isolated_journey.py tests/evaluation/test_model_session.py tests/evaluation/test_run_model_eval.py`: 11 failed, 62 passed.
+- Seven `test_a_refused_reply_gets_the_in_process_harness_code` cases failed on the broker side, e.g. `broker_failed` where the harness gives `malformed_tool_arguments`. The in-process side already gave the expected code in each case.
+- The two updated tests failed: `test_a_control_of_another_journey_is_refused_in_a_reply_and_in_a_request` and `test_the_broker_closes_the_actions_at_the_journeys_limit_and_keeps_the_report`.
+- `test_the_attempt_deadline_during_a_call_fails_the_attempt_and_keeps_the_hold` failed: no failure was recorded.
+- `test_the_detector_config_takes_any_run_id_the_policy_store_allows[128-True]` failed.
+
+The new tests for a provider timeout and a lost lease, with a separate ledger, passed at once. They pin behavior that was already right: an uncertain hold, a closed broker and a denial for the timeout; a settled hold, `attempt_inactive`, no browser action and a denial for the lost lease.
+
+**Green.** The same files plus the broker, transport and isolated-worker tests: 114 passed, 8 skipped.
+- Linux container on main's settings, the focused isolated and broker set: 115 passed, 2 skipped (the macOS-only peer-credential cases). That includes the two-shop `--dry-run --isolated`.
+- `tests/integration/test_isolated_model_eval.py` alone passed two more runs.
+- macOS: `uv run pytest -q --basetemp /tmp/e4f` gave 952 passed, 72 skipped, 1 xfailed; `ruff check`, `ruff format --check` and `mypy` passed.
+
+**Human review.** None yet.

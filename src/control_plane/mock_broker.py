@@ -167,7 +167,11 @@ class AttemptBroker:
                         response = await self._dispatch(request)
                 writer.write(json.dumps(response).encode() + b"\n")
                 await writer.drain()
-        except (OSError, TimeoutError):
+        except TimeoutError:
+            # The attempt's own deadline, possibly mid-call: a sent request's hold stays
+            # uncertain, and nothing more is served.
+            self._fail("attempt_deadline_exceeded")
+        except OSError:
             pass
         finally:
             writer.close()
@@ -265,30 +269,41 @@ class AttemptBroker:
         return self._blocked_value is not None and self._blocked_value in text
 
     def _validated_reply(self, reply: ModelCall) -> ModelCall:
-        arguments = json.loads(reply.arguments, object_pairs_hook=_unique_keys)
+        # The in-process harness's checks, in its order and with its codes (agent.py), so an
+        # isolated study's journey_failures read like the earlier studies'.
+        try:
+            arguments = json.loads(reply.arguments, object_pairs_hook=_unique_keys)
+        except (ValueError, RecursionError):
+            raise HarnessError("malformed_tool_arguments") from None
         if not isinstance(arguments, dict):
-            raise HarnessError("invalid_reply")
-        if reply.name in {"observe", "activate"} and self._actions_open():
+            raise HarnessError("malformed_tool_arguments")
+        if reply.name in {"observe", "activate"}:
+            if len(self.steps) >= self.max_actions:
+                raise HarnessError("action_budget_exhausted")
+            if self.turn >= self.max_turns:
+                raise HarnessError("model_turn_budget_exhausted")
             control = arguments.get("control")
             if reply.name == "observe" and arguments == {}:
                 return reply.model_copy(update={"arguments": "{}"})
             if (
                 reply.name == "activate"
                 and set(arguments) == {"control"}
+                and isinstance(control, str)
                 and control in self.controls
             ):
                 return reply.model_copy(update={"arguments": json.dumps({"control": control})})
-        elif reply.name in {"report", "report_assertion"}:
-            report, assertion = parse_report(reply.name, arguments, self.journey.assertions)
-            # Only the public Cart assertion is ever offered, and only about the mug.
-            if assertion is None or assertion.item == "Ceramic Mug":
-                canonical = (
-                    report.model_dump(mode="json")
-                    if assertion is None
-                    else assertion.model_dump(mode="json")
-                    | {"evidence_action": report.evidence_action}
-                )
-                return reply.model_copy(update={"arguments": json.dumps(canonical)})
+            raise HarnessError("browser_action_denied")
+        if reply.name not in {"report", "report_assertion"}:
+            raise HarnessError("unknown_tool")
+        report, assertion = parse_report(reply.name, arguments, self.journey.assertions)
+        # Only the public Cart assertion is ever offered, and only about the mug.
+        if assertion is None or assertion.item == "Ceramic Mug":
+            canonical = (
+                report.model_dump(mode="json")
+                if assertion is None
+                else assertion.model_dump(mode="json") | {"evidence_action": report.evidence_action}
+            )
+            return reply.model_copy(update={"arguments": json.dumps(canonical)})
         raise HarnessError("invalid_reply")
 
     async def _browser(self, request: _Request) -> JsonObject:

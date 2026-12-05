@@ -1,6 +1,7 @@
 """Each isolated journey's plan, controls and limits come from trusted code, never the worker."""
 
 import pytest
+from pydantic import ValidationError
 
 from benchmark.shop.controls import SHOP_CONTROLS
 from src.control_plane.isolated_journey import (
@@ -12,7 +13,7 @@ from src.control_plane.isolated_journey import (
 )
 from src.control_plane.models import JobRequest
 from src.control_plane.store import Store
-from src.harnesses.detector_ipc import CART_ASSERTION, CART_OBJECTIVE, MAX_TURNS
+from src.harnesses.detector_ipc import CART_ASSERTION, CART_OBJECTIVE, MAX_TURNS, DetectorConfig
 from src.harnesses.live_shop import TEST_PLANS, live_factory
 from tests.harnesses.test_live_model import key_file
 
@@ -102,3 +103,28 @@ def test_the_cart_journey_keeps_the_original_isolated_cart_attempt():
     assert spec.controls == ("find_ceramic_mug", "add_ceramic_mug")
     assert spec.assertions == (CART_ASSERTION,)
     assert (spec.max_turns, spec.max_actions, spec.max_seconds) == (MAX_TURNS, MAX_TURNS - 1, 60)
+
+
+@pytest.mark.parametrize(("length", "accepted"), [(128, True), (129, False)])
+def test_the_detector_config_takes_any_run_id_the_policy_store_allows(length, accepted):
+    # policy_db identifiers run to 128 characters; a run named there must reach the detector.
+    fields = {
+        "job": "a" * 32,
+        "run": "r" * length,
+        "attempt": 1,
+        "token": "b" * 64,
+        "origin": ORIGIN,
+        "objective": TEST_PLANS["search"],
+        "controls": tuple(SHOP_CONTROLS["search"]),
+        "assertions": (),
+        "turns": EVALUATION_TURNS,
+        "actions": EVALUATION_ACTIONS,
+        "seconds": 120,
+        "max_input_tokens": 32_000,
+        "max_output_tokens": 2_048,
+    }
+    if accepted:
+        assert DetectorConfig(**fields).run == "r" * length
+    else:
+        with pytest.raises(ValidationError):
+            DetectorConfig(**fields)

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from benchmark.shop.manifest import Manifest, Scenario
+from benchmark.shop.manifest import Scenario
 from scripts import run_model_eval
 from src.control_plane.budget import BudgetLedger
 from src.control_plane.engine import ControlPlane
@@ -27,6 +27,7 @@ from src.evaluation.model_session import JourneyRecord, isolated_worker, model_s
 from src.evaluation.runner import Budget, WorkerAssignment
 from src.harnesses.live_openai import LiveOpenAIModel
 from tests.evaluation.test_run_model_eval import SEEDED as SEEDED_DEFECT
+from tests.evaluation.test_run_model_eval import _manifest
 from tests.harnesses.test_live_model import KEY, key_file
 from tests.integration.test_isolated_eval_worker import (
     CONFIG_FIELDS,
@@ -47,29 +48,10 @@ CLEAN = Scenario(id="clean", defects=())
 RUN_CAP = 2_000_000
 
 
-def _reap_orphans():
-    """In the test container pytest is PID 1, so the sandboxes' and Chromium's orphans become
-    its children and stay zombies, each holding one of the container's 512 process slots.
-    Between tests no subprocess of ours is running, so reaping every exited child is safe.
-    Elsewhere init reaps them and this does nothing."""
-    if os.getpid() != 1:
-        return
-    while True:
-        try:
-            pid, _ = os.waitpid(-1, os.WNOHANG)
-        except ChildProcessError:
-            return
-        if pid == 0:
-            return
-
-
 @pytest.fixture
 def namespace():
-    _reap_orphans()
     if not detector_sandbox_available():
         pytest.skip("host refused required detector namespaces")
-    yield
-    _reap_orphans()
 
 
 def _task(journey, cost):
@@ -257,15 +239,13 @@ async def test_the_sandboxed_detector_sees_no_key_in_its_environment_arguments_f
 
 
 def test_the_isolated_dry_run_scores_both_arms_like_the_in_process_one(namespace, tmp_path, capsys):
-    # One seeded shop, not the public pair: three sandboxed Chromiums at once come close to
-    # the test container's 512-process limit, and there pytest is PID 1 and never reaps the
-    # sandboxes' orphans. Both arms still run every journey, and width three in parallel.
-    manifest = tmp_path / "seeded.json"
-    manifest.write_text(Manifest(version=1, scenarios=(SEEDED,)).model_dump_json())
+    # The in-process dry run's public pair and assertions
+    # (tests/evaluation/test_run_model_eval.py), on the isolated path.
+    out = tmp_path / "out"
     code = run_model_eval.main(
         [
-            str(manifest),
-            str(tmp_path / "out"),
+            str(_manifest(tmp_path)),
+            str(out),
             "--dry-run",
             "--isolated",
             "--seed",
@@ -280,10 +260,22 @@ def test_the_isolated_dry_run_scores_both_arms_like_the_in_process_one(namespace
     assert summary["isolated"] is True
     assert set(summary["arms"]) == {"agents-1", "agents-3"}
     for arm in summary["arms"].values():
-        assert (arm["attempted_trials"], arm["reliable_trials"]) == (1, 1), arm["journey_failures"]
+        assert (arm["attempted_trials"], arm["reliable_trials"]) == (2, 2), arm["journey_failures"]
         assert (arm["detected"], arm["eligible"]) == (1, 1)
+        assert arm["clean_with_verified_false_positive"] == 0
+        # The mock reports a cart bug on both shops: one true, one a false alarm the gate drops.
         assert arm["seeded_journeys"] == {"journeys": 1, "with_candidate": 1}
-        assert arm["unseeded_journeys"] == {"journeys": 2, "with_candidate": 0}
+        assert arm["unseeded_journeys"] == {"journeys": 5, "with_candidate": 1}
         assert arm["per_defect"] == {SEEDED_DEFECT: {"detected": 1, "trials": 1}}
         assert arm["journey_failures"] == {}
         assert arm["cost_microusd"] > 0
+    assert summary["paired_seeded"] == {
+        "both": 1,
+        "only_agents_1": 0,
+        "only_agents_3": 0,
+        "neither": 0,
+    }
+    # Scenario identities stay in trusted memory; claims go only to the private output.
+    assert "public-clean" not in printed and "public-cart" not in printed
+    (claims,) = out.glob("*/claims.json")
+    assert json.loads(claims.read_text())
