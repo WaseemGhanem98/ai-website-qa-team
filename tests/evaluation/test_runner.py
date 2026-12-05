@@ -411,3 +411,28 @@ async def test_rotation_is_recorded_and_changes_the_configuration_fingerprint(tm
     assert runs[True]["rotate_specialists"] is True
     assert "rotate_specialists" not in runs[False]
     assert runs[True]["configuration_sha256"] != runs[False]["configuration_sha256"]
+
+
+async def test_isolation_is_recorded_and_changes_the_configuration_fingerprint(tmp_path):
+    from dataclasses import replace
+
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            return WorkerReceipt(
+                "completed", objectives=task.journeys, reports=(fixture_report(verified=False),)
+            )
+
+        yield execute
+
+    runs = {}
+    for isolated in (False, True):
+        experiment = replace(
+            plan(tmp_path, repetitions=1, arms=Arms(widths=(1,))), isolated=isolated
+        )
+        runs[isolated] = await run_experiment(experiment, prepare, tmp_path / f"out-{isolated}")
+    assert runs[True]["isolated"] is True
+    assert "isolated" not in runs[False]  # the default run's record and fingerprint are unchanged
+    assert runs[True]["configuration_sha256"] != runs[False]["configuration_sha256"]
+    (saved,) = (tmp_path / "out-True").glob("*/run.json")
+    assert json.loads(saved.read_text())["isolated"] is True

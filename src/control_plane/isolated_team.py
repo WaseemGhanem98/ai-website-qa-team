@@ -1,10 +1,17 @@
-"""Operator-composed isolated Cart workers. No default API registration."""
+"""Operator-composed isolated workers. No default API registration.
+
+Each attempt runs a fresh detector under bubblewrap. The detector holds no credential: it
+reaches the model and the browser only through a broker in this, the supervisor's, process.
+The Cart workers run the original isolated Cart attempt with a mock or an external broker.
+`IsolatedEvaluationWorker` runs any of the evaluation's journeys with the live model.
+"""
 
 import json
 import subprocess
 import sys
 import sysconfig
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
@@ -13,19 +20,28 @@ from uuid import UUID
 import httpx
 
 from benchmark.shop.controls import SHOP_CONTROLS
+from benchmark.shop.detector import SECRETS
 from src.browser.gateway import Scope
 from src.browser.tools import GatewayTools, gateway_factory
 from src.control_plane.attempts import Attempt
 from src.control_plane.budget import Account, BudgetLedger
-from src.control_plane.mock_broker import CartAttemptBroker, MockAttemptBroker
+from src.control_plane.isolated_journey import (
+    IsolatedJourney,
+    cart_journey,
+    evaluation_journey,
+)
+from src.control_plane.mock_broker import AttemptBroker, CartAttemptBroker, MockAttemptBroker
 from src.control_plane.model_run import ModelRunApproval
-from src.control_plane.models import Job, Result
+from src.control_plane.models import DetectorLabel, Job, Result
 from src.control_plane.process_worker import ProcessWorker
 from src.control_plane.store import Store
+from src.control_plane.worker_diagnostic import WorkerFailure
 from src.harnesses.brokered_openai_model import BrokeredOpenAIModel
 from src.harnesses.budgeted_model import BudgetedModel
-from src.harnesses.contracts import Assignment
-from src.harnesses.detector_ipc import CART_OBJECTIVE
+from src.harnesses.contracts import Assignment, Pricing
+from src.harnesses.detector_ipc import DetectorConfig, Endpoint
+from src.harnesses.live_openai import LiveOpenAIModel
+from src.harnesses.live_shop import TENANT
 from src.harnesses.team_worker import project_team_result
 
 _RUNTIME = (
@@ -134,7 +150,167 @@ def detector_sandbox_available() -> bool:
         return False
 
 
-class _IsolatedCartWorker(ProcessWorker):
+def project_runtime(destination: Path) -> Path:
+    """Stage only the detector's code. Neither the broker nor the benchmark tree is mounted."""
+    checkout = Path(__file__).resolve().parents[2]
+    for source in _RUNTIME:
+        target = destination / source
+        target.parent.mkdir(parents=True, exist_ok=True)
+        copyfile(checkout / source, target)
+    return destination
+
+
+def detector_config(
+    endpoint: Endpoint, journey: IsolatedJourney, assignment: Assignment, pricing: Pricing
+) -> DetectorConfig:
+    """What the sandboxed detector is told: its endpoint, journey, limits and nothing else."""
+    return DetectorConfig(
+        job=endpoint.job,
+        run=endpoint.run,
+        attempt=endpoint.attempt,
+        token=endpoint.token,
+        origin=assignment.origin,
+        objective=journey.objective,
+        controls=journey.controls,
+        assertions=journey.assertions,
+        turns=journey.max_turns,
+        actions=journey.max_actions,
+        seconds=assignment.timeout_seconds,
+        max_input_tokens=pricing.max_input_tokens,
+        max_output_tokens=pricing.max_output_tokens,
+    )
+
+
+def detector_command(code: Path, config: Path, socket: Path) -> list[str]:
+    """The sandbox plus exactly three capability mounts: code, config and the broker socket."""
+    return [
+        *detector_sandbox_command(),
+        "--ro-bind",
+        str(code),
+        "/app",
+        "--ro-bind",
+        str(config),
+        "/config",
+        "--ro-bind",
+        str(socket),
+        "/broker",
+        detector_python(),
+        "-SP",
+        "-m",
+        "src.harnesses.detector_entry",
+    ]
+
+
+def _record_failure(trace: Path, code: str | None) -> None:
+    """The broker's reason, written by the supervisor where the evaluation looks for it."""
+    if code is None:
+        return
+    trace.parent.mkdir(parents=True, exist_ok=True)
+    with trace.open("x", encoding="utf-8") as record:
+        record.write(json.dumps({"event": "failed", "code": code}) + "\n")
+
+
+class _IsolatedWorker(ProcessWorker):
+    """One sandboxed detector per attempt, driven only through a supervisor-side broker."""
+
+    detector_label: DetectorLabel | None = None
+    _scope_denied = "isolated_scope_denied"
+
+    def __init__(
+        self,
+        name: str,
+        *,
+        store: Store,
+        origin: str,
+        artifacts: Path,
+        secrets: Mapping[str, str] | None = None,
+    ):
+        # The sandbox's entry point takes no process config: nothing here reaches it.
+        super().__init__(
+            name,
+            factory="src.harnesses.detector_entry:main",
+            config={},
+            artifacts=artifacts,
+        )
+        self.store = store
+        self.scope = Scope(origin=origin)
+        self._secrets = dict(secrets or {})
+
+    def _journey(self, task: Job) -> IsolatedJourney:
+        """The journey this worker may run for `task`. Raises for anything out of scope."""
+        raise NotImplementedError
+
+    def _approval(self, attempt: Attempt) -> ModelRunApproval | None:
+        return None
+
+    def _make_broker(
+        self,
+        task: Job,
+        attempt: Attempt,
+        journey: IsolatedJourney,
+        browser: GatewayTools,
+        seconds: float,
+        approval: ModelRunApproval | None,
+    ) -> AttemptBroker:
+        raise NotImplementedError
+
+    def _browser_factory(
+        self, journey: IsolatedJourney
+    ) -> Callable[[Assignment], AbstractAsyncContextManager[GatewayTools]]:
+        return gateway_factory(
+            scope=self.scope,
+            artifacts=self.artifacts,
+            secrets=self._secrets,
+            controls=journey.shop_controls(),
+            isolate_network=True,
+        )
+
+    async def _start_attempt(self, task: Job) -> Result:
+        journey = self._journey(task)
+        (attempt,) = self.store.watch(task.id).attempts
+        if attempt.worker != self.name:
+            raise ValueError(self._scope_denied)
+        approval = self._approval(attempt)
+        assignment = Assignment(
+            job_id=UUID(task.id),
+            attempt=task.attempt,
+            origin=self.scope.origin,
+            objective=journey.objective,
+            timeout_seconds=task.request.timeout_seconds,
+        )
+        trace = self.artifacts / task.id / str(task.attempt) / "agent.jsonl"
+        with TemporaryDirectory(prefix="qa-iso-") as directory:
+            scratch = Path(directory)
+            code = project_runtime(scratch / "code")
+            async with self._browser_factory(journey)(assignment) as browser:
+                broker = self._make_broker(
+                    task, attempt, journey, browser, assignment.timeout_seconds, approval
+                )
+                async with broker.listen(scratch / "socket") as endpoint:
+                    config = scratch / "config"
+                    config.write_text(
+                        detector_config(
+                            endpoint, journey, assignment, broker.model.pricing
+                        ).model_dump_json()
+                    )
+                    try:
+                        await self._run_process(*detector_command(code, config, endpoint.path))
+                    except WorkerFailure:
+                        _record_failure(trace, broker.failure_code())
+                        raise
+            if not broker.completed:
+                _record_failure(trace, broker.failure_code())
+            result = project_team_result(task, broker.attempt_result(trace), self.artifacts)
+        result.detector_label = self.detector_label
+        return result
+
+    async def resume(self, job_id: str) -> None:
+        raise ValueError("isolated_mock_retry_disabled")
+
+
+class _IsolatedCartWorker(_IsolatedWorker):
+    _scope_denied = "isolated_cart_scope_denied"
+
     def __init__(
         self,
         name: str,
@@ -146,29 +322,13 @@ class _IsolatedCartWorker(ProcessWorker):
         artifacts: Path,
         approval_for: Callable[[Attempt], ModelRunApproval] | None,
     ):
-        super().__init__(
-            name,
-            factory="src.harnesses.detector_entry:main",
-            config={},
-            artifacts=artifacts,
-        )
-        self.store = store
+        super().__init__(name, store=store, origin=origin, artifacts=artifacts)
         self.ledger = ledger
         self.account = account
-        self.scope = Scope(origin=origin)
         self._approval_for = approval_for
         self._controls = SHOP_CONTROLS["cart"]
 
-    def _make_broker(
-        self,
-        attempt: Attempt,
-        browser: GatewayTools,
-        seconds: float,
-        approval: ModelRunApproval | None,
-    ) -> CartAttemptBroker:
-        raise NotImplementedError
-
-    async def _start_attempt(self, task: Job) -> Result:
+    def _journey(self, task: Job) -> IsolatedJourney:
         if (
             task.attempt != 1
             or task.id != self.account.job
@@ -177,72 +337,30 @@ class _IsolatedCartWorker(ProcessWorker):
             or task.request.timeout_seconds > 60
         ):
             raise ValueError("isolated_cart_scope_denied")
-        (attempt,) = self.store.watch(task.id).attempts
-        if attempt.worker != self.name:
-            raise ValueError("isolated_cart_scope_denied")
-        approval = self._approval_for(attempt) if self._approval_for else None
-        controls = self._controls
-        browser_factory = gateway_factory(
-            scope=self.scope,
-            artifacts=self.artifacts,
-            secrets={},
-            controls=controls,
-            isolate_network=True,
-        )
-        assignment = Assignment(
-            job_id=UUID(task.id),
-            attempt=task.attempt,
-            origin=self.scope.origin,
-            objective=CART_OBJECTIVE,
-            timeout_seconds=task.request.timeout_seconds,
-        )
-        with TemporaryDirectory(prefix="qa-iso-") as directory:
-            scratch = Path(directory)
-            # Stage only detector code. Neither the broker nor the benchmark tree is mounted.
-            checkout = Path(__file__).resolve().parents[2]
-            projected = scratch / "code"
-            for source in _RUNTIME:
-                destination = projected / source
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                copyfile(checkout / source, destination)
-            async with browser_factory(assignment) as browser:
-                broker = self._make_broker(attempt, browser, assignment.timeout_seconds, approval)
-                async with broker.listen(scratch / "socket") as endpoint:
-                    config = scratch / "config"
-                    config.write_text(
-                        json.dumps(
-                            {
-                                "job": endpoint.job,
-                                "run": endpoint.run,
-                                "attempt": endpoint.attempt,
-                                "token": endpoint.token,
-                                "origin": assignment.origin,
-                                "controls": list(controls),
-                                "seconds": assignment.timeout_seconds,
-                            }
-                        )
-                    )
-                    await self._run_process(
-                        *detector_sandbox_command(),
-                        "--ro-bind",
-                        str(projected),
-                        "/app",
-                        "--ro-bind",
-                        str(config),
-                        "/config",
-                        "--ro-bind",
-                        str(endpoint.path),
-                        "/broker",
-                        detector_python(),
-                        "-SP",
-                        "-m",
-                        "src.harnesses.detector_entry",
-                    )
-            trace = self.artifacts / task.id / str(task.attempt) / "agent.jsonl"
-            return project_team_result(task, broker.attempt_result(trace), self.artifacts)
+        return cart_journey(tuple(self._controls))
 
-    async def resume(self, job_id: str) -> None:
-        raise ValueError("isolated_mock_retry_disabled")
+    def _approval(self, attempt: Attempt) -> ModelRunApproval | None:
+        return self._approval_for(attempt) if self._approval_for else None
+
+    def _make_broker(
+        self,
+        task: Job,
+        attempt: Attempt,
+        journey: IsolatedJourney,
+        browser: GatewayTools,
+        seconds: float,
+        approval: ModelRunApproval | None,
+    ) -> CartAttemptBroker:
+        return self._cart_broker(attempt, browser, seconds, approval)
+
+    def _cart_broker(
+        self,
+        attempt: Attempt,
+        browser: GatewayTools,
+        seconds: float,
+        approval: ModelRunApproval | None,
+    ) -> CartAttemptBroker:
+        raise NotImplementedError
 
 
 class IsolatedCartWorker(_IsolatedCartWorker):
@@ -272,7 +390,7 @@ class IsolatedCartWorker(_IsolatedCartWorker):
         self._transport = transport
         self._credential = credential
 
-    def _make_broker(
+    def _cart_broker(
         self,
         attempt: Attempt,
         browser: GatewayTools,
@@ -322,7 +440,7 @@ class BrokeredCartWorker(_IsolatedCartWorker):
             for name in ("find_ceramic_mug", "add_ceramic_mug", "set_mug_quantity_two")
         }
 
-    def _make_broker(
+    def _cart_broker(
         self,
         attempt: Attempt,
         browser: GatewayTools,
@@ -349,4 +467,73 @@ class BrokeredCartWorker(_IsolatedCartWorker):
                 approval=approval,
                 broker_receipts=self._model.receipts,
             ),
+        )
+
+
+class IsolatedEvaluationWorker(_IsolatedWorker):
+    """One journey of the AI-model evaluation, with the detector under bubblewrap.
+
+    The supervisor holds `model`, which read the provider key in this process. The sandboxed
+    detector gets no key, no key path and no environment: only its code, a config naming its
+    journey and limits, and one socket to the broker. The broker composes each prompt from the
+    journey's test plan, reserves the call in the run's ledger before sending it and settles
+    it after, exactly as the in-process live worker does (`live_shop.live_factory`).
+    """
+
+    detector_label: DetectorLabel | None = "AI model: OpenAI gpt-5.4-mini"
+
+    def __init__(
+        self,
+        *,
+        store: Store,
+        ledger: BudgetLedger,
+        origin: str,
+        artifacts: Path,
+        model: LiveOpenAIModel,
+        job_cap: int,
+        run_cap: int,
+    ):
+        if not 0 < job_cap <= run_cap:
+            raise ValueError("invalid_ai_caps")
+        super().__init__(
+            "isolated-ai-model", store=store, origin=origin, artifacts=artifacts, secrets=SECRETS
+        )
+        self.ledger = ledger
+        self._model = model
+        self._job_cap = job_cap
+        self._run_cap = run_cap
+
+    def _journey(self, task: Job) -> IsolatedJourney:
+        journey = evaluation_journey(task.request.journey)
+        if (
+            task.attempt != 1
+            or task.request.target_url != self.scope.origin
+            or task.request.timeout_seconds > journey.max_seconds
+        ):
+            raise ValueError("isolated_scope_denied")
+        return journey
+
+    def _make_broker(
+        self,
+        task: Job,
+        attempt: Attempt,
+        journey: IsolatedJourney,
+        browser: GatewayTools,
+        seconds: float,
+        approval: ModelRunApproval | None,
+    ) -> AttemptBroker:
+        # The account the in-process live worker uses, so the evaluation reads the same spend.
+        # The run's ledger is its own file, so these holds are not bound to the job store's
+        # attempt lease; the broker checks the lease itself before and after every call.
+        account = Account(TENANT, task.id, f"live-{self._run_cap}")
+        self.ledger.configure(account, job_cap=self._job_cap, run_cap=self._run_cap)
+        return AttemptBroker(
+            store=self.store,
+            account=account,
+            attempt=attempt,
+            journey=journey,
+            browser=browser,
+            model=BudgetedModel(self._model, self.ledger, account, self._model.rate_card),
+            seconds=seconds,
+            cost_limit_microusd=self._job_cap,
         )

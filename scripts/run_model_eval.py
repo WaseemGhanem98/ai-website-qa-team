@@ -20,6 +20,11 @@ A paid run sends requests to OpenAI `gpt-5.4-mini` through the ledger-capped liv
 stops spending at the cap. `--dry-run` replaces the provider with a scripted mock in this
 process and never touches the network.
 
+`--isolated` (Linux with bubblewrap only) runs each journey's detector in a fresh sandbox
+with no key, no key path and no environment. This process alone reads the key and calls the
+model, through a broker that reserves each request in the ledger before sending it. Without
+the flag, a paid run's detector is a child process that reads the key file itself.
+
 Only aggregate counts, public defect names and hashes are printed. Scenario identities stay
 in this process's memory. The trial receipts and `claims.json` under the output directory
 are label-bearing and private: keep them outside the repository and never commit them.
@@ -44,11 +49,14 @@ import httpx
 from benchmark.shop.defects import DEFECTS
 from benchmark.shop.manifest import REPOSITORY, ManifestError, load_manifest, manifest_hash
 from scripts.run_baseline import flake_upper_95
+from src.control_plane.isolated_team import detector_sandbox_available
 from src.control_plane.models import Journey
 from src.evaluation.model_session import (
     JOB_SECONDS,
+    Isolated,
     JourneyRecord,
     WorkerFactory,
+    isolated_worker,
     model_shop,
     process_worker,
 )
@@ -335,6 +343,7 @@ def _analyse(
         "paired_mcnemar_exact_p": mcnemar_exact(
             counts[f"only_agents_{first}"], counts[f"only_agents_{second}"]
         ),
+        **({"isolated": True} if result.get("isolated") else {}),
     }
     return summary, claims
 
@@ -360,7 +369,13 @@ def _cap(text: str) -> int:
 
 
 def experiment(
-    manifest: Path, widths: tuple[int, int], *, repetitions: int, seed: int, live: bool
+    manifest: Path,
+    widths: tuple[int, int],
+    *,
+    repetitions: int,
+    seed: int,
+    live: bool,
+    isolated: bool = False,
 ) -> Experiment:
     """Widths one and three keep the original layout; five and seven rotate specialists."""
     return Experiment(
@@ -376,6 +391,7 @@ def experiment(
         specialize_three=widths == (1, 3),
         rotate_specialists=widths == (5, 7),
         mode="live_model" if live else "offline_fixture",
+        isolated=isolated,
     )
 
 
@@ -387,9 +403,10 @@ async def evaluate(
     seed: int,
     ledger: Path,
     run_cap_microusd: int,
-    worker: WorkerFactory,
+    worker: WorkerFactory | Isolated,
     live: bool,
     widths: tuple[int, int] = WIDTHS,
+    isolated: bool = False,
 ) -> dict[str, object]:
     digest = manifest_hash(manifest)
     scenarios = {s.id: s.defects for s in load_manifest(manifest).scenarios}
@@ -400,7 +417,9 @@ async def evaluate(
         verdicts.append(verdict)
         print(f"trials finished: {len(verdicts)}", file=sys.stderr, flush=True)
 
-    plan = experiment(manifest, widths, repetitions=repetitions, seed=seed, live=live)
+    plan = experiment(
+        manifest, widths, repetitions=repetitions, seed=seed, live=live, isolated=isolated
+    )
     _outside_repository(Path(tempfile.gettempdir()), "scratch_inside_repository")
     with tempfile.TemporaryDirectory(prefix="qa-model-eval-") as directory:
         scratch = _outside_repository(Path(directory), "scratch_inside_repository")
@@ -434,7 +453,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--run-cap-usd", default="1.00")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--widths", choices=list(WIDTH_PAIRS), default="1,3")
+    parser.add_argument(
+        "--isolated",
+        action="store_true",
+        help="run each detector under bubblewrap with no key; the key stays in this process",
+    )
     args = parser.parse_args(argv)
+    # Refuse before anything is written: the isolated path never falls back to a keyed child.
+    if args.isolated and not detector_sandbox_available():
+        raise SystemExit("isolated_sandbox_unavailable")
     output = _outside_repository(args.output, "output_inside_repository")
     cap = _cap(args.run_cap_usd)
     try:
@@ -448,16 +475,26 @@ def main(argv: Sequence[str] | None = None) -> int:
             key.write_text("sk-mock-dry-run-not-a-real-key-000000\n")
             key.chmod(0o600)
             ledger = Path(dry) / "ledger.sqlite3"
-            worker = _mock_worker(key)
+            worker: WorkerFactory | Isolated = (
+                isolated_worker(LiveOpenAIModel(key, transport=_mock_provider()))
+                if args.isolated
+                else _mock_worker(key)
+            )
         else:
             if args.key_file is None or not args.key_file.expanduser().is_file():
                 raise SystemExit("key_file_missing")
             if args.ledger is None:
                 raise SystemExit("ledger_required")
             # Refuse a missing, shared or malformed key file before any trial starts.
-            LiveOpenAIModel(args.key_file.expanduser().resolve())
+            model = LiveOpenAIModel(args.key_file.expanduser().resolve())
             ledger = _outside_repository(args.ledger, "ledger_inside_repository")
-            worker = process_worker(args.key_file.expanduser().resolve())
+            # Isolated: this process's model is the only holder of the key. Otherwise each
+            # journey's child process is given the key file's path and reads it itself.
+            worker = (
+                isolated_worker(model)
+                if args.isolated
+                else process_worker(args.key_file.expanduser().resolve())
+            )
         try:
             summary = asyncio.run(
                 evaluate(
@@ -470,6 +507,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     worker=worker,
                     live=not args.dry_run,
                     widths=WIDTH_PAIRS[args.widths],
+                    isolated=args.isolated,
                 )
             )
         except Exception as error:

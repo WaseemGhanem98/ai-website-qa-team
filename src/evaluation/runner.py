@@ -105,6 +105,9 @@ class Experiment:
     # width keeps every journey per worker. Duplicate findings count once (the scorer
     # deduplicates by oracle).
     rotate_specialists: bool = False
+    # The model's detector ran under bubblewrap, behind a supervisor-side broker that alone
+    # held the key. Recorded, and part of the fingerprint, only when set.
+    isolated: bool = False
 
     def journeys_for(self, slot: int, width: int) -> tuple[Journey, ...]:
         if self.specialize_three and width == 3:
@@ -464,6 +467,7 @@ async def run_experiment(
                 "configuration": dict(experiment.configuration),
                 **({"specialize_three": True} if experiment.specialize_three else {}),
                 **({"rotate_specialists": True} if experiment.rotate_specialists else {}),
+                **({"isolated": True} if experiment.isolated else {}),
             },
             sort_keys=True,
             separators=(",", ":"),
@@ -489,6 +493,7 @@ async def run_experiment(
         "conditions": [arm for arm, _, _ in experiment.arms.conditions()],
         **({"specialize_three": True} if experiment.specialize_three else {}),
         **({"rotate_specialists": True} if experiment.rotate_specialists else {}),
+        **({"isolated": True} if experiment.isolated else {}),
     }
     _write(output / "run.json", metadata)
     randomizer = random.Random(experiment.seed)
