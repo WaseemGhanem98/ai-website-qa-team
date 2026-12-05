@@ -3,7 +3,6 @@ import asyncio
 from fastapi.testclient import TestClient
 
 from benchmark.shop.app import create_shop
-from src.api.app import create_app
 from src.control_plane.attempts import Outcome
 from src.control_plane.engine import ControlPlane
 from src.control_plane.models import JobRequest, State
@@ -71,6 +70,9 @@ async def test_specialist_batch_keeps_cart_result_when_search_crashes_and_login_
 
 
 def test_public_resume_is_capped_at_two_total_attempts(tmp_path):
+    # The worker subprocess imports this module on a read-only checkout.
+    from src.api.app import create_app
+
     db = str(tmp_path / "jobs.db")
     with TestClient(create_app(db, auto_dispatch=False)) as client:
         job = client.post(
