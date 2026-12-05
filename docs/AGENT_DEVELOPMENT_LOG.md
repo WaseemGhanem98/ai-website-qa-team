@@ -3141,9 +3141,11 @@ M6 was run twice. The first version of the mutant left the probe raising `NameEr
 - **The submit race** recorded in the #122 review applies to the Cart decoys' Update click too. All 26 real-browser Cart claims were `not_reproduced` on macOS.
 - **Snapshot quoting.** The query probe reads back the 17 quoted forms in `ODD_QUERIES`. Other forms Playwright may quote are untested; a value the probe can't read back is `unexpected_page`, or a mismatch on a canonical query.
 
-**Merging main.** Main moved twice while the suite ran: first to `a5df9e8` (#125), then to `4a5f771` (#122 itself). Both merges conflicted only in this log. Each time main's entries stay first and this entry stays last. Committing this entry also showed a slip: a text replacement meant for it had changed one line of an older entry (2026-11-22). That line is restored, and the log is now main's text plus this entry.
+**Merging main.** Main moved four times while the suite ran, and was merged each time: `a5df9e8` (#125), `4a5f771` (#122 itself), `525f11b` (#126 and #127) and `e25fedb` (#128). The first two merges conflicted only in this log, and the last two were clean. Main's entries stay first and this entry stays last. Committing this entry also showed a slip: a text replacement meant for it had changed one line of an older entry (2026-11-22). That line is restored, and the log is main's text plus this entry.
 
-**Checks** (macOS, Python 3.12), on the tree with `4a5f771` merged:
-CHECKS_HERE
+**Checks** (macOS, Python 3.12), on the tree with `e25fedb` merged:
+- `uv run pytest -q --basetemp /tmp/qa-dec` gave 1169 passed, 72 skipped and 1 xfailed, in 11 min 40 s.
+- `uv run ruff check .` was clean, `uv run ruff format --check .` reported 270 files already formatted, and `uv run mypy` found no issues in 93 source files.
+- Earlier full runs, each green: 1089 passed before any merge, and 1092 passed with `a5df9e8` and again with `4a5f771` merged, each with 66 skipped and 1 xfailed.
 
 **Human review.** None yet.
