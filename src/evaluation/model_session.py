@@ -10,6 +10,10 @@ share has left, so a width-one worker and three specialists spend from the same 
 total. Spend comes from the ledger, not from the model's own result, so failed and
 unanswered calls are counted too.
 
+`process_worker` runs the detector in a child process that reads the key file itself.
+`isolated_worker` runs it under bubblewrap with no key at all: the model adapter stays in
+this process, behind a broker that reserves each call before sending it (Linux only).
+
 The trusted evaluator alone gets `log`: one record per journey, including the model's
 claims, for the trusted-side analysis. Records carry no scenario identity; the caller joins
 them to the scenario through the trial id. Keep anything written from them out of the
@@ -34,10 +38,12 @@ from src.browser.gateway import Scope
 from src.control_plane.budget import Account, BudgetLedger
 from src.control_plane.engine import ControlPlane, Worker
 from src.control_plane.evidence import read_attempt_actions
+from src.control_plane.isolated_team import IsolatedEvaluationWorker
 from src.control_plane.models import Job, JobRequest, Journey, State
 from src.control_plane.process_worker import ProcessWorker
 from src.control_plane.store import Store
 from src.evaluation.runner import Executor, Prepare, WorkerAssignment, WorkerReceipt
+from src.harnesses.live_openai import LiveOpenAIModel
 from src.harnesses.live_shop import TENANT
 from src.verification.gate import Gate
 from src.verification.service import ReportStore, VerificationService
@@ -68,6 +74,36 @@ class JourneyRecord:
     requests: int
 
 
+@dataclass(frozen=True)
+class Isolated:
+    """A factory for the isolated path. Its worker is bound to the worker's own job store,
+    which its broker checks before and after every call and action:
+    (store, origin, artifacts, ledger, job cap, run cap) -> a worker for one journey's job."""
+
+    build: Callable[[Store, str, Path, str, int, int], Worker]
+
+
+def isolated_worker(model: LiveOpenAIModel) -> Isolated:
+    """The isolated worker: the detector runs under bubblewrap with no key, no key path and
+    no environment. Only `model`, built in this supervisor process, holds the key, and the
+    broker reserves each of its calls in the run's ledger before sending it. Linux only."""
+
+    def build(
+        store: Store, origin: str, artifacts: Path, ledger: str, job_cap: int, run_cap: int
+    ) -> Worker:
+        return IsolatedEvaluationWorker(
+            store=store,
+            ledger=BudgetLedger(ledger),
+            origin=origin,
+            artifacts=artifacts,
+            model=model,
+            job_cap=job_cap,
+            run_cap=run_cap,
+        )
+
+    return Isolated(build)
+
+
 def process_worker(key_file: Path) -> WorkerFactory:
     """The paid worker: a child process that reads the key file itself."""
 
@@ -94,7 +130,7 @@ def model_shop(
     *,
     ledger: Path,
     run_cap_microusd: int,
-    worker: WorkerFactory,
+    worker: WorkerFactory | Isolated,
     log: list[JourneyRecord],
 ) -> Prepare:
     if run_cap_microusd <= 0:
@@ -122,7 +158,7 @@ async def _run(
     root: Path,
     ledger_path: Path,
     run_cap: int,
-    worker: WorkerFactory,
+    worker: WorkerFactory | Isolated,
     log: list[JourneyRecord],
 ) -> WorkerReceipt:
     ledger = BudgetLedger(str(ledger_path))
@@ -218,7 +254,7 @@ async def _run(
 
 async def _journey(
     store: Store,
-    worker: WorkerFactory,
+    worker: WorkerFactory | Isolated,
     journey: Journey,
     target: str,
     artifacts: Path,
@@ -232,8 +268,13 @@ async def _journey(
         JobRequest(target_url=target, authorized=True, journey=journey, timeout_seconds=JOB_SECONDS)
     )
     # With nothing left, a cap of one micro-USD lets the ledger refuse the first call.
+    cap = max(1, min(left, run_cap))
     plane = ControlPlane(store)
-    plane.register(worker(target, artifacts, ledger, max(1, min(left, run_cap)), run_cap))
+    plane.register(
+        worker.build(store, target, artifacts, ledger, cap, run_cap)
+        if isinstance(worker, Isolated)
+        else worker(target, artifacts, ledger, cap, run_cap)
+    )
     finished = await plane.process_one()
     if finished is None or finished.id != job.id:
         raise RuntimeError("model_job_lost")

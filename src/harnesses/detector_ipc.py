@@ -5,12 +5,42 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.harnesses.contracts import HarnessError, JsonObject, ModelCall, Observation, Pricing
+from pydantic import Field
+
+from src.harnesses.contracts import (
+    HarnessError,
+    JsonObject,
+    ModelCall,
+    Observation,
+    Pricing,
+    Strict,
+)
 
 CART_ASSERTION = "cart.line_quantity_total"
 CART_OBJECTIVE = "Exercise the cart and inspect totals and quantities."
 MAX_TURNS = 4
+# The most turns any isolated journey may take: the AI-model evaluation's sixteen.
+MAX_ISOLATED_TURNS = 16
 MAX_FRAME = 8192
+
+
+class DetectorConfig(Strict):
+    """Everything the sandboxed detector is told. It names no credential and no host path."""
+
+    job: str = Field(pattern=r"^[0-9a-f]{32}$")
+    run: str = Field(min_length=1, max_length=64)
+    attempt: int = Field(ge=1)
+    token: str = Field(pattern=r"^[0-9a-f]{64}$")
+    origin: str = Field(max_length=200)
+    objective: str = Field(min_length=1, max_length=500)
+    controls: tuple[str, ...] = Field(min_length=1, max_length=16)
+    assertions: tuple[str, ...] = Field(max_length=4)
+    turns: int = Field(ge=1, le=MAX_ISOLATED_TURNS)
+    actions: int = Field(ge=1, le=MAX_ISOLATED_TURNS - 1)
+    seconds: float = Field(gt=0, le=120)
+    # The trusted model's bounds, so the detector accepts what the broker accepted.
+    max_input_tokens: int = Field(gt=0)
+    max_output_tokens: int = Field(gt=0)
 
 
 @dataclass(frozen=True)
@@ -34,17 +64,18 @@ class Endpoint:
 
 
 class DetectorIPC:
-    # This side cannot charge or call a provider. Trusted pricing is applied at the broker.
-    pricing = Pricing(
-        max_input_tokens=400_000,
-        max_output_tokens=512,
-        input_microusd_per_token=0,
-        output_microusd_per_token=0,
-    )
-
-    def __init__(self, endpoint: Endpoint):
+    def __init__(
+        self, endpoint: Endpoint, *, max_input_tokens: int = 400_000, max_output_tokens: int = 512
+    ):
         self.endpoint = endpoint
         self.seq = 0
+        # This side cannot charge or call a provider. Trusted pricing is applied at the broker.
+        self.pricing = Pricing(
+            max_input_tokens=max_input_tokens,
+            max_output_tokens=max_output_tokens,
+            input_microusd_per_token=0,
+            output_microusd_per_token=0,
+        )
 
     async def _request(self, op: str, control: str | None = None) -> object:
         self.seq += 1

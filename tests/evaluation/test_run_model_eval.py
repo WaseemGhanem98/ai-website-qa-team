@@ -180,3 +180,79 @@ def test_every_wide_worker_gets_a_whole_journeys_ceilings_and_the_trial_keeps_it
         assert wide.budget.seconds == run_model_eval.BUDGET.seconds
     narrow = run_model_eval.experiment(manifest, (1, 3), repetitions=1, seed=5, live=False)
     assert narrow.budget == run_model_eval.BUDGET
+
+
+def test_isolated_mode_is_refused_where_bubblewrap_cannot_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(run_model_eval, "detector_sandbox_available", lambda: False)
+    with pytest.raises(SystemExit, match="isolated_sandbox_unavailable"):
+        run_model_eval.main(
+            [str(_manifest(tmp_path)), str(tmp_path / "out"), "--dry-run", "--isolated"]
+        )
+    assert not (tmp_path / "out").exists()
+
+
+def _paid(tmp_path, monkeypatch, *extra):
+    """A paid run's command line, with evaluate() stubbed: nothing is sent or paid."""
+    from tests.harnesses.test_live_model import key_file
+
+    captured: dict = {}
+
+    async def evaluate(manifest, output, **kwargs):
+        captured.update(kwargs)
+        return {"stubbed": True}
+
+    monkeypatch.setattr(run_model_eval, "detector_sandbox_available", lambda: True)
+    monkeypatch.setattr(run_model_eval, "evaluate", evaluate)
+    key = key_file(tmp_path)
+    arguments = [str(_manifest(tmp_path)), str(tmp_path / "out"), "--key-file", str(key)]
+    arguments += ["--ledger", str(tmp_path / "ledger.sqlite3"), "--run-cap-usd", "1.00", *extra]
+    assert run_model_eval.main(arguments) == 0
+    return captured, key
+
+
+def test_a_paid_isolated_run_gives_its_workers_a_broker_and_never_the_key_file(
+    tmp_path, monkeypatch
+):
+    from src.control_plane.isolated_team import IsolatedEvaluationWorker
+    from src.control_plane.store import Store
+    from src.evaluation.model_session import Isolated
+    from tests.harnesses.test_live_model import KEY
+
+    captured, key = _paid(tmp_path, monkeypatch, "--isolated")
+    assert (captured["isolated"], captured["live"]) == (True, True)
+    factory = captured["worker"]
+    assert isinstance(factory, Isolated)
+    worker = factory.build(
+        Store(str(tmp_path / "queue.sqlite3")),
+        "http://127.0.0.1:8001",
+        tmp_path / "detector",
+        str(tmp_path / "ledger.sqlite3"),
+        120_000,
+        1_000_000,
+    )
+    assert isinstance(worker, IsolatedEvaluationWorker)
+    assert worker.config == {}
+    assert str(key) not in repr(vars(worker)) and KEY not in repr(vars(worker))
+
+
+def test_without_isolated_a_paid_run_keeps_the_process_worker(tmp_path, monkeypatch):
+    from src.control_plane.process_worker import ProcessWorker
+
+    captured, key = _paid(tmp_path, monkeypatch)
+    assert (captured["isolated"], captured["live"]) == (False, True)
+    worker = captured["worker"](
+        "http://127.0.0.1:8001", tmp_path / "detector", str(tmp_path / "l"), 1, 1
+    )
+    assert isinstance(worker, ProcessWorker)
+    assert worker.factory == "src.harnesses.live_shop:live_factory"
+    assert worker.config["key_file"] == str(key.resolve())
+
+
+def test_an_isolated_experiment_says_so(tmp_path):
+    manifest = _manifest(tmp_path)
+    isolated = run_model_eval.experiment(
+        manifest, (1, 3), repetitions=1, seed=5, live=False, isolated=True
+    )
+    assert isolated.isolated is True
+    default = run_model_eval.experiment(manifest, (1, 3), repetitions=1, seed=5, live=False)
+    assert default.isolated is False
