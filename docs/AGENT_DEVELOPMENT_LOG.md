@@ -3237,3 +3237,14 @@ On the first version, one mutant survived: an outer skip of groups after a halt.
 - No paid run was made.
 
 **Human review.** None yet.
+
+**After merging main (#129).** #129 made the harness offer each journey's properties only when `live_factory` gets `credit_basis="replay_assertion"`, and the runner did not pass it, so on that basis no finding could earn credit. Now:
+- `process_worker` and the dry-run mock worker pass the basis on, and the mock commits its Cart finding to `cart.line_quantity_total`.
+- `--isolated` refuses this basis (`isolated_replay_assertion_unsupported`), because the broker offers only the Cart property.
+
+New tests:
+- `test_the_dry_run_can_credit_on_replayed_assertions` now asserts 1 of 1 detected per arm, with no clean false positive.
+- `test_isolated_mode_refuses_assertion_credit`.
+- `test_a_paid_run_on_assertion_credit_tells_its_worker`.
+
+`tests/evaluation/test_run_model_eval.py` and `test_model_session.py`: 38 passed. These tests were written together with the wiring, so there is no separate red run for them.
