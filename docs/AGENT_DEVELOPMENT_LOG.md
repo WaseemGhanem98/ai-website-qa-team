@@ -3052,3 +3052,57 @@ The new tests for a provider timeout and a lost lease, with a separate ledger, p
 - macOS: `uv run pytest -q --basetemp /tmp/e4f` gave 952 passed, 72 skipped, 1 xfailed; `ruff check`, `ruff format --check` and `mypy` passed.
 
 **Human review.** None yet.
+
+## Study 3 preregistration draft and a zero-cost dry run (Round 3, E6, 2026-12-05)
+
+**Specification.** Round 3, task E6 in `docs/handoffs/round-3-evaluation-gaps.md`. The brief for this change: write the preregistration for Study 3 so it can be frozen before any paid run, run the dry run of `scripts/run_model_eval.py` at widths 1 and 3 as far as `main` allows, and list every metric today's receipts cannot produce. No paid model call of any kind, and no edits to `benchmark/shop/`, `src/` or `scripts/`.
+
+**Changes.** Documents only.
+- **`docs/STUDY_3_PREREGISTRATION.md`.** A draft, not frozen. It fixes:
+  - **Arms:** `agents-1` and `agents-3` through the API, and `codex-cart`, the Codex CLI on Cart.
+  - **Grid:** the hidden manifest of Studies 1 and 2 (21 scenarios), 10 repetitions: 210 + 210 + 140 = 560 trials, after a 9-trial pilot.
+  - **Fixed:** the model snapshot, blind plans, controls, `replay_assertion` credit with decoys, the brokered path on the Linux host, seed `20261206` and the per-run limits.
+  - **Metrics:** one primary (attributed recall) and twelve secondary, each with its formula and receipt fields.
+  - **Rules:** how every trial is counted, seven stop rules, and no reruns.
+  - **Analysis:** eleven comparisons with their interval or test, what ten repetitions can bound, and what the study cannot show.
+  - **Budget:** derived from Study 1's per-trial spend and the ten Codex receipts, with a blank approval block.
+  - **Threats and dependencies:** which of E1 to E5 addresses each earlier limit, and twelve checks the real dry run must pass.
+- **`docs/STUDY_3_DRY_RUN.md`.** The commands, where the receipts went, what each receipt holds, the results, the receipt fields against the metrics, and a 17-item gap list.
+
+**Choices made in the draft, for Elad's review.** Each is fixed in the file so that nothing is left to decide after the freeze. Elad may change any of them before it.
+- **The manifest stays as it is.** Its nine clean entries are one clean shop, so "clean" gets 90 trials per arm. That keeps the hash of Studies 1 and 2 and bounds the clean false-positive rate at 3.3% when none is seen. A grid with one clean entry would be 130 + 130 + 60 trials and cost about 40% less, with a bound of 26%.
+- **`codex-cart` runs Cart only**, on the 5 Cart scenarios and the 9 clean entries, because the Codex worker refuses other journeys. Its limits are raised to match the API Cart worker (16 turns, 14 activations, 16 requests). That is a code change this PR does not make.
+- **A pilot and a go rule** as in Studies 1 and 2, inside the caps. The repetitions are never reduced below 10 to fit a cap.
+- **Proposed caps:** $29.00 for the API arms (expected $22.97) and $11.00 for `codex-cart` (expected $8.40), $40.00 in all. Per run: $0.60 and $0.25. The approval block is blank.
+- **E5 is not a start blocker.** The reconciliation needs the run's own usage export, so it follows the run.
+- **The caps stay at the ledger's conservative prices,** because that is what the ledger can enforce.
+
+**Dry run (no cost).** On `main` at `44cd233`, macOS, Python 3.12.12, hidden manifest `f1fb1e8c…`, seed `20261206`, mocked provider:
+
+```bash
+uv run --offline --no-sync python -m scripts.run_model_eval ~/qa-private/manifest.json $OUT/r1 --dry-run --widths 1,3 --repetitions 1 --seed 20261206
+uv run --offline --no-sync python -m scripts.run_model_eval ~/qa-private/manifest.json $OUT/r10 --dry-run --widths 1,3 --repetitions 10 --seed 20261206
+uv run --offline --no-sync python -m scripts.run_model_eval ~/qa-private/manifest.json $OUT/r10b --dry-run --widths 1,3 --repetitions 10 --seed 20261206 --run-cap-usd 10.00
+```
+
+- **One repetition:** 42 trials in 3 min 48 s. 20 of 21 trials reliable in each arm, no infrastructure failure, no clean trial with a finding. The one failure per arm is `invalid_report_evidence` from the mock's fixed Cart script, as in Study 1's dry run.
+- **Ten repetitions, first try.** The command left `--run-cap-usd` at its default of $1.00, and the mock's usage for 420 trials needs $4.62. That was a mistake in the command. The ledger refused the next hold in trial 88, at $0.958. The runner then ran the other 333 trials with every journey refused, and recorded them as unreliable trials of the model. That is gap G17: Study 3 needs a halt and a "not run" state there.
+- **Ten repetitions, with `--run-cap-usd 10.00`:** 420 trials in 37 min 12 s, 10 per scenario per arm. 200 of 210 trials reliable in each arm, the other 10 again `invalid_report_evidence`. No infrastructure failure, no worker over its share, 0 of 90 clean trials with a finding in each arm.
+- **What it showed about credit.** The mock's single Cart claim was credited with all five Cart defects, 10 of 10 trials each, in both arms. That is journey-level credit, and it is why the runner must move to `replay_assertion` before the study.
+- **Receipts.** In the session's scratch directory, outside the repository, not committed. Studies 1 and 2 kept their dry-run receipts private as well.
+
+**After the merges.** While this ran, #122 (E1's properties), #126 (E3), #127 (E5) and #128 (E4) were merged, and #129 (E2) went into review. This branch was fast-forwarded to `main` at `e25fedb` and the one-repetition run was repeated there:
+- **macOS, default path:** the same counts as before, with a new fingerprint because the plans are now the blind ones.
+- **macOS, `--isolated`:** refused with `isolated_sandbox_unavailable` before any output, as #128 intends.
+- **Linux host, `--isolated`:** 42 trials in 4 min 26 s in the image `qa-codex-host:0.153.0`, offline (`--network none`), with the same counts and `"isolated": true` in `run.json`. `scripts/codex_host.sh` has no mode for this script, so the container was started by hand with the launcher's own `test` options. The image was already built, so nothing was downloaded.
+- The receipts still say `journey_oracle` on every path. The main session does that change (gap G1).
+
+The dependency table and the gap list give each item's state at `e25fedb`. The preregistration's budget section now says the caps are at the ledger's prices and cites `docs/USAGE_RECONCILIATION.md`: on 2026-12-04 the ledger was about three times OpenAI's bill.
+
+**Not tested.** The design in the preregistration is planned, not tested: E1's decoys and E2 are not merged, the evaluation runner still scores journey-level credit, the runner has no Codex condition, and the real dry run (checks D1 to D12) has not been run. No paid call was made and `var/openai-api-key` was not read. The cost figures rest on two stated assumptions (300 more input tokens per request, and 12 requests per Codex run) that only the pilot can measure.
+
+**Red and green.** No code or test changed, so there is no red or green run.
+
+**Checks** (macOS, Python 3.12.12, on this branch). On `main` at `e25fedb` plus the three documents of this change: `uv run pytest -q --basetemp /tmp/qa-e6` gave 970 passed, 72 skipped, 1 xfailed in 9 min 40 s. `uv run ruff check .`, `uv run ruff format --check .` (272 files) and `uv run mypy` (93 files) were clean. No test reads the new documents.
+
+**Human review.** None yet.
