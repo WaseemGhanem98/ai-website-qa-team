@@ -36,7 +36,8 @@ The instructor accepted "our newly written agent loop" as the team-built harness
 # src/harnesses/agent.py
 AgentHarness(*, model: Model, browser: BrowserFactory, origin: str,
              controls: tuple[str, ...],        # 1-16 unique names
-             limits: Limits, trace_root: Path, assertion_properties: tuple[str, ...] = ())
+             limits: Limits, trace_root: Path,
+             assertion_properties: tuple[PropertyOffer | str, ...] = ())  # see VERIFICATION.md
 await harness.run(Assignment(job_id=UUID, attempt=int, origin=str,
                              objective=str, timeout_seconds=float))  # -> AttemptResult
 

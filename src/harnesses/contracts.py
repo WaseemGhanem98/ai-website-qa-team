@@ -1,15 +1,19 @@
 """Harness-local types. The shared V1 API and proposed V2 schema remain separate."""
 
+import re
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from typing import Literal, Protocol
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.control_plane.models import Assertion
 
 type JsonObject = dict[str, object]
+
+# C0 and C1 controls, DEL and the Unicode line and paragraph separators.
+_CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
 
 class Strict(BaseModel):
@@ -91,12 +95,43 @@ class Report(Strict):
     evidence_action: int = Field(ge=1)
 
 
-class AssertionReport(Assertion):
-    """The harness offers only the Cart total property until E2, and it needs both operands."""
+type Operand = Literal["item", "quantity"]
 
-    item: str = Field(min_length=1, max_length=60)
-    quantity: int = Field(strict=True, ge=1, le=99)
+
+class PropertyOffer(Strict):
+    """One public property the harness may commit a finding to.
+
+    The trusted side that builds the harness supplies these as data. The harness learns a
+    property's name, the operands a report on it carries and one sentence for the model. It
+    never learns how the property is checked or scored.
+    """
+
+    name: str = Field(pattern=r"^[a-z]+\.[a-z_]{1,48}$")
+    says: str = Field(min_length=1, max_length=200)
+    operands: tuple[Operand, ...] = ()
+
+    @field_validator("operands")
+    @classmethod
+    def _each_operand_once(cls, operands: tuple[Operand, ...]) -> tuple[Operand, ...]:
+        if len(set(operands)) != len(operands):
+            raise ValueError("duplicate_operand")
+        return operands
+
+
+class AssertionReport(Assertion):
+    """A report_assertion call: one property, its operands and the cited action.
+
+    Which operands the property takes is checked against the offer, in `parse_report`.
+    """
+
     evidence_action: int = Field(strict=True, ge=1)
+
+    @field_validator("item")
+    @classmethod
+    def _no_control_characters(cls, item: str | None) -> str | None:
+        if item is not None and _CONTROL_CHARACTERS.search(item):
+            raise ValueError("control_character")
+        return item
 
 
 class AttemptResult(Strict):
