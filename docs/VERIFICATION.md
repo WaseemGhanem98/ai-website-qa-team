@@ -27,6 +27,55 @@ flowchart TD
 5. **Oracles.** Every oracle for the candidate's journey runs in its own fresh gateway. Any `fail` gives `reproduced`, with that oracle's ID, severity, expected and observed values, plus a screenshot. All `pass` gives `not_reproduced`. Otherwise the verdict is `inconclusive`. Browser or reset failures give `infra_error`, never a bug.
 6. **Signature.** Every verdict is HMAC-SHA256 signed by a `VerdictSigner` whose key the detector never holds.
 
+## Replay-bound assertions (`benchmark/shop/assertions.py`)
+
+With `credit_basis="replay_assertion"`, the verifier skips the journey's oracles. It replays the candidate's actions and probes only the public assertion the candidate committed to. The probe is read-only: it gets the page the replay ended on and the replayed actions, so it knows what was submitted. It never acts. The assertion is signed into the verdict, and the gate requires an exact match.
+
+Every seeded defect has one public property. Each property takes exactly the operands listed; anything else is `operands_mismatch`.
+
+| Journey | Public property | Operands | Fails when |
+|---|---|---|---|
+| Login | `login.valid_password_signs_in` | none | the last action submits `qa-user` with the fixture password, and the page shows "Invalid username or password" |
+| Login | `login.wrong_password_rejected` | none | the last action submits `qa-user` with any other typed password, and the page shows "Signed in as qa-user" |
+| Login | `login.logout_ends_session` | none | after a "Log out" click, the last action opens `/account` and it still shows "Signed in as qa-user" |
+| Search | `search.ignores_letter_case` | none | the query's letter case matters, and the page lists exactly the exact-case matches |
+| Search | `search.lists_every_match` | none | the page lists every match but the last |
+| Search | `search.empty_query_prompts` | none | a blank query gives "Internal Server Error" instead of "Enter a search term" |
+| Search | `search.no_results_message` | none | a query no product matches shows no message |
+| Cart | `cart.line_quantity_total` | `item`, `quantity` | the last action loads the cart, and the total isn't the sum of price times quantity |
+| Cart | `cart.remove_removes_selected` | `item` | the last action removes the item, and it's still in the cart |
+| Cart | `cart.rejects_non_positive_quantity` | `item` | the last action sets the item's quantity to zero or less, and the cart shows it |
+| Cart | `cart.keeps_items_across_pages` | none | items added before leaving the cart are gone when the last action reopens it |
+| Cart | `cart.discount_applied_once` | none | after `SAVE10`, the total is 81% of the shown subtotal instead of 90% |
+
+**One explanation only.** A probe fails only when its own defect is the sole explanation of the page. Otherwise it's inconclusive, with a reason:
+- Zero results for `notebook` could mean the search matched letter case, or dropped the last result. Both search properties say `ambiguous_state`.
+- The discount is checked against the subtotal the page shows, so a wrong subtotal from the quantity defect isn't credited as a discount bug.
+- A removal makes the persistence property `subject_mismatch`.
+
+A last action that doesn't match the property gives `subject_not_found` or `subject_mismatch`. A page the probe can't read gives `unexpected_page`.
+
+**Only steps a probe can follow.** A probe reads the steps to know what was submitted, so every replayed step must be one it can model. Anything else makes the claim `unmodeled_action`:
+- a navigation that repeats a query parameter (the shop reads the last value, a probe the first);
+- a fill, or an Enter, in a field not named by its label or textbox name;
+- a fill whose value has a control character, such as a line break, which a text field drops or changes;
+- a click on anything but a button or link named by its role and name;
+- any other key, a `select`, or Enter outside a form field;
+- a name or label that isn't printable ASCII words with single spaces. Playwright trims and collapses whitespace before it matches exactly, so `"Password "` fills the Password field under another name.
+
+Enter counts as submitting a form only from that form's own fields: Username or Password for Log in, the search box for Search. A search count must name the very term the replay searched for.
+
+**Only what the server holds.** The snapshot shows what was typed into a field, submitted or not. So the Cart total property needs the last step to load the cart afresh: opening `/cart`, the Cart link, or an Add, Update, Remove or Apply code button. Totals come only from the page's status lines, and rows only from row lines.
+
+Review of #122 found each of these rules by earning credit on the clean shop.
+
+**Tests.** `tests/verification/test_journey_assertions.py` covers this in real browsers:
+- each property is reproduced on its own seeded shop and holds on the clean shop;
+- replayed against each other defect of its journey, alone (34 pairs), no property is reproduced;
+- thirteen claims built from steps a probe can't follow, or from values the server never got, earn no credit on the clean shop.
+
+Decoy properties, which no seeded defect breaks, come next. The harness's report tool offers these properties in E2.
+
 ## Gate (`src/verification/gate.py`)
 
 A candidate is verified only when a verdict with the same job, attempt and finding ID has a valid signature and says `reproduced`. The gate also checks the configured credit basis. Replay attribution requires the exact assertion and candidate digest to match. Every other case lands in `unresolved` with a reason: `not_verified`, `invalid_verdict_signature`, `wrong_job`, or the verdict kind.
@@ -43,7 +92,7 @@ A candidate is verified only when a verdict with the same job, attempt and findi
 
 ## Limits
 
-- Verification is journey-level. The verifier runs every oracle of the candidate's journey and credits the first failure, whatever the claim said. A vague claim in a journey with a real bug is verified with that bug's oracle. The report stays truthful about the site (the oracle's expected and observed values are shown), but the detector gets credit it may not deserve. A strict expected-failure test pins this, and `docs/EVALUATION_SCORING.md` lists the options. A replay-bound assertion pilot (`credit_basis="replay_assertion"`, Cart only) credits a candidate only when its own public assertion fails on its own replayed state.
+- Verification is journey-level. The verifier runs every oracle of the candidate's journey and credits the first failure, whatever the claim said. A vague claim in a journey with a real bug is verified with that bug's oracle. The report stays truthful about the site (the oracle's expected and observed values are shown), but the detector gets credit it may not deserve. A strict expected-failure test pins this, and `docs/EVALUATION_SCORING.md` lists the options. Replay-bound credit (`credit_basis="replay_assertion"`, above) credits a candidate only when its own public assertion fails on its own replayed state. It now covers every journey; the model studies so far used journey-level credit.
 - The key is per process. A durable verifier service would need key storage.
 - The oracles are the shop's. A real staging target needs its own expected-behavior oracles before verdicts mean anything.
 - A detector can only get a finding verified if the journey actually has a failing oracle. A real bug outside the oracles stays unresolved. That is the intended precision-over-recall trade-off.

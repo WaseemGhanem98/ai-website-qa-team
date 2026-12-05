@@ -481,7 +481,9 @@ class Gateway:
                     denial = await self._enter_denial(page, element)
                     if denial is not None:
                         return self._result(request, "blocked", denial)
-                    await page.keyboard.press(request.key)
+                    # Press the inspected target through a locator: unlike the raw keyboard,
+                    # it waits for a navigation the key starts, such as a form submit.
+                    await page.locator(":focus").press(request.key)
                 elif element is not None:
                     await element.press(request.key)
                 else:
