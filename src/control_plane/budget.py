@@ -169,8 +169,11 @@ class BudgetLedger:
                     "SELECT cap FROM budget_runs WHERE tenant=? AND run=?",
                     (account.tenant, account.run),
                 ).fetchone()
-                if run is None or run_total is None or run_total + amount > run["cap"]:
+                if run is None or run_total is None:
                     raise BudgetError("insufficient_budget")
+                if run_total + amount > run["cap"]:
+                    # The job had room; the run's own cap refused it.
+                    raise BudgetError("run_budget_insufficient")
             if approval is not None:
                 assert attempt is not None
                 if (

@@ -22,6 +22,9 @@ EXPLANATIONS: dict[str, str] = {
         "The AI provider's reply had no usable request ID, so its cost could not be tracked."
     ),
     "insufficient_budget": "Too little of the spending cap was left for another model call.",
+    "run_budget_insufficient": (
+        "Too little of the whole run's spending cap was left for another model call."
+    ),
     "cost_budget_exhausted": "The check reached its spending cap.",
     "broker_budget_failed": "The spending ledger failed while reserving the cost of a model call.",
     "model_request_too_large": (

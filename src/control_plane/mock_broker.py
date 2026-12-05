@@ -41,7 +41,7 @@ from src.harnesses.detector_ipc import MAX_FRAME, MAX_ISOLATED_TURNS, Endpoint
 from src.harnesses.openai_model import OpenAIModel
 
 _CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
-_BUDGET_CODES = {"insufficient_budget", "cost_budget_exhausted"}
+_BUDGET_CODES = {"insufficient_budget", "run_budget_insufficient", "cost_budget_exhausted"}
 
 
 class _Request(BaseModel):

@@ -20,6 +20,14 @@ A paid run sends requests to OpenAI `gpt-5.4-mini` through the ledger-capped liv
 stops spending at the cap. `--dry-run` replaces the provider with a scripted mock in this
 process and never touches the network.
 
+`--credit-basis replay_assertion` credits a finding only when its own public assertion
+(`benchmark.shop.assertions`) failed on the state its replayed steps produced. The default,
+`journey_oracle`, credits the first failing oracle of the finding's journey.
+
+If the ledger refuses a call because the run's cap is spent, the run stops. The match group
+in progress is void (its spend is still reported), later groups are counted as not run, and
+the command exits 2.
+
 `--isolated` (Linux with bubblewrap only) runs each journey's detector in a fresh sandbox
 with no key, no key path and no environment. This process alone reads the key and calls the
 model, through a broker that reserves each request in the ledger before sending it. Without
@@ -55,6 +63,7 @@ from src.evaluation.model_session import (
     JOB_SECONDS,
     Isolated,
     JourneyRecord,
+    SpendCapWatch,
     WorkerFactory,
     isolated_worker,
     model_shop,
@@ -64,6 +73,7 @@ from src.evaluation.runner import Arms, Budget, Experiment, TrialVerdict, run_ex
 from src.harnesses.live_openai import LiveOpenAIModel
 from src.harnesses.live_shop import TEST_PLANS, live_factory
 from src.harnesses.openai_model import _MODEL
+from src.verification.models import CreditBasis
 
 JOURNEYS: tuple[Journey, ...] = ("login", "search", "cart")
 WIDTHS = (1, 3)
@@ -93,10 +103,13 @@ WIDE_BUDGET = Budget(
     cost_microusd=BUDGET.cost_microusd,
     seconds=TRIAL_SECONDS,
 )
-MAX_RUN_CAP = Decimal("20.00")
+# One run's cap may not exceed Elad's $15 ceiling on all new model spend (2026-12-05). The
+# ledger keeps one run account per cap value, so this does not bound the sum over runs:
+# the operator keeps every run's cap, added together, within the ceiling.
+MAX_RUN_CAP = Decimal("15.00")
 
 
-def _configuration() -> dict[str, object]:
+def _configuration(credit_basis: CreditBasis = "journey_oracle") -> dict[str, object]:
     pricing = LiveOpenAIModel.pricing
     plans = json.dumps(TEST_PLANS, sort_keys=True).encode()
     return {
@@ -108,7 +121,7 @@ def _configuration() -> dict[str, object]:
         "limits": {"turns": 16, "actions": 14},
         "job_seconds": JOB_SECONDS,
         "rate_card": LiveOpenAIModel.rate_card.version,
-        "credit_basis": "journey_oracle",
+        "credit_basis": credit_basis,
     }
 
 
@@ -135,16 +148,31 @@ _MOCK_STEPS: dict[str, list[tuple[str, dict[str, object]]]] = {
 }
 
 
-def _mock_provider() -> httpx.MockTransport:
+# On `replay_assertion` the mock commits its Cart finding to the public property it breaks.
+_MOCK_CART_ASSERTION = (
+    "report_assertion",
+    {
+        "evidence_action": 3,
+        "property": "cart.line_quantity_total",
+        "item": "Ceramic Mug",
+        "quantity": 2,
+    },
+)
+
+
+def _mock_provider(credit_basis: CreditBasis = "journey_oracle") -> httpx.MockTransport:
     """A scripted stand-in for the Responses endpoint: the plan names the journey."""
     by_plan = {plan: journey for journey, plan in TEST_PLANS.items()}
+    steps = dict(_MOCK_STEPS)
+    if credit_basis == "replay_assertion":
+        steps["cart"] = [*_MOCK_STEPS["cart"][:-1], _MOCK_CART_ASSERTION]
 
     def handle(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
         items = payload["input"]
         journey = by_plan[items[0]["content"]]
         done = sum(item.get("type") == "function_call" for item in items)
-        name, arguments = _MOCK_STEPS[journey][done]
+        name, arguments = steps[journey][done]
         return httpx.Response(
             200,
             headers={"x-request-id": f"req_{uuid4().hex}"},
@@ -167,7 +195,7 @@ def _mock_provider() -> httpx.MockTransport:
     return httpx.MockTransport(handle)
 
 
-def _mock_worker(key_file: Path) -> WorkerFactory:
+def _mock_worker(key_file: Path, credit_basis: CreditBasis = "journey_oracle") -> WorkerFactory:
     def build(origin: str, artifacts: Path, ledger: str, job_cap: int, run_cap: int):  # type: ignore[no-untyped-def]
         return live_factory(
             origin=origin,
@@ -176,7 +204,8 @@ def _mock_worker(key_file: Path) -> WorkerFactory:
             ledger=ledger,
             job_cap_microusd=str(job_cap),
             run_cap_microusd=str(run_cap),
-            transport=_mock_provider(),
+            transport=_mock_provider(credit_basis),
+            credit_basis=credit_basis,
         )
 
     return build
@@ -300,6 +329,8 @@ def _analyse(
         runner = runner_arms[name]
         summary_arms[name] = {
             "attempted_trials": arm.attempted,
+            "voided_trials": runner["voided_trials"],
+            "not_run_trials": runner["not_run_trials"],
             "reliable_trials": arm.reliable,
             "flake_rate_upper_95": flake_upper_95(arm.attempted - arm.reliable, arm.attempted),
             "detected": arm.detected,
@@ -327,11 +358,23 @@ def _analyse(
             "p95_seconds": runner["p95_seconds"],
         }
     summary: dict[str, object] = {
-        "label": f"AI model detector, matched widths {first} and {second}, journey-level credit",
+        "label": (
+            f"HALTED at the run's spend cap in match group {halted['match_group']}; "
+            "partial result. "
+            if isinstance(halted := result["halted"], dict)
+            else ""
+        )
+        + f"AI model detector, matched widths {first} and {second}, "
+        + (
+            "assertion-level credit"
+            if result["credit_basis"] == "replay_assertion"
+            else "journey-level credit"
+        ),
         "mode": result["mode"],
         "provider": result["provider"],
         "model": result["model"],
         "credit_basis": result["credit_basis"],
+        "halted": result["halted"],
         "manifest_sha256": result["manifest_sha256"],
         "configuration_sha256": result["configuration_sha256"],
         "run_id": result["run_id"],
@@ -376,6 +419,7 @@ def experiment(
     seed: int,
     live: bool,
     isolated: bool = False,
+    credit_basis: CreditBasis = "journey_oracle",
 ) -> Experiment:
     """Widths one and three keep the original layout; five and seven rotate specialists."""
     return Experiment(
@@ -386,12 +430,13 @@ def experiment(
         budget=WIDE_BUDGET if widths == (5, 7) else BUDGET,
         provider="openai" if live else "mock",
         model=_MODEL,
-        configuration=_configuration(),
+        configuration=_configuration(credit_basis),
         arms=Arms(widths=widths),
         specialize_three=widths == (1, 3),
         rotate_specialists=widths == (5, 7),
         mode="live_model" if live else "offline_fixture",
         isolated=isolated,
+        credit_basis=credit_basis,
     )
 
 
@@ -407,18 +452,29 @@ async def evaluate(
     live: bool,
     widths: tuple[int, int] = WIDTHS,
     isolated: bool = False,
+    credit_basis: CreditBasis = "journey_oracle",
 ) -> dict[str, object]:
+    if isolated and credit_basis == "replay_assertion":
+        # The broker offers only the Cart total property; other journeys could earn nothing.
+        raise ValueError("isolated_replay_assertion_unsupported")
     digest = manifest_hash(manifest)
     scenarios = {s.id: s.defects for s in load_manifest(manifest).scenarios}
     verdicts: list[TrialVerdict] = []
     records: list[JourneyRecord] = []
+    watch = SpendCapWatch()
 
     def observe(verdict: TrialVerdict) -> None:
         verdicts.append(verdict)
         print(f"trials finished: {len(verdicts)}", file=sys.stderr, flush=True)
 
     plan = experiment(
-        manifest, widths, repetitions=repetitions, seed=seed, live=live, isolated=isolated
+        manifest,
+        widths,
+        repetitions=repetitions,
+        seed=seed,
+        live=live,
+        isolated=isolated,
+        credit_basis=credit_basis,
     )
     _outside_repository(Path(tempfile.gettempdir()), "scratch_inside_repository")
     with tempfile.TemporaryDirectory(prefix="qa-model-eval-") as directory:
@@ -429,8 +485,12 @@ async def evaluate(
             run_cap_microusd=run_cap_microusd,
             worker=worker,
             log=records,
+            credit_basis=credit_basis,
+            watch=watch,
         )
-        result = await run_experiment(plan, prepare, output, on_trial=observe)
+        result = await run_experiment(
+            plan, prepare, output, on_trial=observe, spend_cap_hit=lambda: watch.hit
+        )
     if result["manifest_sha256"] != digest:
         raise RuntimeError("manifest_changed")
     summary, claims = _analyse(result, verdicts, records, scenarios, widths)
@@ -458,10 +518,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="run each detector under bubblewrap with no key; the key stays in this process",
     )
+    parser.add_argument(
+        "--credit-basis", choices=["journey_oracle", "replay_assertion"], default="journey_oracle"
+    )
     args = parser.parse_args(argv)
     # Refuse before anything is written: the isolated path never falls back to a keyed child.
     if args.isolated and not detector_sandbox_available():
         raise SystemExit("isolated_sandbox_unavailable")
+    # The broker offers only the Cart total property, so the other journeys could not commit
+    # a finding to a property and would earn nothing.
+    if args.isolated and args.credit_basis == "replay_assertion":
+        raise SystemExit("isolated_replay_assertion_unsupported")
     output = _outside_repository(args.output, "output_inside_repository")
     cap = _cap(args.run_cap_usd)
     try:
@@ -478,7 +545,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             worker: WorkerFactory | Isolated = (
                 isolated_worker(LiveOpenAIModel(key, transport=_mock_provider()))
                 if args.isolated
-                else _mock_worker(key)
+                else _mock_worker(key, args.credit_basis)
             )
         else:
             if args.key_file is None or not args.key_file.expanduser().is_file():
@@ -493,7 +560,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             worker = (
                 isolated_worker(model)
                 if args.isolated
-                else process_worker(args.key_file.expanduser().resolve())
+                else process_worker(args.key_file.expanduser().resolve(), args.credit_basis)
             )
         try:
             summary = asyncio.run(
@@ -508,13 +575,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                     live=not args.dry_run,
                     widths=WIDTH_PAIRS[args.widths],
                     isolated=args.isolated,
+                    credit_basis=args.credit_basis,
                 )
             )
         except Exception as error:
             # A message could carry a scenario or defect id: print the exception type only.
             raise SystemExit(f"model_eval_failed: {type(error).__name__}") from None
     print(json.dumps(summary, indent=2, sort_keys=True))
-    return 0
+    return 2 if summary.get("halted") is not None else 0
 
 
 if __name__ == "__main__":

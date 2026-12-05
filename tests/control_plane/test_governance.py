@@ -29,7 +29,7 @@ def test_concurrent_jobs_share_one_run_ceiling(tmp_path):
         try:
             return BudgetLedger(path).reserve(account, RATE, 20, 0)
         except BudgetError as error:
-            assert str(error) == "insufficient_budget"
+            assert str(error) == "run_budget_insufficient"  # the run ceiling bound
             return None
 
     with ThreadPoolExecutor(max_workers=8) as pool:
@@ -189,3 +189,19 @@ def test_metering_anomaly_freezes_run_even_with_headroom(tmp_path):
     assert db.settle(held, input_tokens=6, output_tokens=0) == 12
     with pytest.raises(BudgetError, match="budget_accounting_anomaly"):
         db.reserve(sibling, RATE, 1, 0)
+
+
+@pytest.mark.parametrize(
+    ("job_cap", "run_cap", "code"),
+    [
+        (30, 100, "insufficient_budget"),  # the job's own cap binds
+        (100, 30, "run_budget_insufficient"),  # only the run's cap binds
+        (30, 30, "insufficient_budget"),  # both: the job's cap is checked first
+    ],
+)
+def test_a_refusal_names_which_cap_bound(tmp_path, job_cap, run_cap, code):
+    path = str(tmp_path / "control.db")
+    BudgetLedger(path).configure(ACCOUNT, job_cap=job_cap, run_cap=run_cap)
+    with pytest.raises(BudgetError) as refused:
+        BudgetLedger(path).reserve(ACCOUNT, RATE, 20, 0)
+    assert str(refused.value) == code
