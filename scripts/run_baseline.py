@@ -3,10 +3,10 @@
     uv run python -m scripts.run_baseline ~/qa-private/manifest.json ~/qa-private/reference \\
         --repetitions 10
 
-The reference is the deterministic shop detector (`benchmark.shop.detector`). Its control
-names mirror the defect catalog (`search_mug_capitals`, `set_mug_quantity_negative`,
-`apply_discount`), and credit is journey-level. Report it beside the agent conditions,
-never as a lower bound on what an agent should find.
+The reference is the deterministic shop detector (`benchmark.shop.detector`). Its checks
+follow the defect catalog, even though the control names are neutral since E3
+(`search_mug_uppercase`, `set_mug_quantity_minus_one`), and credit is journey-level. Report it
+beside the agent conditions, never as a lower bound on what an agent should find.
 
 Only aggregate counts and hashes are printed. Scenario identities and labels stay in
 this process's memory. The trial receipts the runner writes under the output directory
