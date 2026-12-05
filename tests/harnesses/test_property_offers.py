@@ -1,7 +1,8 @@
 """The harness offers a journey's public properties and binds every finding to one (E2).
 
 Every model here is a script. The offers come from the public catalog through
-`live_shop.property_offers`; the harness itself never imports the benchmark.
+`live_shop.property_offers`. `agent.py`, `contracts.py` and `team_worker.py` load no benchmark
+module; `live_shop.py` loads only the public controls and catalog.
 """
 
 import json

@@ -105,7 +105,7 @@ The public catalog has one entry per property: its name, its journey, its operan
 
 **Offers are checked, not trusted.** The harness takes a tuple of `PropertyOffer` instances and validates each again. A dict, a look-alike object, an entry built without validation or a property offered twice raises `invalid_assertion_properties`.
 
-**Callers that pass a bare name.** With no properties offered, which is still `live_factory`'s default, both tools behave as before. The Codex worker (`codex_worker.py`), the executable prototype (`experimental_production.py`) and the brokered path (`detector_entry.py`, `mock_broker.py`) pass the bare name `cart.line_quantity_total`. A bare name is accepted for that one property only, and a test keeps its sentence and operands equal to the catalog's. These callers changed behavior with this work:
+**Callers that pass a bare name.** With no properties offered, which is still `live_factory`'s default, both tools behave as before. The Codex worker (`codex_worker.py`) and the executable prototype (`experimental_production.py`) pass the bare name `cart.line_quantity_total`. The isolated path (`isolated_journey.py`, `detector_entry.py`, `mock_broker.py`) passes either nothing or that bare name. A bare name is accepted for that one property only, and a test keeps its sentence and operands equal to the catalog's. These callers changed behavior with this work:
 - a plain `bug_candidate` report is now refused with `report_requires_assertion`, wherever the harness or `parse_report` reads it;
 - in the Codex worker, the prototype and the isolated detector, which run `AgentHarness`, the item must be a listed product.
 
