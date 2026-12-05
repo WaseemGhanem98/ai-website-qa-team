@@ -24,6 +24,7 @@ class Diagnostic(StrEnum):
     PROVIDER_REQUEST_ID_INVALID = "invalid_provider_request_id"
     INSUFFICIENT_BUDGET = "insufficient_budget"
     COST_BUDGET_EXHAUSTED = "cost_budget_exhausted"
+    BROKER_BUDGET_FAILED = "broker_budget_failed"
     MODEL_REQUEST_TOO_LARGE = "model_request_too_large"
 
     @property

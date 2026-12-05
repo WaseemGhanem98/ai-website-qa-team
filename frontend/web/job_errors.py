@@ -23,6 +23,7 @@ EXPLANATIONS: dict[str, str] = {
     ),
     "insufficient_budget": "Too little of the spending cap was left for another model call.",
     "cost_budget_exhausted": "The check reached its spending cap.",
+    "broker_budget_failed": "The spending ledger failed while reserving the cost of a model call.",
     "model_request_too_large": (
         "The next request to the model was too large for its budget, so it was not sent."
     ),

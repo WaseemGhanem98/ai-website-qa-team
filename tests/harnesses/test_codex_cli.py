@@ -2,12 +2,16 @@
 
 import asyncio
 import json
+import sqlite3
 import tomllib
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 
 from src.control_plane.budget import Account, BudgetLedger
+from src.control_plane.worker_diagnostic import WorkerFailure
 from src.harnesses import codex_cli as codex
 from src.harnesses.detector_ipc import CART_ASSERTION
 from src.harnesses.fake_codex_transport import CART_STEPS
@@ -160,21 +164,54 @@ async def test_broker_sends_only_the_gateway_tools_with_the_key_and_settles_usag
 
 
 @pytest.mark.parametrize(
-    "change",
+    ("change", "violation"),
     [
-        {"model": "gpt-5.4"},
-        {"stream": False},
-        {"tools": []},
+        ({"model": "gpt-5.4"}, "cli_protocol_denied"),
+        ({"stream": False}, "cli_protocol_denied"),
+        ({"tools": []}, "cli_tool_denied"),
     ],
     ids=["other_model", "not_streaming", "no_gateway"],
 )
-async def test_broker_refuses_a_request_outside_policy_without_a_hold(tmp_path, ledger, change):
+async def test_broker_refuses_a_request_outside_policy_without_a_hold(
+    tmp_path, ledger, change, violation
+):
     upstream = Upstream()
     broker = make_broker(ledger, upstream)
     raw = await exchange(tmp_path, broker, codex_request(**change))
     assert raw.startswith(b"HTTP/1.1 400")
     assert upstream.requests == [] and rows(ledger) == (0, 0, 0)
-    assert broker.violation in {"cli_protocol_denied", "cli_tool_denied"}
+    assert broker.violation == violation
+
+
+async def test_broker_reports_a_failed_reservation_as_an_internal_error(
+    tmp_path, ledger, monkeypatch
+):
+    def reserve(*args, **kwargs):
+        raise sqlite3.OperationalError("no such table: attempts")
+
+    store, _ = ledger
+    monkeypatch.setattr(store, "reserve", reserve)
+    upstream = Upstream()
+    broker = make_broker(ledger, upstream)
+    stdout = asyncio.StreamReader()
+    stdout.feed_data(b'{"type": "turn.failed"}\n')
+    stdout.feed_eof()
+    session = codex.CodexSession(
+        SimpleNamespace(stdout=stdout),
+        broker,
+        codex.ToolGateway(TOOLS),
+        codex.EventMonitor(NAMES),
+        lambda: None,
+    )
+
+    raw = await exchange(tmp_path, broker, codex_request())
+
+    assert upstream.requests == [] and rows(ledger) == (0, 0, 0) and broker.holds == []
+    with pytest.raises(WorkerFailure, match="^broker_budget_failed$"):
+        await session.call("", [], [])
+    assert raw.startswith(b"HTTP/1.1 500") and b"broker_budget_failed" in raw
+    assert b"no such table" not in raw
+    assert broker.violation is None and broker.closed
 
 
 async def test_broker_refuses_an_extra_tool_inside_the_gateway_namespace(tmp_path, ledger):
@@ -195,7 +232,16 @@ async def test_broker_refuses_a_wrong_token_and_a_finished_attempt_without_spend
     assert (await exchange(tmp_path, broker, codex_request(), token="guess")).startswith(
         b"HTTP/1.1 401"
     )
-    broker.closed = True
+    stdout = asyncio.StreamReader()
+    stdout.feed_eof()
+    session = codex.CodexSession(
+        SimpleNamespace(stdout=stdout, wait=AsyncMock(), returncode=0),
+        broker,
+        codex.ToolGateway(TOOLS),
+        codex.EventMonitor(NAMES),
+        lambda: None,
+    )
+    await session.finish()
     assert (await exchange(tmp_path, broker, codex_request())).startswith(b"HTTP/1.1 403")
     assert upstream.requests == [] and rows(ledger) == (0, 0, 0)
 
