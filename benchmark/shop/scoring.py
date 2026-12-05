@@ -4,7 +4,7 @@ Frozen matching rule: a verified finding detects a seeded defect when its gate-a
 oracle id equals that defect's catalog oracle. Findings are deduplicated by oracle within a
 scenario. A verified oracle with no active defect behind it is an incorrect report. A decoy
 oracle (a public property no seeded defect breaks) is always an incorrect report, for the
-journey of the finding that carries it.
+journey in its id, which must be the journey of the finding that carries it.
 
 Every report and score carries a credit basis, and bases never mix. "journey_oracle": the
 verifier runs every oracle of the journey and credits the first failure, so a verified finding
@@ -105,9 +105,11 @@ def score_scenario(
             decoy = item.oracle_id in DECOY_ORACLES
             if not decoy and item.oracle_id not in _BY_ORACLE:
                 raise ScoringError("unknown_oracle")
-            # A decoy has no seeded defect, so its journey is the finding's own.
-            seeded_in = item.journey if decoy else _BY_ORACLE[item.oracle_id].journey
-            if item.journey not in scored or seeded_in not in scored:
+            # A decoy has no seeded defect. Its journey is the one in its id, and the verifier
+            # only credits a property in its own journey, so the finding must be filed there.
+            owner = item.oracle_id.split(".")[1] if decoy else _BY_ORACLE[item.oracle_id].journey
+            misfiled = decoy and owner != item.journey
+            if item.journey not in scored or owner not in scored or misfiled:
                 raise ScoringError("journey_not_scored")
             oracles.append(item.oracle_id)
     unique = tuple(dict.fromkeys(oracles))

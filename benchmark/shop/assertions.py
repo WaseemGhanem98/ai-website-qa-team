@@ -581,6 +581,10 @@ def _query_kept(_: Assertion, text: str, actions: Actions) -> AssertionCheck:
     shown = _shown_value(boxes[0]["value"])
     if shown is None:
         return _unsure("unexpected_page")
+    # The gateway writes "[secret:<name>]" over any secret it holds, and a probe can't know them
+    # all. A marker the query didn't have means the box held something the probe can't read.
+    if shown != raw and "[secret:" in shown:
+        return _unsure("unexpected_page")
     return _verdict(shown == raw, f'Search box: "{raw}"', f'Search box: "{shown}"')
 
 

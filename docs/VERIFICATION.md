@@ -83,7 +83,7 @@ Five more public properties are decoys: each one stays true under every seeded d
 
 What each decoy leaves out, and why:
 - **Signed-out account.** Any login submit in the replay makes it `subject_mismatch`, whether by the button or by Enter in a login field. `login.wrong_password_accepted` and `login.logout_keeps_session` both leave a session signed in after one.
-- **Query kept in the box.** It covers only a query of printable ASCII words with single spaces. A blank query is left out because `search.empty_query_error` answers it with an error page that has no search box. A padded query is left out because the snapshot trims it. A query that contains the fixture password is left out because the gateway redacts it.
+- **Query kept in the box.** It covers only a query of printable ASCII words with single spaces. A blank query is left out because `search.empty_query_error` answers it with an error page that has no search box. A padded query is left out because the snapshot trims it. A query that contains the fixture password is left out because the gateway redacts it. The gateway redacts any other secret it's given the same way, so a box that shows a `[secret:...]` marker the query didn't have is `unexpected_page`.
 - **Result prices.** A search that lists nothing is `subject_mismatch`. The summary must count the listed results for the very term the replay searched, or it's `count_not_shown`.
 - **Both Cart decoys.** They need the last step to load the cart afresh, like the Cart total property. An empty cart is `subject_not_found`. Every cart line must read as one product's row, for a product in the catalog, or the page is `unexpected_page`.
 

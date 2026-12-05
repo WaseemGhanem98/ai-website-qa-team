@@ -12,11 +12,11 @@
 
 A verified finding detects a seeded defect when its gate-assigned `oracle_id` equals that defect's catalog oracle. Findings are deduplicated by oracle within a scenario. A verified oracle with no active defect behind it is an incorrect report. A defect counts as eligible only when its journey was run. Unknown oracles, findings outside the scored journeys, and malformed reports raise `ScoringError` rather than being silently skipped.
 
-**Decoys.** A decoy property (`docs/VERIFICATION.md`) maps to a `decoy.<property>` oracle id that no seeded defect uses. A verified finding with a decoy oracle is an incorrect report for the journey of that finding:
+**Decoys.** A decoy property (`docs/VERIFICATION.md`) maps to a `decoy.<property>` oracle id that no seeded defect uses. A verified finding with a decoy oracle is an incorrect report for the decoy's journey:
 - it's listed in `incorrect_oracles` and counted in `unique_reported`, so it lowers `post_gate_precision`;
 - it's never in `detected`, so it can't raise recall;
 - on a clean scenario it's a clean false positive;
-- its journey must be one of the scored journeys, or scoring raises `journey_not_scored`.
+- its journey is the one in its id, such as `cart` in `decoy.cart.prices_match_catalog`. That journey must be scored, and the finding must be filed under it, or scoring raises `journey_not_scored`.
 
 Only the five listed decoy ids count. Any other id, including one that merely starts with `decoy.`, still raises `unknown_oracle`.
 

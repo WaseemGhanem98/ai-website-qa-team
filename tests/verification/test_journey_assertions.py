@@ -885,6 +885,16 @@ def box(value: str) -> str:
         (RESULTS, [nav("/search?q=Mug++x")], "subject_mismatch"),
         (RESULTS, [nav("/search?q=M%C3%BCg")], "subject_mismatch"),
         (box(": [secret:qa_password]"), [nav(f"/search?q={PASSWORD}")], "subject_mismatch"),
+        # Any other secret the gateway is given is redacted the same way, and the probe can't
+        # know its value. A redaction marker the query didn't have is a box it can't read.
+        (box(": [secret:api_token]"), [nav("/search?q=other-secret")], "unexpected_page"),
+        (box(": a [secret:api_token] b"), [nav("/search?q=a+other-secret+b")], "unexpected_page"),
+        (box(": [secret:api_token]"), [nav("/search?q=[secret:api_token]")], "pass"),
+        (
+            box(": [secret:api_token]"),
+            [nav("/search?q=[secret:qa_password]")],
+            "unexpected_page",
+        ),
         (RESULTS, [nav("/search")], "subject_not_found"),
         (RESULTS, [nav("/cart")], "subject_not_found"),
         (RESULTS, [*MUG, fill("Search products", "Tee")], "subject_not_found"),

@@ -129,12 +129,22 @@ def test_decoys_lower_precision_beside_a_real_detection():
     assert summary.recall == 1.0 and summary.post_gate_precision == pytest.approx(1 / 3)
 
 
-def test_decoy_takes_its_journey_from_the_scored_finding():
-    login_decoy = "decoy.login.signed_out_account_shows_login"
-    score = score_scenario(CLEAN, ["login"], [report([finding(login_decoy, journey="login")])])
-    assert score.incorrect_oracles == (login_decoy,)
+LOGIN_DECOY = "decoy.login.signed_out_account_shows_login"
+
+
+def test_decoy_is_scored_only_when_its_journey_is():
+    score = score_scenario(CLEAN, ["login"], [report([finding(LOGIN_DECOY, journey="login")])])
+    assert score.incorrect_oracles == (LOGIN_DECOY,)
     with pytest.raises(ScoringError, match="journey_not_scored"):
-        score_scenario(CLEAN, ["cart"], [report([finding(login_decoy, journey="login")])])
+        score_scenario(CLEAN, ["cart"], [report([finding(LOGIN_DECOY, journey="login")])])
+
+
+@pytest.mark.parametrize("scored", [["cart"], ["login", "cart"]])
+def test_decoy_filed_under_another_journey_is_rejected(scored):
+    # The verifier only credits a property in its own journey, so this report is malformed
+    # (review of #130: a Login decoy under "cart" was scored as a Cart incorrect report).
+    with pytest.raises(ScoringError, match="journey_not_scored"):
+        score_scenario(CLEAN, scored, [report([finding(LOGIN_DECOY, journey="cart")])])
 
 
 @pytest.mark.parametrize("oracle", ["decoy.cart.made_up", "decoy.", "cart.prices_match_catalog"])
