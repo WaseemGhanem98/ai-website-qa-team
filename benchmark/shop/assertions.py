@@ -8,27 +8,47 @@ A probe reads the page the replay ended on and the replayed actions that got the
 knows what was submitted. It never acts, so an assertion that needs the verifier's own extra
 actions to fail earns nothing. A probe fails only when its own defect is the sole explanation
 of the page. Anything another defect could also explain is inconclusive.
+
+Every replayed action must be one the probes can follow, or the claim is inconclusive: a
+navigation with no repeated query parameter, a fill or an Enter in a field named by its label or
+textbox name, or a click on a named button or link. Names must already be in the canonical form
+the page uses, because Playwright trims and collapses whitespace before it matches one exactly.
+A fill value may hold no control character, which a text field would drop or change.
 """
 
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, parse_qsl, urlsplit
 
 from benchmark.shop.app import DISCOUNT_CODE, PASSWORD, PRODUCTS, USERNAME
-from src.browser.gateway import ActionRequest
+from benchmark.shop.oracles import PASSWORD_REF
+from src.browser.gateway import ActionRequest, Locator
 from src.verification.models import Assertion, AssertionCheck
 
 type Actions = Sequence[ActionRequest]
 type Probe = Callable[[Assertion, str, Actions], AssertionCheck]
 
+# Whole snapshot lines only, so text typed into a field can't pass for a row or a total.
 _ROW = re.compile(
-    r'row "(?P<name>[^"$]+?) \$(?P<price>\d+\.\d\d) Quantity for [^"]+? (?P<qty>-?\d+) Update'
+    r'^\s*- row "(?P<name>[^"$]+?) \$(?P<price>\d+\.\d\d) Quantity for [^"]+? (?P<qty>-?\d+) '
+    r'Update [^"]+":$',
+    re.M,
 )
-_MONEY = re.compile(r"(?P<line>Subtotal|Discount|Total): (?P<sign>-?)\$(?P<d>\d+)\.(?P<c>\d\d)")
+_MONEY = re.compile(
+    r'^\s*- status: "(?P<line>Subtotal|Discount|Total): (?P<sign>-?)\$(?P<d>\d+)\.(?P<c>\d\d)"$',
+    re.M,
+)
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")  # a text field would drop or change them
 _RESULT = re.compile(r"^\s*- text: (?P<name>.+?) \$\d+\.\d\d$", re.M)
-_SUMMARY = re.compile(r'status: (?P<n>\d+) results? for "')
-_PASSWORD_REF = "qa_password"  # the verifier's name for the fixture password
+_CANONICAL = re.compile(r"[!-~]+(?: [!-~]+)*")  # printable ASCII words, single spaces
+_FIELD_ROLES = frozenset({"textbox", "searchbox"})
+_CONTROL_ROLES = frozenset({"button", "link"})
+# The fields from which Enter submits each form, by the form's submit button.
+_ENTER_SUBMITS = {
+    "Log in": frozenset({"Username", "Password"}),
+    "Search": frozenset({"Search products"}),
+}
 _SIGNED_IN = f"paragraph: Signed in as {USERNAME}"
 _REJECTED = "alert: Invalid username or password"
 _LEAVES_CART = frozenset({"/", "/login", "/account", "/search"})
@@ -56,11 +76,45 @@ def _verdict(holds: bool, expected: str, observed: str) -> AssertionCheck:
 # What the replayed actions did. Fields are named by label, or by a textbox's accessible name.
 
 
-def _field(action: ActionRequest) -> str | None:
-    locator = action.locator
-    if action.kind != "fill" or locator is None:
+def _canonical(name: str | None) -> str | None:
+    return name if name is not None and _CANONICAL.fullmatch(name) else None
+
+
+def _target(locator: Locator | None) -> str | None:
+    """The field a locator names, or None if it names no field by a canonical name."""
+    if locator is None:
         return None
-    return locator.label if locator.label is not None else locator.name
+    if locator.label is not None:
+        return _canonical(locator.label)
+    return _canonical(locator.name) if locator.role in _FIELD_ROLES else None
+
+
+def _modeled(action: ActionRequest) -> bool:
+    """Whether a probe can tell what this replayed action did to the page."""
+    locator = action.locator
+    match action.kind:
+        case "navigate":
+            pairs = parse_qsl(urlsplit(action.path or "").query, keep_blank_values=True)
+            keys = [key for key, _ in pairs]
+            return len(keys) == len(set(keys))  # the shop reads the last of repeated values
+        case "fill":
+            return _target(locator) is not None and not _CONTROL_CHARS.search(action.value or "")
+        case "press":
+            return action.key == "Enter" and _target(locator) is not None
+        case "click":
+            return (
+                locator is not None
+                and locator.role in _CONTROL_ROLES
+                and _canonical(locator.name) is not None
+            )
+        case "observe" | "screenshot":
+            return True
+        case _:
+            return False
+
+
+def _field(action: ActionRequest) -> str | None:
+    return _target(action.locator) if action.kind == "fill" else None
 
 
 def _clicked(action: ActionRequest, name: str, role: str = "button") -> bool:
@@ -74,7 +128,11 @@ def _clicked(action: ActionRequest, name: str, role: str = "button") -> bool:
 
 
 def _submits(action: ActionRequest, button: str) -> bool:
-    return _clicked(action, button) or (action.kind == "press" and action.key == "Enter")
+    """A click on the form's button, or Enter in one of the form's own fields."""
+    if _clicked(action, button):
+        return True
+    enter = action.kind == "press" and action.key == "Enter"
+    return enter and _target(action.locator) in _ENTER_SUBMITS[button]
 
 
 def _path(action: ActionRequest) -> str | None:
@@ -103,7 +161,7 @@ class _Login:
 
     @property
     def valid(self) -> bool:
-        right = self.secret == _PASSWORD_REF or (self.secret is None and self.password == PASSWORD)
+        right = self.secret == PASSWORD_REF or (self.secret is None and self.password == PASSWORD)
         return self.username == USERNAME and right
 
     @property
@@ -186,15 +244,18 @@ def _searched(actions: Actions) -> str | None:
     last = actions[-1]
     if _path(last) == "/search":
         values = parse_qs(urlsplit(last.path or "").query, keep_blank_values=True).get("q")
-        return values[0] if values else None
+        return values[0] if values and len(values) == 1 else None
     if not _submits(last, "Search"):
         return None
-    box: str | None = None
+    box: str | None = None  # the search box's value, while the replay is known to be on /search
     for action in actions[:-1]:
         if action.kind == "navigate":
             on_search = _path(action) == "/search"
             query = parse_qs(urlsplit(action.path or "").query, keep_blank_values=True)
-            box = (query.get("q") or [""])[0] if on_search else None
+            values = query.get("q") or [""]
+            box = values[0] if on_search and len(values) == 1 else None
+        elif action.kind in {"click", "press"}:
+            box = None  # the page may have changed
         elif _field(action) == "Search products" and box is not None:
             box = action.value or ""
     return box
@@ -213,10 +274,9 @@ def _shown(text: str, term: str) -> list[str] | None:
         return None
     if f'status: No products found for "{term}"' in text:
         return []
-    summary = _SUMMARY.search(text)
     names = [m["name"] for m in _RESULT.finditer(text)]
-    if summary is None or int(summary["n"]) != len(names):
-        return None
+    if f"status: {_count(len(names), term)}" not in text:
+        return None  # the page answered another query, or its count disagrees with its list
     return names
 
 
@@ -301,18 +361,30 @@ def _rows(text: str) -> dict[str, re.Match[str]]:
     return {m["name"]: m for m in _ROW.finditer(text)}
 
 
-def _line_quantity_total(assertion: Assertion, text: str, _: Actions) -> AssertionCheck:
+def _reloads_cart(action: ActionRequest) -> bool:
+    """A step that ends on a freshly loaded cart, so the page shows what the server holds."""
+    if _path(action) == "/cart" or _clicked(action, "Cart", role="link"):
+        return True
+    name = action.locator.name if action.kind == "click" and action.locator else None
+    on_cart = ("Add ", "Update ", "Remove ")
+    button = action.locator is not None and action.locator.role == "button"
+    return button and name is not None and (name == "Apply code" or name.startswith(on_cart))
+
+
+def _line_quantity_total(assertion: Assertion, text: str, actions: Actions) -> AssertionCheck:
+    if not actions or not _reloads_cart(actions[-1]):
+        return _unsure("subject_not_found")  # typed but unsubmitted values would show
     rows = _rows(text)
     row = rows.get(assertion.item or "")
     if row is None:
         return _unsure("subject_not_found")
     if int(row["qty"]) != assertion.quantity:
         return _unsure("subject_mismatch")
-    if "Discount: " in text or any(int(m["qty"]) < 1 for m in rows.values()):
+    totals = _totals(text)
+    if "Discount" in totals or any(int(m["qty"]) < 1 for m in rows.values()):
         # A discount or a non-positive quantity makes a total mismatch ambiguous between
         # properties, so it earns no credit for this one.
         return _unsure("ambiguous_state")
-    totals = _totals(text)
     if "Total" not in totals:
         return _unsure("total_not_shown")
     lines = sum(_cents(m["price"]) * int(m["qty"]) for m in rows.values())
@@ -389,10 +461,11 @@ def _persists(_: Assertion, text: str, actions: Actions) -> AssertionCheck:
 
 
 def _totals(text: str) -> dict[str, int]:
-    return {
-        m["line"]: (-1 if m["sign"] else 1) * (int(m["d"]) * 100 + int(m["c"]))
-        for m in _MONEY.finditer(text)
-    }
+    """The first Subtotal, Discount and Total status lines, in cents."""
+    totals: dict[str, int] = {}
+    for m in _MONEY.finditer(text):
+        totals.setdefault(m["line"], (-1 if m["sign"] else 1) * (int(m["d"]) * 100 + int(m["c"])))
+    return totals
 
 
 def _discount(_: Assertion, text: str, actions: Actions) -> AssertionCheck:
@@ -487,6 +560,8 @@ class ShopAssertionSuite:
         given = {name for name in ("item", "quantity") if getattr(assertion, name) is not None}
         if given != found.operands:
             return _unsure("operands_mismatch")
+        if not all(_modeled(action) for action in actions):
+            return _unsure("unmodeled_action")
         return found.probe(assertion, page_text, actions)
 
 

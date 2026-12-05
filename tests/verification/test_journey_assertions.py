@@ -13,7 +13,7 @@ import pytest
 from benchmark.shop.assertions import SHOP_ASSERTIONS
 from benchmark.shop.defects import DEFECTS
 from src.browser.gateway import ActionRequest, Gateway, Locator, Scope
-from src.verification.models import Assertion, Candidate
+from src.verification.models import Assertion, Candidate, Journey
 from src.verification.verifier import VerdictSigner
 from tests.verification.test_replay_assertion import assertion_verifier
 from tests.verification.test_verifier import JOB, PASSWORD, shop
@@ -40,7 +40,7 @@ VALID = [*LOGIN, fill("Password", secret="qa_password"), click("Log in")]
 WRONG = [*LOGIN, fill("Password", "not-the-password"), click("Log in")]
 
 # property -> (journey, operands, steps, the defect that breaks it)
-CASES: dict[str, tuple[str, dict[str, object], list[ActionRequest], str]] = {
+CASES: dict[str, tuple[Journey, dict[str, object], list[ActionRequest], str]] = {
     "login.valid_password_signs_in": ("login", {}, VALID, "login.valid_rejected"),
     "login.wrong_password_rejected": ("login", {}, WRONG, "login.wrong_password_accepted"),
     "login.logout_ends_session": (
@@ -96,7 +96,7 @@ CASES: dict[str, tuple[str, dict[str, object], list[ActionRequest], str]] = {
 
 
 async def run_claim(
-    site: str, root: Path, journey: str, steps: list[ActionRequest], assertion: Assertion
+    site: str, root: Path, journey: Journey, steps: list[ActionRequest], assertion: Assertion
 ) -> Candidate:
     """A scripted stand-in for a detector: perform the steps, then commit to one assertion."""
     async with Gateway(
@@ -114,7 +114,7 @@ async def run_claim(
         job_id=JOB,
         attempt=1,
         finding_id="f1",
-        journey=journey,  # type: ignore[arg-type]
+        journey=journey,
         title=f"Claim on {assertion.property}",
         action_ids=tuple(range(1, len(steps) + 2)),
         evidence=(shot.evidence,),
@@ -207,6 +207,128 @@ async def test_the_discount_property_ignores_a_wrong_subtotal(tmp_path, signer):
     assert verdict.verdict == "not_reproduced", verdict
 
 
+def press(key: str, locator: Locator | None = None) -> ActionRequest:
+    return ActionRequest(kind="press", key=key, locator=locator)
+
+
+def by_text(text: str, value: str | None = None) -> ActionRequest:
+    """A click, or with a value a fill, on whatever element shows this text."""
+    kind = "click" if value is None else "fill"
+    return ActionRequest(kind=kind, locator=Locator(text=text), value=value)
+
+
+# Claims made on the clean shop with steps a probe could misread: a repeated query value, an
+# element found by its text or by its role alone, or keys that move focus or submit from
+# elsewhere. The page is right, so none of them may earn credit (review of #122).
+DODGES: dict[str, tuple[Journey, Assertion, list[ActionRequest]]] = {
+    "the server searches the last of two query values": (
+        "search",
+        Assertion(property="search.lists_every_match"),
+        [nav("/search?q=Mug&q=Ceramic")],
+    ),
+    "two query values, one of them in another letter case": (
+        "search",
+        Assertion(property="search.ignores_letter_case"),
+        [nav("/search?q=L&q=Lamp")],
+    ),
+    "the search box is filled by its text": (
+        "search",
+        Assertion(property="search.lists_every_match"),
+        [nav("/search?q=Mug"), by_text("Search products", "Ceramic"), click("Search")],
+    ),
+    "an item is removed by its text": (
+        "cart",
+        Assertion(property="cart.keeps_items_across_pages"),
+        [*add("Ceramic Mug"), by_text("Remove Ceramic Mug"), nav("/"), nav("/cart")],
+    ),
+    "an item is removed with the keyboard": (
+        "cart",
+        Assertion(property="cart.keeps_items_across_pages"),
+        [
+            *add("Ceramic Mug"),
+            fill("Quantity for Ceramic Mug", "1"),
+            press("Tab"),
+            press("Tab"),
+            press("Enter"),
+            ActionRequest(kind="observe"),
+            nav("/"),
+            nav("/cart"),
+        ],
+    ),
+    "Enter on a link, not the login form": (
+        "login",
+        Assertion(property="login.wrong_password_rejected"),
+        [
+            *VALID,
+            nav("/login"),
+            fill("Username", "qa-user"),
+            fill("Password", "not-the-password"),
+            press("Enter", Locator(role="link", name="Account")),
+            ActionRequest(kind="observe"),  # lets the page settle before the claim's screenshot
+        ],
+    ),
+    "the username is filled again by its text": (
+        "login",
+        Assertion(property="login.valid_password_signs_in"),
+        [*VALID[:-1], by_text("Username", "someone-else"), click("Log in")],
+    ),
+    "the search box is filled as the page's only textbox": (
+        "search",
+        Assertion(property="search.lists_every_match"),
+        [
+            nav("/search?q=Mug"),
+            ActionRequest(kind="fill", locator=Locator(role="textbox"), value="Ceramic"),
+            click("Search"),
+        ],
+    ),
+    # Playwright trims and collapses whitespace before it matches a name or label exactly.
+    "the password is filled again under a label with a trailing space": (
+        "login",
+        Assertion(property="login.valid_password_signs_in"),
+        [*VALID[:-1], fill("Password ", "not-the-password"), click("Log in")],
+    ),
+    "a second login after logging out, by a button name with a trailing space": (
+        "login",
+        Assertion(property="login.logout_ends_session"),
+        [*VALID, click("Log out"), *VALID[:-1], click("Log in "), nav("/account")],
+    ),
+    "an item added by a button name with a trailing space": (
+        "cart",
+        Assertion(property="cart.keeps_items_across_pages"),
+        [nav("/search?q=Ceramic"), click("Add Ceramic Mug "), nav("/"), nav("/cart")],
+    ),
+    # The page shows typed values the server never received.
+    "a quantity typed but never submitted": (
+        "cart",
+        Assertion(property="cart.line_quantity_total", item="Ceramic Mug", quantity=2),
+        [*add("Ceramic Mug"), fill("Quantity for Ceramic Mug", "2")],
+    ),
+    "a total typed into the discount box": (
+        "cart",
+        Assertion(property="cart.line_quantity_total", item="Ceramic Mug", quantity=1),
+        [*add("Ceramic Mug"), fill("Discount code", "Total: $99.00")],
+    ),
+}
+
+
+@pytest.mark.parametrize("dodge", sorted(DODGES))
+async def test_steps_a_probe_cannot_follow_earn_no_credit(tmp_path, signer, dodge):
+    journey, assertion, steps = DODGES[dodge]
+    with shop() as (site, admin, _):
+        candidate = await run_claim(site, tmp_path, journey, steps, assertion)
+        verdict = await assertion_verifier(site, admin, tmp_path, signer).verify(candidate)
+    assert verdict.verdict == "inconclusive", verdict
+
+
+async def test_enter_in_a_login_field_counts_as_logging_in(tmp_path, signer):
+    steps = [*VALID[:-1], press("Enter", Locator(label="Password"))]
+    prop = "login.valid_password_signs_in"
+    with shop("login.valid_rejected") as (site, admin, _):
+        candidate = await run_claim(site, tmp_path, "login", steps, Assertion(property=prop))
+        verdict = await assertion_verifier(site, admin, tmp_path, signer).verify(candidate)
+    assert verdict.verdict == "reproduced", verdict
+
+
 # Probe rules that need no browser: the subject must match what the replay actually did.
 
 ACCOUNT = '- main:\n  - heading "Account" [level=1]\n  - paragraph: Signed in as qa-user\n'
@@ -259,6 +381,160 @@ def test_login_probes_use_the_replayed_submission(prop, text, actions, expected)
 )
 def test_each_property_takes_exactly_its_operands(prop, operands, expected):
     assert probe(prop, "- text: anything\n", [nav("/cart")], **operands) == expected
+
+
+MUG_RESULTS = (
+    '- main:\n  - heading "Search" [level=1]\n  - status: 1 result for "Ceramic"\n'
+    "  - list:\n    - listitem:\n      - text: Ceramic Mug $12.00\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("actions", "expected"),
+    [
+        ([nav("/search?q=Mug&q=Ceramic")], "unmodeled_action"),
+        (
+            [
+                nav("/search?q=Mug"),
+                ActionRequest(kind="select", locator=Locator(label="Sort"), value="Price"),
+            ],
+            "unmodeled_action",
+        ),
+        ([nav("/search?q=Mug"), by_text("Search")], "unmodeled_action"),
+        ([nav("/search?q=Mug"), click("Search", role="checkbox")], "unmodeled_action"),
+        (
+            [nav("/search?q=Mug"), ActionRequest(kind="click", locator=Locator(role="button"))],
+            "unmodeled_action",
+        ),
+        (
+            [
+                nav("/search?q=Mug"),
+                ActionRequest(kind="click", locator=Locator(label="Search products")),
+            ],
+            "unmodeled_action",
+        ),
+        (
+            [
+                nav("/search?q=Mug"),
+                ActionRequest(kind="fill", locator=Locator(test_id="q"), value="x"),
+            ],
+            "unmodeled_action",
+        ),
+        (
+            [nav("/search?q=Mug"), press("Escape", Locator(label="Search products"))],
+            "unmodeled_action",
+        ),
+        ([nav("/search?q=Mug"), press("Enter")], "unmodeled_action"),
+        ([nav("/search?q=Mug"), click("Search\u00a0")], "unmodeled_action"),
+        ([nav("/search?q=Mug"), click("Sea\u200brch")], "unmodeled_action"),
+        (
+            [nav("/search?q=x"), fill("Search  products", "Mug"), click("Search")],
+            "unmodeled_action",
+        ),
+        (
+            [nav("/search?q=Mug"), press("Enter", Locator(role="button", name="Search"))],
+            "unmodeled_action",
+        ),
+        # The summary must name the very term the replay searched for.
+        ([nav("/search?q=Mug")], "count_not_shown"),
+        # Enter in the search box submits the search; Enter in another field doesn't.
+        (
+            [
+                nav("/search?q=x"),
+                fill("Search products", "Mug"),
+                press("Enter", Locator(label="Search products")),
+            ],
+            "count_not_shown",
+        ),
+        (
+            [
+                nav("/search?q=x"),
+                fill("Search products", "Mug"),
+                press("Enter", Locator(label="Discount code")),
+            ],
+            "subject_not_found",
+        ),
+        # A click between the query and the submit may have changed the page and the box.
+        (
+            [nav("/search?q=Mug"), click("Search", role="link"), click("Search")],
+            "subject_not_found",
+        ),
+    ],
+)
+def test_search_probes_follow_only_steps_they_can_model(actions, expected):
+    assert probe("search.lists_every_match", MUG_RESULTS, actions) == expected
+
+
+def test_enter_submits_the_login_form_only_from_its_own_fields():
+    wrong = WRONG[:-1]
+    assert (
+        probe(
+            "login.wrong_password_rejected",
+            ACCOUNT,
+            [*wrong, press("Enter", Locator(label="Password"))],
+        )
+        == "fail"
+    )
+    assert (
+        probe(
+            "login.wrong_password_rejected",
+            ACCOUNT,
+            [*wrong, press("Enter", Locator(role="textbox", name="Username"))],
+        )
+        == "fail"
+    )
+    assert (
+        probe(
+            "login.wrong_password_rejected",
+            ACCOUNT,
+            [*wrong, press("Enter", Locator(label="Discount code"))],
+        )
+        == "subject_not_found"
+    )
+
+
+@pytest.mark.parametrize("typed", [f"{PASSWORD}\n", f"{PASSWORD}\r", f"{PASSWORD}\t"])
+def test_a_value_the_browser_would_change_is_unmodeled(typed):
+    # A single-line field drops line breaks, so the server would get the right password.
+    steps = [*LOGIN, fill("Password", typed), click("Log in")]
+    assert probe("login.wrong_password_rejected", ACCOUNT, steps) == "unmodeled_action"
+
+
+CART_PAGE = (
+    '- main:\n  - heading "Cart" [level=1]\n  - status: "Subtotal: $12.00"\n'
+    '  - status: "Total: $12.00"\n  - table:\n    - rowgroup:\n'
+    '      - row "Ceramic Mug $12.00 Quantity for Ceramic Mug 1 Update Ceramic Mug Remove'
+    ' Ceramic Mug":\n        - cell "Ceramic Mug"\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("page", "last", "expected"),
+    [
+        (CART_PAGE, nav("/cart"), "pass"),
+        (CART_PAGE, click("Update Ceramic Mug"), "pass"),
+        (CART_PAGE, fill("Quantity for Ceramic Mug", "1"), "subject_not_found"),
+        (CART_PAGE, click("Log in"), "subject_not_found"),
+        # Only the status lines count, and the first total wins.
+        (
+            CART_PAGE.replace(
+                '  - status: "Subtotal', '  - textbox "Note": "Total: $9.00"\n  - status: "Subtotal'
+            ),
+            nav("/cart"),
+            "pass",
+        ),
+        (CART_PAGE + '  - textbox "Discount code": "Total: $99.00"\n', nav("/cart"), "pass"),
+        (
+            CART_PAGE.replace('"Total: $12.00"', '"Total: $12.00"\n  - status: "Total: $9.00"'),
+            nav("/cart"),
+            "pass",
+        ),
+    ],
+)
+def test_the_total_is_read_from_a_freshly_loaded_cart(page, last, expected):
+    steps = [*add("Ceramic Mug"), last]
+    got = probe("cart.line_quantity_total", page, steps, item="Ceramic Mug", quantity=1)
+    assert got == expected
 
 
 def test_remove_probe_needs_the_remove_click_to_be_last():

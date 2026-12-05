@@ -42,7 +42,7 @@ Every seeded defect has one public property. Each property takes exactly the ope
 | Search | `search.lists_every_match` | none | the page lists every match but the last |
 | Search | `search.empty_query_prompts` | none | a blank query gives "Internal Server Error" instead of "Enter a search term" |
 | Search | `search.no_results_message` | none | a query no product matches shows no message |
-| Cart | `cart.line_quantity_total` | `item`, `quantity` | the total isn't the sum of price times quantity |
+| Cart | `cart.line_quantity_total` | `item`, `quantity` | the last action loads the cart, and the total isn't the sum of price times quantity |
 | Cart | `cart.remove_removes_selected` | `item` | the last action removes the item, and it's still in the cart |
 | Cart | `cart.rejects_non_positive_quantity` | `item` | the last action sets the item's quantity to zero or less, and the cart shows it |
 | Cart | `cart.keeps_items_across_pages` | none | items added before leaving the cart are gone when the last action reopens it |
@@ -55,9 +55,24 @@ Every seeded defect has one public property. Each property takes exactly the ope
 
 A last action that doesn't match the property gives `subject_not_found` or `subject_mismatch`. A page the probe can't read gives `unexpected_page`.
 
+**Only steps a probe can follow.** A probe reads the steps to know what was submitted, so every replayed step must be one it can model. Anything else makes the claim `unmodeled_action`:
+- a navigation that repeats a query parameter (the shop reads the last value, a probe the first);
+- a fill, or an Enter, in a field not named by its label or textbox name;
+- a fill whose value has a control character, such as a line break, which a text field drops or changes;
+- a click on anything but a button or link named by its role and name;
+- any other key, a `select`, or Enter outside a form field;
+- a name or label that isn't printable ASCII words with single spaces. Playwright trims and collapses whitespace before it matches exactly, so `"Password "` fills the Password field under another name.
+
+Enter counts as submitting a form only from that form's own fields: Username or Password for Log in, the search box for Search. A search count must name the very term the replay searched for.
+
+**Only what the server holds.** The snapshot shows what was typed into a field, submitted or not. So the Cart total property needs the last step to load the cart afresh: opening `/cart`, the Cart link, or an Add, Update, Remove or Apply code button. Totals come only from the page's status lines, and rows only from row lines.
+
+Review of #122 found each of these rules by earning credit on the clean shop.
+
 **Tests.** `tests/verification/test_journey_assertions.py` covers this in real browsers:
 - each property is reproduced on its own seeded shop and holds on the clean shop;
-- replayed against each other defect of its journey, alone (34 pairs), no property is reproduced.
+- replayed against each other defect of its journey, alone (34 pairs), no property is reproduced;
+- thirteen claims built from steps a probe can't follow, or from values the server never got, earn no credit on the clean shop.
 
 Decoy properties, which no seeded defect breaks, come next. The harness's report tool offers these properties in E2.
 

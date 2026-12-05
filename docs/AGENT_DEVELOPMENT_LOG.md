@@ -2686,3 +2686,100 @@ The earlier findings, from "Review of #113, and uncompressed provider replies":
 
 **Human review.** None yet.
 
+
+## Review of #122: steps the probes can't follow (2026-12-05)
+
+**Who decided.** Elad reviews every PR. On 2026-12-05 he told the agent to fix the review findings and merge without asking again.
+
+**What the review found.** A probe reads the replayed steps to know what was submitted. It only modeled some kinds of step, so a claim could act one way and let the probe believe another. Each case below earned a signed `reproduced` on the clean shop, so it credited a defect that wasn't there:
+- `/search?q=Mug&q=Ceramic`. The shop searches the last value, the probe read the first. Credited `search.lists_every_match`, and with `q=L&q=Lamp`, `search.ignores_letter_case`.
+- Filling the search box by its text, or as the page's only unnamed textbox. Credited `search.lists_every_match`.
+- Removing an item by the Remove button's text, or with Tab, Tab, Enter. Credited `cart.keeps_items_across_pages`.
+- Enter on the "Account" link after typing a wrong password. Credited `login.wrong_password_rejected`.
+- Filling the username again by its text. Credited `login.valid_password_signs_in`.
+- Names with a trailing space (found by the security reviewer subagent). Playwright trims and collapses whitespace before an exact match, so `"Password "` fills the Password field under another key, `"Log in "` logs in again unseen, and `"Add Ceramic Mug "` records an item name no row has. Credited the valid-login, logout and persistence properties.
+
+The adversarial reviewer subagent found two more, also on the clean shop:
+- **Typed but never submitted.** `cart.line_quantity_total` read the live page. The cart row and the discount box show what was typed, so ending a claim on a quantity fill of 2, or on `Total: $99.00` typed into the discount box, was credited. The second one is new in this branch, which took the last "Total:" on the page instead of the first.
+- **A line break in the password.** A text field drops it, so the server signs in while the probe sees a wrong password. Today only the detector's secret redaction blocks this, and the probe shouldn't depend on that.
+
+Also found: `AssertionReport` inherited the now-optional operands, so the harness accepted a Cart report with no item or quantity. `docs/EVALUATION_SCORING.md` still said Cart only.
+
+One case was not a hole. An unnamed textbox fill on the login page diverges, because the password field is also a textbox in the accessibility snapshot. That case moved to the search page, which has only one textbox.
+
+**Test first.** New tests in `tests/verification/test_journey_assertions.py`:
+- `test_steps_a_probe_cannot_follow_earn_no_credit`, 11 real-browser claims on the clean shop;
+- `test_search_probes_follow_only_steps_they_can_model`, 17 probe rows;
+- `test_enter_submits_the_login_form_only_from_its_own_fields`;
+- `test_enter_in_a_login_field_counts_as_logging_in`, which keeps Enter from a login field working.
+
+There is also `tests/harnesses/test_team_agent.py::test_a_cart_assertion_report_still_needs_its_item_and_quantity`.
+
+**Red run, first round.** `uv run pytest -q tests/verification/test_journey_assertions.py tests/harnesses/test_team_agent.py -k "probe_cannot or follow_only or own_fields or item_and_quantity"` gave 30 failed:
+- all 11 browser claims, each `verdict='reproduced'`;
+- all 17 rows;
+- the login Enter test;
+- the report test.
+
+Two red runs needed fixing first:
+- The Enter-on-link claim lost its screenshot to the navigation. An `observe` step lets the page settle.
+- The keyboard removal once failed its next navigation, for the same reason. It got the same fix.
+
+**The fix**, in `benchmark/shop/assertions.py`:
+- **One gate.** `ShopAssertionSuite.probe` returns `unmodeled_action` unless every replayed step is one of these:
+  - a navigation with no repeated query parameter;
+  - a fill, or an Enter, in a field named by its label or its textbox name;
+  - a click on a button or link named by role and name.
+
+  Every name must be printable ASCII words with single spaces.
+- **Enter submits a form** only from that form's own fields.
+- **A search count** must name the exact term the replay searched for.
+- **The search box is forgotten** after any click or key press before the submit.
+- `AssertionReport` requires `item` and `quantity` again until E2.
+- `PASSWORD_REF` now comes from `benchmark/shop/oracles.py`.
+- `run_claim` takes a `Journey`, so its `# type: ignore` is gone.
+
+**Green run, first round.** The two files above plus `tests/verification/test_replay_assertion.py`, without `-k`, gave 144 passed, every red test included.
+
+**Red run, second round** (the adversarial findings). `uv run pytest -q tests/verification/test_journey_assertions.py -k "probe_cannot or browser_would or freshly_loaded"` gave 9 failed:
+- the two new browser claims, each `reproduced`;
+- `test_a_value_the_browser_would_change_is_unmodeled` for a line feed, a carriage return and a tab;
+- four rows of `test_the_total_is_read_from_a_freshly_loaded_cart`: two unsubmitted last steps, and two pages with a second total.
+
+**The fix, second round:**
+- **The Cart total** needs the last step to load the cart.
+- **Rows and totals** match whole snapshot lines only, and the first total wins.
+- **A fill value** with a control character is `unmodeled_action`.
+
+**Green run, second round.** The three files gave 155 passed.
+
+**Mutation checks.** Each protection was removed in turn, with the files restored after each run. All 12 mutants were killed:
+
+| Mutant | Killed by |
+|---|---|
+| No gate | `test_steps_a_probe_cannot_follow_earn_no_credit` (trailing-space re-login) |
+| Any Enter submits | `test_search_probes_follow_only_steps_they_can_model` (Enter in the discount field) |
+| The summary's term isn't checked | the same test (a count for "Ceramic" after searching "Mug") |
+| Names aren't checked for canonical form | `test_steps_a_probe_cannot_follow_earn_no_credit` (trailing-space re-login) |
+| A repeated query parameter is allowed | `test_search_probes_follow_only_steps_they_can_model` (`q=Mug&q=Ceramic`) |
+| A click doesn't reset the search box | the same test (a Search link click before the submit) |
+| Clicks of any role are allowed | the same test (a checkbox click) |
+| The report's operands are optional | `test_a_cart_assertion_report_still_needs_its_item_and_quantity` |
+| The Cart total doesn't need a reloaded cart | `test_steps_a_probe_cannot_follow_earn_no_credit` (quantity typed, never submitted) |
+| Any line can be a total | `test_the_total_is_read_from_a_freshly_loaded_cart` (a typed total above the real one) |
+| The last total wins | the same test (two Total status lines) |
+| Control characters are allowed in fill values | `test_a_value_the_browser_would_change_is_unmodeled` |
+
+The "any line can be a total" mutant first survived. On a real cart page, typed text comes after the status lines, so first-match alone hides a typed total. A row with the typed total above the status lines now kills it. The row anchor for cart lines is defense in depth with no test of its own: the snapshot escapes quotes inside a field's value, so a typed value can't form a row line.
+
+**Not fixed here.**
+- **The password name.** The login probe assumes the verifier's `qa_password` secret is the fixture password. A verifier given another value under that name would credit every rejected login. Today every verifier gets the fixture password.
+- **The submit race.** The remove and non-positive probes rely on the gateway settling the POST, redirect and GET before the verifier observes. That's 30 of 30 `not_reproduced` on macOS, but it's unconfirmed on Linux.
+
+Both are recorded for E2.
+
+**Checks after both rounds** (macOS, Python 3.12):
+- `uv run ruff check .`, `uv run ruff format --check .` (256 files) and `uv run mypy` (91 files) were clean.
+- `uv run pytest -q` gave 888 passed, 66 skipped and 1 xfailed.
+
+**Human review.** None yet.
