@@ -690,6 +690,7 @@ def _synthetic():
                 "uncertain_microusd": 0,
                 "p50_seconds": 0,
                 "p95_seconds": 0,
+                "metrics": {key: 0 for key in run_model_eval._RUNNER_METRICS},
             }
             for name in ("agents-1", "agents-3")
         },
@@ -701,6 +702,8 @@ def _synthetic():
         "manifest_sha256": "0",
         "configuration_sha256": "0",
         "run_id": "r",
+        "started_utc": "2026-12-05T00:00:00+00:00",
+        "finished_utc": "2026-12-05T00:00:01+00:00",
         "seed": 1,
         "repetitions": 1,
         "aggregate_trial_budget": {},
