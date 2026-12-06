@@ -476,6 +476,299 @@ def test_a_run_cap_too_small_for_one_call_halts_before_scoring_anything(tmp_path
         assert arm["detected"] == 0
 
 
+# Study 3: per-finding receipts (gap G5) and planted cases for check D4 (gap G13).
+
+
+@pytest.mark.parametrize(
+    ("extra", "error"),
+    [
+        (["--credit-basis", "replay_assertion"], "plant_cases_requires_dry_run"),
+        (["--dry-run"], "plant_cases_requires_replay_assertion"),
+    ],
+)
+def test_planting_is_refused_outside_an_assertion_credit_dry_run(tmp_path, extra, error):
+    arguments = [str(_manifest(tmp_path)), str(tmp_path / "out"), "--plant-cases", *extra]
+    with pytest.raises(SystemExit, match=error):
+        run_model_eval.main(arguments)
+    assert not (tmp_path / "out").exists()
+
+
+def test_the_planted_mock_changes_only_the_login_and_search_reports():
+    import httpx
+
+    def last(transport, journey, done, missing=()):
+        items = [{"role": "user", "content": run_model_eval.TEST_PLANS[journey]}]
+        for action in range(1, done + 1):
+            evidence = action not in missing
+            body = {"action_id": action, "untrusted_observation": "page", "has_evidence": evidence}
+            items += [
+                {"type": "function_call", "call_id": f"c{action}", "name": "activate"},
+                {
+                    "type": "function_call_output",
+                    "call_id": f"c{action}",
+                    "output": json.dumps(body),
+                },
+            ]
+        request = httpx.Request(
+            "POST", "http://mock/v1/responses", json={"model": "m", "input": items}
+        )
+        (item,) = transport.handle_request(request).json()["output"]
+        return item["name"], json.loads(item["arguments"])
+
+    plain = run_model_eval._mock_provider("replay_assertion")
+    planted = run_model_eval._mock_provider("replay_assertion", plant=True)
+    assert last(planted, "login", 4) == (
+        "report_assertion",
+        {"evidence_action": 4, "property": "login.signed_out_account_shows_login"},
+    )
+    assert last(planted, "search", 1) == (
+        "report_assertion",
+        {"evidence_action": 1, "property": "search.empty_query_prompts"},
+    )
+    assert last(planted, "cart", 3) == last(plain, "cart", 3)
+    assert last(plain, "login", 4) == ("report", {"outcome": "passed", "evidence_action": 4})
+    assert last(plain, "search", 1) == ("report", {"outcome": "passed", "evidence_action": 1})
+    # An early stop keeps the planted claim, citing the last action that had evidence.
+    assert last(planted, "login", 2, missing={2}) == (
+        "report_assertion",
+        {"evidence_action": 1, "property": "login.signed_out_account_shows_login"},
+    )
+
+
+def test_a_planted_dry_run_counts_every_case_and_fails_no_journey(tmp_path, capsys):
+    # Check D4: a credited finding, a decoy claim, an inconclusive finding with its reason, a
+    # not_reproduced finding and an invalid one, all from the mock. Check D9: no journey
+    # fails, even on the shop where Cart's search step finds nothing. D5: nothing published
+    # on a journey that holds no seeded defect.
+    path = tmp_path / "planted.json"
+    path.write_text(
+        Manifest(
+            version=1,
+            scenarios=(
+                Scenario(id="public-clean", defects=()),
+                Scenario(id="public-cart", defects=(SEEDED,)),
+                Scenario(id="public-dropped", defects=("search.drops_last_result",)),
+            ),
+        ).model_dump_json()
+    )
+    out = tmp_path / "out"
+    arguments = [str(path), str(out), "--dry-run", "--seed", "5", "--plant-cases"]
+    code = run_model_eval.main([*arguments, "--credit-basis", "replay_assertion"])
+    printed, _ = capsys.readouterr()
+    assert code == 0
+    summary = json.loads(printed)
+    for arm in summary["arms"].values():
+        assert arm["journey_failures"] == {}
+        assert arm["attempted_trials"] == arm["reliable_trials"] == 3
+        assert arm["clean_with_verified_false_positive"] == 0
+    (claims_path,) = out.glob("*/claims.json")
+    claims = json.loads(claims_path.read_text())
+    assert not {"public-clean", "public-cart", "public-dropped"} & set(
+        claims_path.read_text().split('"')
+    )
+    tallies = run_model_eval.finding_tallies(claims)
+    assert tallies["credited"] > 0
+    assert tallies["decoy_claims"] > 0
+    assert tallies["verdicts"]["inconclusive"] > 0
+    assert tallies["inconclusive_reasons"] and None not in tallies["inconclusive_reasons"]
+    # The planted Search claim, apart from the decoy (which Login's steps also leave undecided).
+    search = {r["reason"] for r in claims if r["verdict"] == "inconclusive" and not r["decoy"]}
+    assert search == {"subject_mismatch"}
+    assert tallies["verdicts"]["not_reproduced"] > 0
+    assert tallies["verdicts"]["invalid"] > 0
+    # What a correct system keeps at zero stays at zero on the mock.
+    assert tallies["decoy_reproduced"] == 0
+    assert tallies["wrong_publications"] == 0
+    assert tallies["published_without_defect"] == 0
+    assert tallies["clean_false_positives"] == 0
+    keys = {"trial", "slot", "journey_run", "property", "decoy", "verdict", "reason", "credited"}
+    for row in claims:
+        assert keys <= set(row)
+    for arm in summary["arms"].values():
+        # The Search plant on the dropped-result shop is a finding on the seeded journey that
+        # earns no credit; the Cart claim on the Cart shop is credited.
+        assert arm["attribution_gap"] == {
+            "seeded_trials": 2,
+            "with_finding_on_seeded_journey": 2,
+            "credited_trials": 1,
+            "rate": 0.5,
+        }
+        assert arm["published_without_defect"]["with_published"] == 0
+        assert arm["published_without_defect"]["journeys"] > 0
+
+
+def _record(journey, findings, trial="t1", slot=0):
+    from src.evaluation.model_session import FindingReceipt, JourneyRecord
+
+    receipts = tuple(
+        FindingReceipt(
+            finding_id=f"f{n}",
+            property=prop,
+            decoy=decoy,
+            verdict=verdict,
+            reason=reason,
+            oracle=oracle,
+            claim="[untrusted detector claim] c",
+        )
+        for n, (prop, decoy, verdict, reason, oracle) in enumerate(findings)
+    )
+    return JourneyRecord(
+        trial_id=trial,
+        slot=slot,
+        journey=journey,
+        state="COMPLETED",
+        outcome="bug_candidate" if receipts else "passed",
+        failure=None,
+        candidates=len(receipts),
+        verified=tuple(r.oracle for r in receipts if r.verdict == "reproduced" and r.oracle),
+        claims=tuple(r.claim for r in receipts),
+        settled_microusd=0,
+        uncertain_microusd=0,
+        requests=1,
+        findings=receipts,
+    )
+
+
+def _score(scenario, seeded, detected, unique):
+    from benchmark.shop.scoring import ScenarioScore
+
+    return ScenarioScore(
+        scenario_id=scenario,
+        credit_basis="replay_assertion",
+        journeys=("login", "search", "cart"),
+        seeded=seeded,
+        eligible=seeded,
+        detected=detected,
+        missed=(),
+        incorrect_oracles=(),
+        unique_reported=unique,
+        duplicates=0,
+        candidates=unique,
+        reproduced=unique,
+        invalid=0,
+    )
+
+
+_TOTAL = ("cart.line_quantity_total", False, "reproduced", None, "cart.total_reflects_quantity")
+_HELD = ("cart.line_quantity_total", False, "not_reproduced", None, None)
+_DECOY = ("cart.prices_match_catalog", True, "reproduced", None, "decoy.cart.prices_match_catalog")
+_LOGOUT = ("login.logout_ends_session", False, "reproduced", None, "login.logout_ends_session")
+_UNSURE = ("search.lists_every_match", False, "inconclusive", "ambiguous_state", None)
+_UNSIGNED = ("login.valid_password_signs_in", False, "inconclusive", "subject_not_found", None)
+
+
+def _synthetic():
+    """t1 seeded on Cart: two workers both claim the total (credited) and the decoy, and
+    Login publishes a wrong finding. t2 clean: the total is published. t3 seeded on Cart:
+    its Cart claim did not reproduce. t4 seeded on Cart: its only finding is on Login."""
+    from src.evaluation.runner import TrialVerdict
+
+    verdicts = [
+        TrialVerdict("t1", "agents-1", "seeded", True, _score("seeded", (SEEDED,), (SEEDED,), 3)),
+        TrialVerdict("t2", "agents-1", "clean", True, _score("clean", (), (), 1)),
+        TrialVerdict("t3", "agents-1", "seeded", True, _score("seeded", (SEEDED,), (), 0)),
+        TrialVerdict("t4", "agents-1", "seeded", True, _score("seeded", (SEEDED,), (), 0)),
+    ]
+    records = [
+        _record("cart", [_TOTAL, _DECOY], "t1", 0),
+        _record("cart", [_TOTAL, _DECOY], "t1", 1),
+        _record("search", [_UNSURE], "t1"),
+        _record("login", [_LOGOUT], "t1"),
+        _record("cart", [_TOTAL], "t2"),
+        _record("cart", [_HELD], "t3"),
+        _record("search", [], "t3"),
+        _record("login", [], "t3"),
+        _record("cart", [], "t4"),
+        _record("login", [_UNSIGNED], "t4"),
+    ]
+    result = {
+        "arms": {
+            name: {
+                "voided_trials": 0,
+                "not_run_trials": 0,
+                "cost_microusd": 0,
+                "uncertain_microusd": 0,
+                "p50_seconds": 0,
+                "p95_seconds": 0,
+                "metrics": {key: 0 for key in run_model_eval._RUNNER_METRICS},
+            }
+            for name in ("agents-1", "agents-3")
+        },
+        "halted": None,
+        "credit_basis": "replay_assertion",
+        "mode": "offline_fixture",
+        "provider": "mock",
+        "model": "m",
+        "manifest_sha256": "0",
+        "configuration_sha256": "0",
+        "run_id": "r",
+        "started_utc": "2026-12-05T00:00:00+00:00",
+        "finished_utc": "2026-12-05T00:00:01+00:00",
+        "seed": 1,
+        "repetitions": 1,
+        "aggregate_trial_budget": {},
+    }
+    scenarios = {"seeded": (SEEDED,), "clean": ()}
+    return run_model_eval._analyse(result, verdicts, records, scenarios)
+
+
+def test_counters_a_correct_system_keeps_at_zero_count_synthetic_records():
+    # Check D4's second half: a clean false positive (S2), a publication on a journey that
+    # holds no defect (S13), a wrong publication on a seeded scenario (S3) and a reproduced
+    # decoy, each counted on its own.
+    summary, claims = _synthetic()
+    assert summary["arms"]["agents-1"]["clean_with_verified_false_positive"] == 1
+    tallies = run_model_eval.finding_tallies(claims)
+    assert tallies["findings"] == 9
+    # Two workers credited the same defect in t1: the scorer counts it once, and so do we.
+    assert tallies["credited"] == 1
+    # S3 over unique publications on seeded scenarios (t1: total, decoy, logout). The clean
+    # trial's publication is S2's, not S3's.
+    assert (tallies["wrong_publications"], tallies["unique_published_seeded"]) == (2, 3)
+    assert tallies["clean_false_positives"] == 1
+    # Journey runs, not findings: t1's Login and t2's Cart.
+    assert tallies["published_without_defect"] == 2
+    assert (tallies["decoy_claims"], tallies["decoy_reproduced"]) == (2, 2)
+    assert tallies["verdicts"] == {"reproduced": 6, "inconclusive": 2, "not_reproduced": 1}
+    assert tallies["inconclusive_reasons"] == {"ambiguous_state": 1, "subject_not_found": 1}
+    rows = [(r["property"], r["decoy"], r["verdict"], r["reason"], r["credited"]) for r in claims]
+    assert rows[:2] == [
+        ("cart.line_quantity_total", False, "reproduced", None, True),
+        ("cart.prices_match_catalog", True, "reproduced", None, False),
+    ]
+    assert all("seeded" not in row.values() and "clean" not in row.values() for row in claims)
+
+
+def test_each_claims_row_names_its_trial_slot_and_journey_run():
+    _, claims = _synthetic()
+    runs = [(r["trial"], r["slot"], r["arm"], r["journey_run"]) for r in claims[:5]]
+    assert runs == [
+        ("t1", 0, "agents-1", "t1/0/cart"),
+        ("t1", 0, "agents-1", "t1/0/cart"),
+        ("t1", 1, "agents-1", "t1/1/cart"),
+        ("t1", 1, "agents-1", "t1/1/cart"),
+        ("t1", 0, "agents-1", "t1/0/search"),
+    ]
+
+
+def test_the_attribution_gap_and_publications_without_a_defect_are_per_arm():
+    summary, _ = _synthetic()
+    arm = summary["arms"]["agents-1"]
+    # S9: t1 and t3 have a finding on the Cart journey, t4 only on Login; t1 is credited.
+    assert arm["attribution_gap"] == {
+        "seeded_trials": 3,
+        "with_finding_on_seeded_journey": 2,
+        "credited_trials": 1,
+        "rate": 1 / 3,
+    }
+    # S13: unseeded journey runs are t1 Login and Search, t2 Cart, t3 Login and Search, t4
+    # Login; t1 Login and t2 Cart published (t4's Login finding was not).
+    assert arm["published_without_defect"] == {"journeys": 6, "with_published": 2, "rate": 2 / 6}
+    empty = summary["arms"]["agents-3"]
+    assert empty["attribution_gap"]["rate"] is None
+    assert empty["published_without_defect"] == {"journeys": 0, "with_published": 0, "rate": None}
+
+
 def test_a_planted_projected_overrun_halts_the_dry_run_at_the_first_boundary(tmp_path, capsys):
     # Check D8 through the command: the pilot spent $0.99 of a $1.00 cap, so any study spend
     # projects past the cap (rule R2). The run stops after repetition one and exits 2.

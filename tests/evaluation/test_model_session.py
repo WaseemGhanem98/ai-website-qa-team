@@ -382,3 +382,123 @@ async def test_the_verifier_runs_on_the_credit_basis_it_is_given(tmp_path):
     assert report["credit_basis"] == "replay_assertion"
     # This script's finding names no assertion, so nothing is credited on this basis.
     assert report["verified"] == []
+
+
+# Per-finding receipts (Study 3, gap G5). The provider is a script; the shop, gateway,
+# verifier, gate and service are real.
+
+_ASSERT_TOTAL = (
+    "report_assertion",
+    {
+        "evidence_action": 3,
+        "property": "cart.line_quantity_total",
+        "item": "Ceramic Mug",
+        "quantity": 2,
+    },
+)
+_ASSERT_DECOY = (
+    "report_assertion",
+    {"evidence_action": 3, "property": "cart.prices_match_catalog"},
+)
+_SEARCH_EMPTY = [
+    ("activate", {"control": "search_mug"}),
+    ("report_assertion", {"evidence_action": 1, "property": "search.empty_query_prompts"}),
+]
+
+
+class _Forged:
+    """A detector that replaces its finding's evidence reference with one of its own."""
+
+    def __init__(self, worker):
+        self.worker = worker
+        self.name = worker.name
+
+    async def start(self, task):
+        result = await self.worker.start(task)
+        findings = [f.model_copy(update={"evidence_ref": "forged.png"}) for f in result.findings]
+        return result.model_copy(update={"findings": findings})
+
+    async def status(self, job_id):
+        return await self.worker.status(job_id)
+
+    async def cancel(self, job_id):
+        await self.worker.cancel(job_id)
+
+    async def resume(self, job_id):
+        await self.worker.resume(job_id)
+
+
+def _replay_worker(tmp_path: Path, script, *, forged: bool = False):
+    key = key_file(tmp_path)
+
+    def worker(origin: str, artifacts: Path, ledger: str, job_cap: int, run_cap: int):
+        built = live_factory(
+            origin=origin,
+            artifacts=str(artifacts),
+            key_file=str(key),
+            ledger=ledger,
+            job_cap_microusd=str(job_cap),
+            run_cap_microusd=str(run_cap),
+            transport=provider(script, []),
+            credit_basis="replay_assertion",
+        )
+        return _Forged(built) if forged else built
+
+    return worker
+
+
+_TOTAL = [*CART[:-1], _ASSERT_TOTAL]
+
+
+@pytest.mark.parametrize(
+    ("scenario", "journey", "script", "forged", "expected"),
+    [
+        (SEEDED, "cart", _TOTAL, False, ("cart.line_quantity_total", False, "reproduced", None)),
+        (CLEAN, "cart", _TOTAL, False, ("cart.line_quantity_total", False, "not_reproduced", None)),
+        (
+            CLEAN,
+            "cart",
+            [*CART[:-1], _ASSERT_DECOY],
+            False,
+            ("cart.prices_match_catalog", True, "not_reproduced", None),
+        ),
+        (
+            CLEAN,
+            "search",
+            _SEARCH_EMPTY,
+            False,
+            ("search.empty_query_prompts", False, "inconclusive", "subject_mismatch"),
+        ),
+        (
+            SEEDED,
+            "cart",
+            _TOTAL,
+            True,
+            ("cart.line_quantity_total", False, "invalid", "malformed_evidence_ref"),
+        ),
+    ],
+    ids=["credited", "not-reproduced", "decoy", "inconclusive", "invalid"],
+)
+async def test_each_finding_records_its_property_decoy_verdict_and_reason(
+    tmp_path, scenario, journey, script, forged, expected
+):
+    log: list[JourneyRecord] = []
+    prepare = model_shop(
+        tmp_path / "scratch",
+        ledger=tmp_path / "ledger.sqlite3",
+        run_cap_microusd=2_000_000,
+        worker=_replay_worker(tmp_path, script, forged=forged),
+        log=log,
+        credit_basis="replay_assertion",
+    )
+    async with prepare(scenario) as execute:
+        receipt = await execute(assignment((journey,), 250_000))
+    (record,) = log
+    assert record.failure is None
+    (finding,) = record.findings
+    assert (finding.property, finding.decoy, finding.verdict, finding.reason) == expected
+    assert finding.claim.startswith("[untrusted detector claim]")
+    # The decoy flag is the trusted side's: the stored report never carries it.
+    (report,) = receipt.reports
+    assert "decoy" not in {key for item in report["unresolved"] for key in item}
+    assert all("decoy" not in item for item in report["invalid_findings"])

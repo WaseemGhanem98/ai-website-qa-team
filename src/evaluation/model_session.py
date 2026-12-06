@@ -33,7 +33,7 @@ from benchmark.shop.app import create_shop
 from benchmark.shop.assertions import SHOP_ASSERTIONS
 from benchmark.shop.detector import SECRETS
 from benchmark.shop.manifest import Scenario
-from benchmark.shop.oracles import SHOP_ORACLES
+from benchmark.shop.oracles import DECOY_ORACLES, SHOP_ORACLES
 from scripts.loopback import serve_loopback
 from src.browser.gateway import Scope
 from src.control_plane.budget import Account, BudgetLedger
@@ -72,6 +72,25 @@ type WorkerFactory = Callable[[str, Path, str, int, int], Worker]
 
 
 @dataclass(frozen=True)
+class FindingReceipt:
+    """One finding of one journey, for the trusted side only.
+
+    `verdict` is "reproduced" for a published finding, the gate's reason for an unresolved one
+    (a verifier verdict such as "inconclusive", or a gate refusal), or "invalid" for one the
+    service refused before verification. `reason` is the verifier's own reason, or why the
+    service refused it. `decoy` and `oracle` are decided here, never shown to the detector.
+    """
+
+    finding_id: str
+    property: str | None
+    decoy: bool
+    verdict: str
+    reason: str | None
+    oracle: str | None
+    claim: str
+
+
+@dataclass(frozen=True)
 class JourneyRecord:
     """One journey of one worker, for the trusted side only."""
 
@@ -87,6 +106,7 @@ class JourneyRecord:
     settled_microusd: int
     uncertain_microusd: int
     requests: int
+    findings: tuple[FindingReceipt, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -286,6 +306,7 @@ async def _run(
                 settled_microusd=usage.settled_microusd,
                 uncertain_microusd=usage.uncertain_microusd,
                 requests=usage.requests,
+                findings=_receipts(report) if report is not None else (),
             )
         )
         if report is not None:
@@ -332,6 +353,42 @@ async def _journey(
     if finished is None or finished.id != job.id:
         raise RuntimeError("model_job_lost")
     return finished
+
+
+def _decoy(prop: object) -> bool:
+    return (
+        isinstance(prop, str)
+        and prop in SHOP_ASSERTIONS.properties()
+        and SHOP_ASSERTIONS.oracle_for(prop) in DECOY_ORACLES
+    )
+
+
+def _receipt(
+    item: dict[str, object], verdict: str, reason: object, oracle: object
+) -> FindingReceipt:
+    prop = item.get("property")
+    return FindingReceipt(
+        finding_id=str(item["finding_id"]),
+        property=prop if isinstance(prop, str) else None,
+        decoy=_decoy(prop),
+        verdict=verdict,
+        reason=reason if isinstance(reason, str) else None,
+        oracle=oracle if isinstance(oracle, str) and oracle else None,
+        claim=str(item.get("claim", "")),
+    )
+
+
+def _receipts(report: dict[str, object]) -> tuple[FindingReceipt, ...]:
+    """Every finding of a stored report: published, unresolved, then refused as invalid."""
+    verified, unresolved = report.get("verified", []), report.get("unresolved", [])
+    invalid = report.get("invalid_findings", [])
+    assert isinstance(verified, list) and isinstance(unresolved, list)
+    assert isinstance(invalid, list)
+    return (
+        *(_receipt(i, "reproduced", None, i.get("oracle_id")) for i in verified),
+        *(_receipt(i, str(i["reason"]), i.get("verifier_reason"), None) for i in unresolved),
+        *(_receipt(i, "invalid", i.get("reason"), None) for i in invalid),
+    )
 
 
 def _failure(artifacts: Path, job: Job) -> str | None:

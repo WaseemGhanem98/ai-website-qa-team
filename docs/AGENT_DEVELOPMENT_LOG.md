@@ -3574,4 +3574,69 @@ The preregistration's budget section now says the caps are at the ledger's price
 - Fix 3: either decoy hash replaced.
 - Fix 4: untracked files ignored again; ignored files counted.
 
+## Study 3 receipts and planted dry-run cases (gaps G5 and G13, Round 3, 2026-12-05)
+
+**Specification.** From the coordinating agent: close Study 3 gaps G5 and G13 test-first, on a branch from #133's head (`3d3d1fd`). G5: each finding's receipt (`JourneyRecord`, then `claims.json`) carries the committed property, whether it is a decoy (trusted side only), the verdict and the verifier's reason, with no scenario identity and with old reports still loading. G13 / D4: the dry-run mock can plant a credited finding, a decoy claim, an `inconclusive` finding with its reason, a `not_reproduced` finding and an `invalid` one, behind a dry-run-only switch, with the default unchanged. Counters a correct system keeps at zero get a unit test on synthetic records. D9: no journey failure from the mock. Stay out of `src/evaluation/runner.py` and of `_analyse`, `evaluate` and argument parsing in `scripts/run_model_eval.py` (another agent's G12, G14, G15), apart from one small block.
+
+**Changes.**
+- `src/reporting/report.py`: `ReportFinding.property`; `UnresolvedFinding.property`, `.verdict` (the signed verdict's kind) and `.verifier_reason`. All default to `None`, so stored reports load. A verdict the gate refused for its signature lends the report neither its kind nor its reason. `UNTRUSTED` is now public. The gate is unchanged: `Unresolved` already holds the verdict, and the report dropped it.
+- `src/verification/service.py`: an invalid finding also records its `property` (on `replay_assertion`) and its claim.
+- `src/evaluation/model_session.py`: `FindingReceipt` (finding id, property, decoy, verdict, reason, oracle, claim) and `JourneyRecord.findings`, one per published, unresolved and invalid finding. `decoy` is decided from `SHOP_ASSERTIONS` and `DECOY_ORACLES` here and never reaches the report.
+- `scripts/run_model_eval.py`: `claim_rows` gives one `claims.json` row per finding with `property`, `decoy`, `verdict`, `reason` and `credited`; `_analyse` calls it in place of its old claims loop (one line). `finding_tallies` counts check D4's cases from `claims.json`. `--plant-cases` (one block after the arguments) is refused without `--dry-run` (`plant_cases_requires_dry_run`) and off `replay_assertion` (`plant_cases_requires_replay_assertion`). Planted, Login commits the decoy `login.signed_out_account_shows_login`, Search commits `search.empty_query_prompts` after a non-empty search (`inconclusive`, `subject_mismatch`), Cart keeps its claim, and `_plant_invalid` forges every second Search finding's evidence reference, as a misbehaving detector could (`invalid`, `malformed_evidence_ref`). It wraps the worker on both the in-process and isolated paths. The mock's early stop now keeps an assertion that names no item.
+
+**Red.** `uv run pytest -q --basetemp /tmp/qa-s3b tests/verification/test_report_receipts.py tests/evaluation/test_model_session.py tests/evaluation/test_run_model_eval.py`: 13 failed, 47 passed. Failing: `test_each_finding_keeps_its_property_verdict_and_the_verifiers_reason`, `test_an_unsigned_verdict_lends_the_report_neither_its_kind_nor_its_reason`, `test_a_report_stored_before_the_receipt_fields_still_loads` (no `property`/`verdict` attribute); `test_each_finding_records_its_property_decoy_verdict_and_reason[credited|not-reproduced|decoy|inconclusive|invalid]` (no `findings`); `test_planting_is_refused_outside_an_assertion_credit_dry_run[x2]` (argparse exit 2); `test_the_planted_mock_changes_only_the_login_and_search_reports` (no `plant`); `test_a_planted_dry_run_counts_every_case_and_fails_no_journey` (exit 2); `test_counters_a_correct_system_keeps_at_zero_count_synthetic_records` (no `FindingReceipt`).
+
+**Green.** The same command: 60 passed.
+
+**Mutation check.** 16 mutants, all killed. Report: property dropped (verified, unresolved), verifier reason dropped, unsigned verdict kept. Session: decoy always false, invalid findings dropped, verifier reason not read. Service: invalid keeps no property. Script: credited ignores the seeded oracle, wrong publications not counted, planting off in the provider, either refusal removed, invalid never planted, every Search finding forged, item-less early stop reverted. The last two survived at first. The decoy's own `inconclusive` hid the first, so the planted dry-run test now asks for a non-decoy `inconclusive` row. No scenario triggers a Login or Search early stop, so the second gets a unit case in the planted-mock test. Both then failed as they should.
+
+**Planted dry run (macOS, mock, no network).** Clean, `cart.total_ignores_quantity` and `search.drops_last_result`, one repetition, both arms: 3 of 3 trials reliable per arm, no journey failure, no clean false positive. `finding_tallies`: credited, decoy claims, `inconclusive` with reasons, `not_reproduced` and `invalid` all above zero; decoy reproduced, wrong publications and publications without a defect all 0. The zero-held counters, and the clean false positive in `_analyse`, count on synthetic records.
+
+**Checks (macOS).** `uv run pytest -q --basetemp /tmp/qa-s3b`: 1359 passed, 74 skipped, 1 xfailed. ruff check, ruff format --check and mypy clean.
+
+**Not covered.** No paid run. The isolated path's planting is wired but was not run under bubblewrap (macOS). The full 200-trial planted dry run on the Linux host is still to do. (S9 and S13 were built later in this PR; see the review fixes below.) Planting raises the claim rate on journeys without a defect (S7), so the D4 run should be separate from the D3 and D5 runs. origin/main had nothing new to merge (#133 not yet merged).
+
+**Review fixes on #135 (from the coordinating agent, 2026-12-05).** Four review findings:
+- `finding_tallies` counted every published uncredited row as a wrong publication, including clean trials and journeys with nothing seeded, and counted duplicates.
+- `claims.json` rows did not name their trial, slot or journey run.
+- S9 and S13 were not built.
+- The planted dry-run test did not pin `subject_mismatch`.
+
+The changes:
+- `finding_tallies` de-duplicates publications by (trial, oracle), as the scorer does, so `credited` cannot exceed the scorer's `detected`.
+- `wrong_publications` follows S3: unique publications on seeded scenarios that are not credited. `unique_published_seeded` is its denominator.
+- `clean_false_positives` (S2, trials) is now its own counter, and so is `published_without_defect` (S13, journey runs).
+- Each row gains `trial`, `slot`, `journey_run`, `scenario_seeded` and `oracle`, on the trusted side.
+- `attribution_aggregates` builds S9 (`attribution_gap`) and S13 (`published_without_defect`) per arm from the trial verdicts and journey records. It is wired into `_analyse` with two lines, beside `unseeded_journeys` in `analysis.json`.
+- The planted dry-run test now asserts that the non-decoy `inconclusive` reasons are exactly `{"subject_mismatch"}`. It also asserts that S9 is 0.5 per arm: the Search plant on the dropped-result shop is a finding on the seeded journey with no credit. And it asserts that S13 publishes nothing.
+- The synthetic test now holds two workers claiming the same defect, a clean publication, a wrong Login publication on a seeded trial, a seeded trial whose claim did not reproduce, and one whose only finding is on an unseeded journey. On it, each of S2, S3, S9 and S13 is non-zero and counts on its own.
+- main at `cc538cd` (#133) was merged first, with every log entry kept and main's first. It merged without conflict.
+
+**Red.** `uv run pytest -q --basetemp /tmp/qa-s3b tests/evaluation/test_run_model_eval.py -k "synthetic or trial_slot or attribution_gap or planted_dry_run"`: 4 failed:
+- `test_a_planted_dry_run_counts_every_case_and_fails_no_journey`: `KeyError: 'clean_false_positives'`.
+- `test_counters_a_correct_system_keeps_at_zero_count_synthetic_records`: `credited` 2 == 1, the duplicate.
+- `test_each_claims_row_names_its_trial_slot_and_journey_run`: `KeyError: 'trial'`.
+- `test_the_attribution_gap_and_publications_without_a_defect_are_per_arm`: `KeyError: 'attribution_gap'`.
+
+One expectation in my first draft of the synthetic test was wrong (9 findings where the records hold 8). I fixed it before the recorded red run.
+
+**Green.** `tests/evaluation/test_run_model_eval.py`, `test_model_session.py` and `tests/verification/test_report_receipts.py`: 62 passed.
+
+**Mutation check.** 13 mutants. The first pass killed 12:
+- credited not de-duplicated;
+- S3 counting clean trials, or not de-duplicated;
+- clean false positives counting every publication;
+- the S13 tally counting findings rather than journey runs;
+- the journey run dropping its slot;
+- `scenario_seeded` always true;
+- S9 credit never counted;
+- S9's rate ignoring credit;
+- S13 counting seeded journeys;
+- S13 counting any finding as published;
+- S9 and S13 not written.
+
+One survived: S9 counting a finding on any journey, because no synthetic seeded trial had its only finding off the seeded journey. I added trial t4 for that case, and all 13 were then killed.
+
+**Checks after the review fixes (macOS).** `uv run pytest -q --basetemp /tmp/qa-s3b`: 1361 passed, 74 skipped, 1 xfailed. ruff check, ruff format --check and mypy clean.
+
 **Human review.** None yet.
