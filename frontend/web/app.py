@@ -17,6 +17,7 @@ import hmac
 import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
@@ -246,6 +247,8 @@ def create_web(
         )
         return page("Jobs", f'<p class="purpose">{_PURPOSE}</p>' + table, session)
 
+    swarm_offered = all(journey in journeys for journey in _SWARM)
+
     @app.get("/jobs/new")
     def new_job(request: Request) -> Response:
         session = current(request)
@@ -266,7 +269,9 @@ def create_web(
             f'<fieldset class="choices"><legend>Journey</legend>{choices}</fieldset>'
             '<label class="consent"><input type="checkbox" name="authorized" value="yes" required> '
             "I own this target or am authorized to test it.</label>"
-            '<button type="submit" class="primary">Start testing</button></form>'
+            '<button type="submit" class="primary">Start testing</button>'
+            + (_SWARM_BUTTON if swarm_offered else "")
+            + "</form>"
         )
         return page("New job", body, session)
 
@@ -294,6 +299,121 @@ def create_web(
             )
         users.record_job(job["id"], session.user)
         return RedirectResponse(f"/jobs/{job['id']}", status_code=303)
+
+    @app.post("/swarm")
+    async def create_swarm(request: Request) -> Response:
+        session = current(request)
+        if session is None:
+            return to_login()
+        form = await _form(request)
+        if not csrf_ok(session, form):
+            return page(
+                "Forbidden", "<p>Your form expired. Reload and try again.</p>", session, status=403
+            )
+        if not swarm_offered:
+            body = (
+                '<p class="err" role="alert">A Swarm needs the Login, Search and Cart journeys.</p>'
+            )
+            return page("New job", body, session, status=422)
+        if form.get("authorized") != "yes":
+            body = '<p class="err" role="alert">Confirm authorization to run the Swarm.</p>'
+            return page("New job", body, session, status=422)
+        try:
+            timeout = _AI_JOB_SECONDS if detector == "ai-model" else None
+            batch = await api.create_batch(target_url, list(_SWARM), timeout)
+        except ApiError:
+            return page(
+                "Unavailable", "<p>The control plane refused the Swarm.</p>", session, status=502
+            )
+        # The jobs exist once the API answers, and may be paid. Record every well-formed id,
+        # so the user can always see and cancel what is running, even if the answer is odd.
+        batch_id = str(batch.get("id", ""))
+        jobs = batch.get("jobs")
+        listed = (
+            [str(job.get("id", "")) for job in jobs if isinstance(job, dict)]
+            if isinstance(jobs, list)
+            else []
+        )
+        job_ids = [job for job in listed if _JOB.fullmatch(job)]
+        if _JOB.fullmatch(batch_id):
+            users.record_batch(batch_id, job_ids, session.user)
+            return RedirectResponse(f"/swarm/{batch_id}", status_code=303)
+        for job_id in job_ids:
+            users.record_job(job_id, session.user)
+        body = (
+            f'<p class="err" role="alert">The control plane started a Swarm but named it '
+            f"<code>{escape(batch_id)}</code>, which is not a batch id, so there is no Swarm "
+            f"page. Its {len(job_ids)} jobs are on the "
+            '<a href="/jobs">Jobs page</a>, where each can be opened and cancelled.</p>'
+        )
+        return page("Unavailable", body, session, status=502)
+
+    def owned_batch(session: Session, batch_id: str) -> bool:
+        return bool(_JOB.fullmatch(batch_id)) and users.owns_batch(session.user, batch_id)
+
+    async def batch_jobs(session: Session, batch_id: str) -> list[dict[str, Any]]:
+        """The batch's jobs this tenant owns, in Login, Search, Cart order."""
+        listed = (await api.batch(batch_id))["jobs"]
+        mine = [job for job in listed if owned(session, str(job["id"]))]
+        return sorted(mine, key=lambda job: _SWARM.index(job["journey"]))
+
+    @app.get("/swarm/{batch_id}")
+    async def swarm_page(request: Request, batch_id: str) -> Response:
+        session = current(request)
+        if session is None:
+            return to_login()
+        if not owned_batch(session, batch_id):
+            return page("Not found", "<p>No such Swarm.</p>", session, status=404)
+        cards = []
+        waiting = False
+        try:
+            for item in await batch_jobs(session, batch_id):
+                job, report = await job_with_report(str(item["id"]))
+                state = shown_state(job, report)
+                waiting = waiting or state in _ACTIVE or state == "VERIFYING"
+                cards.append(_swarm_card(job, report, state, verification_timeout_seconds))
+        except ApiError as error:
+            return unavailable(session, error)
+        active = any(card.active for card in cards)
+        cancel = (
+            f'<form class="actions" method="post" action="/swarm/{batch_id}/cancel">'
+            f'{_csrf(session)}<button type="submit">Cancel all</button></form>'
+            if active
+            else ""
+        )
+        body = (
+            f'<p class="purpose">{_SWARM_PURPOSE}</p>{cancel}'
+            f'<div class="swarm">{"".join(card.html for card in cards)}</div>'
+        )
+        return page(
+            f"Swarm {batch_id[:12]}",
+            body,
+            session,
+            refresh=waiting,
+            heading="Swarm",
+            eyebrow=f"Swarm {batch_id[:12]} · three specialists, one job each",
+        )
+
+    @app.post("/swarm/{batch_id}/cancel")
+    async def cancel_swarm(request: Request, batch_id: str) -> Response:
+        session = current(request)
+        if session is None:
+            return to_login()
+        if not owned_batch(session, batch_id):
+            return page("Not found", "<p>No such Swarm.</p>", session, status=404)
+        if not csrf_ok(session, await _form(request)):
+            return page("Forbidden", "<p>Your form expired.</p>", session, status=403)
+        try:
+            for job in await batch_jobs(session, batch_id):
+                if job["state"] in _ACTIVE:
+                    try:
+                        await api.cancel(str(job["id"]))
+                    except ApiError as error:
+                        if error.status != 409:  # 409: it finished before the click arrived
+                            raise
+        except ApiError as error:
+            return unavailable(session, error)
+        return RedirectResponse(f"/swarm/{batch_id}", status_code=303)
 
     @app.get("/jobs/{job_id}")
     async def job_page(request: Request, job_id: str) -> Response:
@@ -884,6 +1004,18 @@ _JOURNEYS = {
     "search": "Searches the catalogue with matching, mixed-case, blank and unmatched queries.",
     "cart": "Adds items to the cart, changes a quantity and applies a discount code.",
 }
+# A Swarm runs one specialist per journey, at once, each its own job.
+_SWARM = ("login", "search", "cart")
+_SPECIALISTS = {"login": "Sentinel", "search": "Scout", "cart": "Mercury"}
+_SWARM_BUTTON = (
+    '<button type="submit" formaction="/swarm" formnovalidate>Run all three (Swarm)</button>'
+    '<p class="muted">The Swarm starts Sentinel (Login), Scout (Search) and Mercury (Cart) '
+    "at once, as three separate jobs.</p>"
+)
+_SWARM_PURPOSE = (
+    "Three specialists, each running one journey as its own job. Each card is checked by the "
+    "independent verifier on its own; there is no combined report."
+)
 _SEVERITIES = ("critical", "high", "medium", "low")
 # The summary's outcome, named in words so colour is never the only signal.
 _OUTCOMES = {
@@ -1052,6 +1184,28 @@ def _verdict(
         f'<section class="summary" data-outcome="{outcome}" aria-label="Summary">'
         f'<p class="eyebrow">{label}</p><p class="verdict">{text}</p>{tiles}</section>'
     )
+
+
+@dataclass(frozen=True)
+class _Card:
+    html: str
+    active: bool
+
+
+def _swarm_card(
+    job: dict[str, Any], report: dict[str, Any] | None, state: str, limit: float
+) -> _Card:
+    journey = str(job["request"]["journey"])
+    name = _SPECIALISTS.get(journey, journey.title())
+    job_id = escape(str(job["id"]))
+    html = (
+        '<article class="card swarm-card">'
+        f'<p class="eyebrow">{escape(journey.title())}</p><h2>{escape(name)}</h2>'
+        f'<p class="meta"><a href="/jobs/{job_id}">Job {job_id[:12]}</a>'
+        f"<span>State: {_badge(state)}</span></p>"
+        f"{_verdict(job, report, state, limit=limit)}</article>"
+    )
+    return _Card(html, job["state"] in _ACTIVE)
 
 
 def _figures(job_id: str, number: int, finding: dict[str, Any]) -> str:

@@ -57,6 +57,9 @@ class UserStore:
                    CREATE TABLE IF NOT EXISTS jobs (
                        job_id TEXT PRIMARY KEY, tenant TEXT NOT NULL,
                        username TEXT NOT NULL, created REAL NOT NULL);
+                   CREATE TABLE IF NOT EXISTS batches (
+                       batch_id TEXT PRIMARY KEY, tenant TEXT NOT NULL,
+                       username TEXT NOT NULL, created REAL NOT NULL);
                    CREATE TABLE IF NOT EXISTS login_failures (
                        key TEXT PRIMARY KEY, count INTEGER NOT NULL,
                        window_start REAL NOT NULL);"""
@@ -205,6 +208,23 @@ class UserStore:
     def owns(self, user: User, job_id: str) -> bool:
         with self._db() as db:
             row = db.execute("SELECT tenant FROM jobs WHERE job_id=?", (job_id,)).fetchone()
+        return row is not None and row["tenant"] == user.tenant
+
+    def record_batch(self, batch_id: str, job_ids: list[str], user: User) -> None:
+        """A Swarm and its jobs, in one transaction, so a page never sees half of it."""
+        now = time.time()
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO batches VALUES (?,?,?,?)", (batch_id, user.tenant, user.username, now)
+            )
+            db.executemany(
+                "INSERT INTO jobs VALUES (?,?,?,?)",
+                [(job_id, user.tenant, user.username, now) for job_id in job_ids],
+            )
+
+    def owns_batch(self, user: User, batch_id: str) -> bool:
+        with self._db() as db:
+            row = db.execute("SELECT tenant FROM batches WHERE batch_id=?", (batch_id,)).fetchone()
         return row is not None and row["tenant"] == user.tenant
 
     def jobs_for(self, user: User) -> list[str]:

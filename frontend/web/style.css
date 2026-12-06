@@ -353,3 +353,8 @@ details ul { font: .85rem var(--mono); padding-left: 1.2rem; }
   .about dd + dt { margin-top: .7rem; }
   .finding, .card { padding: 1.2rem; }
 }
+
+/* Swarm: one card per specialist, side by side where they fit. */
+.swarm { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; margin-top: 1.5rem; }
+.swarm-card h2 { margin: .2rem 0 .6rem; }
+.swarm-card .summary { margin-top: 1rem; }

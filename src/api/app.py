@@ -6,12 +6,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import FastAPI, HTTPException
+from pydantic import Field
 
 from src.api.operator import OperatorIdentity, operator_routes
 from src.api.operator_config import load_operator_tokens
+from src.control_plane.attempts import Batch
 from src.control_plane.engine import ControlPlane
 from src.control_plane.escalation import Escalations
-from src.control_plane.models import Job, JobRequest, Result
+from src.control_plane.models import Job, JobRequest, Journey, Result, StrictModel
 from src.control_plane.process_worker import ProcessWorker
 from src.control_plane.store import Store
 from src.verification.service import ReportStore, VerificationService
@@ -19,6 +21,25 @@ from src.verification.service import ReportStore, VerificationService
 if TYPE_CHECKING:
     from src.browser.gateway import Scope
     from src.verification.models import OracleSuite
+
+
+class BatchRequest(StrictModel):
+    """A Swarm: one specialist job per journey, on the configured shop, under one batch id."""
+
+    target_url: str = Field(max_length=200)
+    journeys: list[Journey] = Field(max_length=8)
+    authorized: Literal[True]
+    timeout_seconds: float = Field(default=20, ge=0.01, le=120, allow_inf_nan=False)
+
+
+def _batch_body(batch: Batch) -> dict[str, Any]:
+    return {
+        "id": batch.id,
+        "jobs": [
+            {"id": task.job.id, "journey": task.job.request.journey, "state": task.job.state}
+            for task in batch.tasks
+        ],
+    }
 
 
 def create_app(
@@ -116,6 +137,32 @@ def create_app(
         if kind == "oscar" and request.journey not in ("search", "cart"):
             raise HTTPException(422, "The Oscar shop supports the search and cart journeys")
         return store.create(request, retry_safe=detector == "baseline")
+
+    @app.post("/batches", status_code=201)
+    def create_batch(request: BatchRequest) -> dict[str, Any]:
+        try:
+            single = JobRequest(
+                target_url=request.target_url,
+                authorized=True,
+                timeout_seconds=request.timeout_seconds,
+            )
+        except ValueError:
+            raise HTTPException(422, "Target differs from configured benchmark") from None
+        if single.target_url != origin:
+            raise HTTPException(422, "Target differs from configured benchmark")
+        if kind != "shop":
+            raise HTTPException(422, "Swarm runs on the benchmark shop only")
+        journeys = request.journeys
+        if not 1 <= len(journeys) <= 3 or len(set(journeys)) != len(journeys):
+            raise HTTPException(422, "Swarm journeys must be 1 to 3 distinct journeys")
+        return _batch_body(plane.submit_specialists(single, journeys))
+
+    @app.get("/batches/{identifier}")
+    def get_batch(identifier: str) -> dict[str, Any]:
+        try:
+            return _batch_body(store.collect(identifier))
+        except KeyError:
+            raise HTTPException(404, "Batch not found") from None
 
     @app.get("/jobs/{identifier}", response_model=Job)
     def get_job(identifier: str) -> Job:
