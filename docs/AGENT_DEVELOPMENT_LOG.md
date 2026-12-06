@@ -3640,3 +3640,25 @@ One survived: S9 counting a finding on any journey, because no synthetic seeded 
 **Checks after the review fixes (macOS).** `uv run pytest -q --basetemp /tmp/qa-s3b`: 1361 passed, 74 skipped, 1 xfailed. ruff check, ruff format --check and mypy clean.
 
 **Human review.** None yet.
+
+## Study 3: the host dry run, the study manifest and the ledger check (D7) (Round 3, 2026-12-06)
+
+**Specification.** From Elad: "keep going, merge when green", after #133, #134 and #135 landed. Run the real dry run of the preregistration's section 9 on the Linux host at zero cost, and close what it leaves open.
+
+**Study manifest (G18).** `~/qa-private/study3-manifest.json`, outside the repository, written by a short script from the hidden manifest: the 9 seeded scenarios named in section 2 and `clean-cart-1`. The preregistration says only "one of its clean entries", so the first clean entry by name was taken. sha256 `bee5cace8257a02bbd4570fc2007bdacc553488ab6fa5ba9459b3a976ea56918`. The source still hashes to `f1fb1e8c…a284e`. A one-repetition mock run on macOS accepted it (20 trials, the hash in `run.json`).
+
+**Host dry run.** At `6da16a2`, in `qa-codex-host:0.153.0` with no network, isolated, `replay_assertion`, 10 repetitions, seed `20261206`. All of D1 to D12 except D7's ledger total passed; results and commands are in `docs/STUDY_3_DRY_RUN.md`, "The host dry run". It took 10.6 minutes.
+
+**The gap it found (D7).** A dry run keeps its ledger in a temporary directory, so "the ledger total equals the sum of the receipts" could not be checked afterwards. Change: `evaluate` keeps the stop rules' `LedgerSpend` and writes `analysis.json` `ledger`: the run account's settled and uncertain totals since the run started, the receipts' total (voided trials included) and `matches_receipts`. Paid runs get the same check.
+
+**Red.** `uv run pytest -q --basetemp /tmp/qa-d7r tests/evaluation/test_run_model_eval.py -k "ledger_total or ledger_check"`: 3 failed, `KeyError: 'ledger'`: `test_analysis_records_the_runs_ledger_total_beside_the_receipts[finished|halted]`, `test_the_ledger_check_names_a_mismatch`.
+
+**Green.** The same selection: 3 passed. Then `test_the_ledger_check_counts_settled_and_uncertain_on_both_sides[equal|settled-above|uncertain-below]` was added (below), and `-k ledger`: 7 passed.
+
+**Mutation check.** 5 mutants first: the match always true, uncertain dropped from the ledger side and the summary written empty were killed; uncertain dropped from the receipts and settled copied from the receipts survived, because a dry run never has uncertain spend. The direct unit test on `_ledger_check` with uncertain amounts on both sides killed both. 7 of 7 killed.
+
+**Rerun with the check.** The full grid and the $0.05 cap again on the host at `d2b54e2`: `matches_receipts: true` on both ($2.18 and $0.008 settled, $0 uncertain).
+
+**Checks (macOS).** `uv run pytest -q`, `ruff check`, `ruff format --check`, `mypy`: see the PR.
+
+**Human review.** None yet.
