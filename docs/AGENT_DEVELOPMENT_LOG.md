@@ -3807,3 +3807,18 @@ The changes:
 Every figure is taken from the two preregistrations' Results sections and their committed `analysis.json` files.
 
 **Human review.** None yet.
+
+## Round 4 handoff: model-side reliability tasks for Waseem (2026-12-06)
+
+**Specification.** From Elad: "Give waseem things to fix".
+
+**Change.** `docs/handoffs/round-4-reliability.md`, linked from `docs/handoffs/README.md`. Five test-first tasks in Waseem's code, none needing a paid call:
+- W1: name why a provider reply was refused.
+- W2: name the field a refused report broke.
+- W3: bound the cited action to the range the harness accepts.
+- W4: per-property operands in the report schema.
+- W5: a longer, configurable worker lease for the evaluation.
+
+Each task is drawn from Study 3's and Study 4's recorded failures and from Study 4's first dry run.
+
+**Human review.** None yet.
