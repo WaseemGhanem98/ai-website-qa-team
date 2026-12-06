@@ -25,10 +25,10 @@ The two model studies ([MODEL_EVALUATION.md](../MODEL_EVALUATION.md) and [MODEL_
 
 | # | Weak spot | Fixed by |
 |---|---|---|
-| 1 | **Journey-level credit.** Any failing oracle in the journey credits the finding, so a vague or wrong claim can still score. | Elad's side, E1 and E2 |
-| 2 | **Tuned plans and leading control names.** The Cart plan was tuned on `cart.total_ignores_quantity`, and some control names point at bugs. | Elad's side, E3 |
+| 1 | **Journey-level credit.** Any failing oracle in the journey credits the finding, so a vague or wrong claim can still score. | E1 and E2: done (#122, #129, #130, #132, #133) |
+| 2 | **Tuned plans and leading control names.** The Cart plan was tuned on `cart.total_ignores_quantity`, and some control names point at bugs. | E3: done (#126) |
 | 3 | **Small sample.** There were 3 repetitions, against the instructor's minimum of 10 per condition per scenario (`INSTRUCTOR_APPROVAL.md`, question 5). | E6 ran on 2026-12-06 and halted on R5 after 2 of 10 repetitions ([results](../STUDY_3_PREREGISTRATION.md#results)). Still open. |
-| 4 | **Not the isolated path.** The evaluation worker reads the key itself, and spend was never reconciled with OpenAI's records. | Elad's side, E4 and E5 |
+| 4 | **Not the isolated path.** The evaluation worker reads the key itself, and spend was never reconciled with OpenAI's records. | E4 and E5: done (#127, #128, #133); Dec 4 reconciled exactly |
 | 5 | **Codex CLI not in the numbers.** | Done for Cart in [#120](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/120), with 10 live runs. Elad's side adds it to the study (E6). |
 
 ## Setup for tasks 1 and 2
@@ -117,13 +117,14 @@ Each member writes their own reflection in `docs/reflections/`. Nobody else can 
 
 ## Elad's side (about 90%, in progress, don't start these)
 
-| Task | What | Status on 2026-12-05 |
+| Task | What | Status on 2026-12-06 |
 |---|---|---|
-| E1 | Public assertions for Login, Search and Cart in `benchmark/shop/assertions.py`: one per tested behavior, plus decoy properties that no seeded defect breaks. Tests follow the acceptance table in `ATTRIBUTION_PROPOSAL.md`. | The assertions merged as [#122](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/122) on 2026-12-05. The five decoys, with their catalog entries, are in review as [#130](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/130) |
-| E2 | The AI harness offers each journey's properties in its report tool and commits one per finding, with `replay_assertion` credit everywhere. | Harness side in review as [#129](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/129). The runner and `scripts/run_model_eval.py` don't pass the option yet, and no scored run should before the decoys are in the catalog |
-| E3 | Test plans rewritten by a fresh agent that sees only a public behavior spec, never the defect catalog. Neutral control names in `benchmark/shop/controls.py`. A test pins the plans' hash. | Merged in #127; no model has run the new plans yet |
-| E4 | The evaluation worker on the brokered, isolated path, on the Linux host from #120. The worker never reads the key. | In review as #128 (`--isolated`); no paid run yet |
+| E1 | Public assertions for Login, Search and Cart in `benchmark/shop/assertions.py`: one per tested behavior, plus decoy properties that no seeded defect breaks. Tests follow the acceptance table in `ATTRIBUTION_PROPOSAL.md`. | Done: assertions in [#122](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/122), the five decoys in [#130](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/130). |
+| E2 | The AI harness offers each journey's properties in its report tool and commits one per finding, with `replay_assertion` credit everywhere. | Done: harness [#129](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/129), runner #132, isolated path #133. Used by Studies 3 and 4. |
+| E3 | Test plans rewritten by a fresh agent that sees only a public behavior spec, never the defect catalog. Neutral control names in `benchmark/shop/controls.py`. A test pins the plans' hash. | Done. The plans ran in Studies 3 and 4. |
+| E4 | The evaluation worker on the brokered, isolated path, on the Linux host from #120. The worker never reads the key. | Done in #128 (`--isolated`). Studies 3 and 4 ran on it. |
 | E5 | Reconcile the ledgers with OpenAI's records. Elad exports usage from the OpenAI dashboard; no admin key goes in the code. | Merged in #127. Dec 4 matches exactly; Elad decided to leave the $17.55 on the earlier key unreconciled ([USAGE_RECONCILIATION.md](../USAGE_RECONCILIATION.md)) |
 | E6 | Study 3, preregistered: widths 1 and 3, 10 repetitions, `replay_assertion` credit, blind plans, the isolated path, plus a Codex arm. About $20 for widths 1 and 3, more with Codex. | Ran 2026-12-06 at $2.89; halted on R5 after repetition 2, mostly `invalid_report`. Partial, descriptive only ([results](../STUDY_3_PREREGISTRATION.md#results)). |
+| E7 | Study 4: Study 3 with the report schemas bounded (#141) and a pilot reliability gate. | Pilot 2026-12-06 at $0.41; the gate stopped the study (2 of 6 trials unreliable). No `invalid_report` ([results](../STUDY_4_PREREGISTRATION.md#results)). |
 
 Done already on Elad's side: the Codex CLI worker with 10 live runs (#120), and the redrawn diagrams in `ARCHITECTURE.md` and `CODEX_CLI_HARNESS.md`.

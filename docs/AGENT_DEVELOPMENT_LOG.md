@@ -3787,3 +3787,16 @@ The changes:
 **Result.** 6 trials, $0.408720. No `invalid_report`, and OpenAI accepted the bounded schemas. 2 of 6 trials unreliable (`assertion_operand_not_taken`, `malformed_provider_response`), so gate 1 of section 5 failed and the study was not started. The go rule would have held (*c* = $0.0681, $10.90 at 140 trials). Results in `docs/STUDY_4_PREREGISTRATION.md`, "Results"; the pilot's `analysis.json` in `docs/results/2026-12-06-study4-pilot.json`.
 
 **Human review.** None yet.
+
+## Final assessment and requirements map brought up to 2026-12-06
+
+**Specification.** From Elad: "Yes, update them", about `docs/FINAL_ASSESSMENT.md` and `docs/COURSE_REQUIREMENTS.md`, which still described `main` as of 2026-12-03.
+
+**Change.** Docs only.
+- `FINAL_ASSESSMENT.md`: a section "Since 2026-12-03" (Round 3's attributed credit, blind plans, isolated path, run rules and Swarm; Study 3's halt on R5; Study 4's pilot gate); the spend since the $15 ceiling ($3.41) and the Dec 4 reconciliation; "Where it falls short" rewritten where Round 3 changed it, with a new item on model-side reliability; new failures and next steps.
+- `COURSE_REQUIREMENTS.md`: Swarm under dispatch; attributed credit, isolation, spend and reliability rows; the ten-repetition minimum stated as not met.
+- `handoffs/round-3-evaluation-gaps.md`: the status table, which still said E1, E2 and E4 were in review, and a row for Study 4.
+
+Every figure is taken from the two preregistrations' Results sections and their committed `analysis.json` files.
+
+**Human review.** None yet.

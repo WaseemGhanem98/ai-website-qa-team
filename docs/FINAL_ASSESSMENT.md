@@ -1,6 +1,6 @@
 # Final assessment
 
-As of 2026-12-03, on `main` after #103 plus the matched AI-model evaluations at widths one, three, five and seven. It was written by Elad's coding agent from the repository's own evidence. Its claims link to the tests, receipts and log entries behind them. Each teammate's personal reflection is separate ([reflections/](reflections/README.md)) and is theirs to write. [COURSE_REQUIREMENTS.md](COURSE_REQUIREMENTS.md) maps each rubric item to its evidence.
+As of 2026-12-06, on `main` after #143: the matched AI-model evaluations at widths one, three, five and seven, then Round 3 (attributed credit, blind plans, the isolated path), Study 3 and Study 4. First written on 2026-12-03; the section "Since 2026-12-03" and the parts it changed were updated on 2026-12-06. It was written by Elad's coding agent from the repository's own evidence. Its claims link to the tests, receipts and log entries behind them. Each teammate's personal reflection is separate ([reflections/](reflections/README.md)) and is theirs to write. [COURSE_REQUIREMENTS.md](COURSE_REQUIREMENTS.md) maps each rubric item to its evidence.
 
 ## What the project is
 
@@ -11,7 +11,7 @@ An L4 control plane for website QA agents. A user signs in to a local web app, p
 - **End to end.** `./start.sh` → web → API queue → detector child process → gateway → verifier → signed gate → report with screenshots. `tests/integration/test_documented_quickstart.py` drives the documented commands and a real browser. An outside participant, P1, completed all seven tasks unaided ([OUTSIDE_USER_SESSION.md](OUTSIDE_USER_SESSION.md)).
 - **Two targets.** The benchmark shop can be started with any of 12 seeded defects across three journeys, or with none as the clean control. Django Oscar is a real open-source shop, checked on Search and Cart (`tests/integration/test_oscar_live.py`).
 - **Verification keeps false claims out.** In the matched AI-model studies, no finding was published on any of 108 clean trials. Each of the 13 bug candidates the model raised on a journey without a seeded defect was rejected. The scripted reference had 0 false positives on 9 clean scenarios.
-- **Budgets hold under real spend.** Every live-model request was reserved before it was sent, against a per-check cap and a total cap. All live-model work cost **$17.56** at our conservative rate card, under the $25 Elad approved in two steps. That covers the demo runs, two pilots, two 126-trial studies and three Cart checks on the Dec 4 demo stack ($0.041 together). One call, sent with a revoked key, left an uncertain hold of $0.042. Every provider reply our decoder refused stayed counted as an uncertain hold.
+- **Budgets hold under real spend.** Every live-model request was reserved before it was sent, against a per-check cap and a total cap. Up to 2026-12-04, live-model work cost **$17.56** at our conservative rate card, under the $25 Elad approved in two steps. Since Elad's $15 ceiling of 2026-12-05, it cost **$3.41** more: Study 3 $2.89, the Study 4 pilot $0.41, one live Swarm $0.05 and key smoke checks $0.07. The ten Codex CLI runs cost $0.18 under their own approval. Both study ledgers matched the sum of their receipts. On the one day exported so far (2026-12-04), the ledger matched OpenAI's records request for request and token for token, and priced them at about three times the bill ([USAGE_RECONCILIATION.md](USAGE_RECONCILIATION.md)). The earlier $17.56 covers the demo runs, two pilots, two 126-trial studies and three Cart checks on the Dec 4 demo stack ($0.041 together). One call, sent with a revoked key, left an uncertain hold of $0.042. Every provider reply our decoder refused stayed counted as an uncertain hold.
 - **Lifecycle.** Cancellation, timeout, crash, lease loss and restart are tested with real child processes ([WORKER_LIFECYCLE.md](WORKER_LIFECYCLE.md)).
 - **Human escalation.** Approve, deny and expire, consumed once and revoked on cancel, with an authenticated operator view (`scripts/demo_escalation.py`).
 - **Security.** A hostile page and a fully obedient agent could not leave scope or leak the canary after three fixes ([SECURITY_EVIDENCE.md](SECURITY_EVIDENCE.md)).
@@ -49,14 +49,34 @@ All of them use the same hidden manifest with journey-level credit. The wide arm
 - **That every credit is right.** In the claim audit, one of 50 credited detections cited a page without its defect: journey-level credit at work. One published finding carried the wrong oracle label.
 - **Stable model behaviour.** This is one model snapshot with default sampling and three repetitions. One defect split the arms 0/3 against 3/3 with no known cause.
 
+## Since 2026-12-03: Round 3, Study 3 and Study 4
+
+Elad decided to fix the evaluation's limits before the submission rather than only disclose them ([round-3-evaluation-gaps.md](handoffs/round-3-evaluation-gaps.md)). What was built:
+
+- **Attributed credit.** Each journey has public properties, plus five decoys that no defect breaks (#122, #130). The AI harness offers them in its report tool, and every finding commits to exactly one (#129). With `replay_assertion` credit, a finding scores only if its own property fails on the state its own replayed steps produce (#132 on the default path, #133 on the isolated one).
+- **Blind plans.** The test plans were rewritten from a public behaviour spec by an agent that never saw the defect catalog, and the control names were made neutral (#126). A test pins both.
+- **The isolated path.** The evaluation worker runs in a bubblewrap sandbox on the Linux host with no network and no key. Only the broker holds the key and reaches OpenAI (#128, #133).
+- **Run rules.** Preregistered stop rules checked at each repetition boundary, pinned hashes of everything that defines a run, per-finding receipts and a ledger check (#134, #135, #138).
+- **Swarm.** A web button runs Login, Search and Cart as three specialist jobs at once (#137). One live run passed Login and Search and flagged the seeded Cart defect, for $0.05 ([WEB_FRONTEND.md](WEB_FRONTEND.md)).
+
+**Study 3** ([preregistration and results](STUDY_3_PREREGISTRATION.md#results)) was the study meant to close the sample-size gap: widths one and three, ten repetitions, attributed credit, blind plans, the isolated path. It was preregistered and frozen before any paid call, and approved by Elad.
+- **It halted on its own stop rule R5 after 2 of 10 repetitions.** 7 of 18 trials of one arm and 6 of 18 of the other were unreliable, every one on the model side, most often `invalid_report`: a final report the tool schema allowed but the report contract refused.
+- What the 36 trials show, descriptively: attributed recall of 7 of 16 and 8 of 16 seeded trials (not distinguishable, p = 1.0); no publication on a clean trial or on any of 38 journey runs per arm without a defect; no decoy reproduced; and an attribution gap of 0.375 in both arms (seeded trials with a finding on the right journey but no credit). That gap suggests journey-level credit overstated the earlier recall, but two repetitions cannot settle it.
+
+**Study 4** ([preregistration and results](STUDY_4_PREREGISTRATION.md#results)) was Study 3 again with the report tools' schemas bounded to the contract (#141), and a pilot gate added before most of the money.
+- **The pilot's gate stopped it.** 2 of 6 pilot trials were unreliable, and the gate allowed 1. No `invalid_report` occurred, and OpenAI accepted the bounded schemas, but the other model-side failures remain: 10 journey failures other than `invalid_report` in the 48 paid trials of the two studies.
+
+**What this changes.** Both studies did what their preregistrations said, including stopping. Neither produced a finished ten-repetition result. So the instructor's minimum of 10 repetitions per condition per scenario is **not met** by any finished study. The finished studies remain the three-repetition ones above, with journey-level credit.
+
 ## Where it falls short
 
 1. **The production harness has run for real only on Cart, and only ten times.** On 2026-12-04, OpenAI's Codex CLI 0.153.0 ran as a control-plane worker in a bubblewrap sandbox on the Linux host, with a supervisor-side broker holding the key ([CODEX_CLI_HARNESS.md](CODEX_CLI_HARNESS.md)). It found and verified the seeded Cart defect in 4 of 5 runs, and published nothing in 5 clean runs, for $0.177. It is not yet an arm of the evaluation on the hidden manifest (Round 3, W7).
-2. **The live AI path is not the isolated launch.** Its worker process reads the key, nothing restricts its network to OpenAI, and spend is our rate-card estimate rather than OpenAI's records. The isolation evidence that exists comes from Waseem's Linux host and the mock path.
-3. **Credit is journey-level by default.** A claim gets credit for any defect in its journey. The discrimination rates and the claim audit above are the check on that. Replay-assertion credit exists only as an opt-in Cart pilot.
-4. **Small samples and a simplified wide layout.** 21 scenarios, three repetitions per width and one participant. Widths five and seven kept the extra workers on fixed journeys, with three repetitions. The draft recommended rotating the extra workers between matched groups and running ten or more repetitions. Elad chose the layout without Waseem.
+2. **Isolation covers the evaluation, not the local app.** Studies 3 and 4 ran on the isolated path: the worker had no key and no network. The local web app's AI mode (`./start.sh --ai-model`) still runs its worker with the key and no OS-level egress restriction.
+3. **The finished numbers use journey-level credit.** Attributed credit now exists on every journey and on both paths, but it ran only in the halted Study 3 and the Study 4 pilot.
+4. **Small samples and a simplified wide layout.** The finished studies have 21 scenarios and three repetitions per width; Studies 3 and 4 did not reach ten (above). One outside participant. Widths five and seven kept the extra workers on fixed journeys, with three repetitions. The draft recommended rotating the extra workers between matched groups and running ten or more repetitions. Elad chose the layout without Waseem.
 5. **Review.** Most recent development-log episodes say "Human review: none yet". Elad took over Waseem's open work on 2026-12-03. His coding agent then checked ADR-012's code against its text and every headline number of both studies against its results file, and found them consistent (development log). That is an agent's audit: a human review of ADR-012 and both studies is still owed. Human direction was frequent (scope, approvals, spend), but line-by-line human correction of generated code was rare and is not well recorded.
-6. **Key hygiene.** The live runs used an OpenAI key that had earlier been shared by email, at Elad's choice. It should be revoked after the demo.
+6. **Key hygiene.** The runs up to 2026-12-04 used a key that had been shared by email; it was replaced on 2026-12-04. The current key should be revoked once no more paid runs are planned.
+7. **Model-side reliability.** Unreliable trials, not infrastructure, stopped both of the newest studies. 18 of the 48 paid trials of Studies 3 and 4 were unreliable because a journey failed on the model's output. With the schema fix, the Study 4 pilot still had 2 of 6. A study that needs at most 15% unreliable trials has to reduce that first.
 
 ## Failures that taught us something
 
@@ -65,6 +85,8 @@ All of them use the same hidden manifest with journey-level credit. The wide arm
 - **A redirect race showed up only in slow CI.** It was reproduced in a CPU-limited container and fixed (ADR-010).
 - **The outside participant couldn't tell what the app was for** (#98). The UI now says what a check does and where its result comes from (#100, #101).
 - **The wide pilot.** Three journeys' action ceiling, split seven ways, gave each worker 27 actions, against the 28 to 32 a Login or Cart journey takes. The runner then threw away finished work after the fact, because the worker was never told its share. The wide arms were matched on dollars instead, and the change was recorded as a deviation before the study.
+- **Study 3's stop.** Its stop rule worked as written and halted a study that would have reported numbers on too many failed trials. The failure it exposed, schema-valid reports the contract refused, was fixed test-first (#141). Study 4's pilot gate then saved most of its budget when the remaining failures showed up.
+- **A dry run under host load.** Study 4's first dry run lost 5 of 140 trials to expired worker leases while the host was busy. A rerun on an idle host was clean, and the paid run was started with the host idle.
 - **The study's own snags.** The zero-cost dry run first scored no trial reliable, because the mock provider lacked a request id the live client requires. A mutation check showed that an unanswered request's hold was untested. The claim audit found that the harness records no prose claim, so it had to read the cited pages instead. Each is in the development log.
 
 ## How it was built
@@ -73,6 +95,6 @@ Two people worked with coding agents test-first. Behaviour changes are recorded 
 
 ## What we would do next
 
-- Add the Codex CLI harness as an arm of the next study on the hidden manifest, so the comparison includes a second harness type on the same scenarios.
-- Make replay-assertion credit the default for Cart and extend it to Search and Login, so recall stops crediting vague claims.
-- Grow the evidence: more repetitions, a held-out set of new defects the plans were never tuned on, and more outside participants.
+- Reduce the remaining model-side failures (`invalid_report_evidence`, `malformed_provider_response`, `assertion_operand_not_taken`). Keep each refused report's failing field as a fixed code so a failure can be explained from its receipt.
+- Then run the ten-repetition study with attributed credit, which Studies 3 and 4 set up but did not finish.
+- Add the Codex CLI harness as an arm on the hidden manifest, and grow the evidence: a held-out set of new defects and more outside participants.
