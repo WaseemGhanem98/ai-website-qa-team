@@ -3550,6 +3550,47 @@ The preregistration's budget section now says the caps are at the ledger's price
 
 **Checks (macOS).** `uv run pytest -q --basetemp /tmp/qa-s3b`: 1359 passed, 74 skipped, 1 xfailed. ruff check, ruff format --check and mypy clean.
 
-**Not covered.** No paid run. The isolated path's planting is wired but was not run under bubblewrap (macOS). The full 200-trial planted dry run on the Linux host is still to do. The S9 and S13 aggregates are not built; the rows carry their per-finding inputs. Planting raises the claim rate on journeys without a defect (S7), so the D4 run should be separate from the D3 and D5 runs. origin/main had nothing new to merge (#133 not yet merged).
+**Not covered.** No paid run. The isolated path's planting is wired but was not run under bubblewrap (macOS). The full 200-trial planted dry run on the Linux host is still to do. (S9 and S13 were built later in this PR; see the review fixes below.) Planting raises the claim rate on journeys without a defect (S7), so the D4 run should be separate from the D3 and D5 runs. origin/main had nothing new to merge (#133 not yet merged).
+
+**Review fixes on #135 (from the coordinating agent, 2026-12-05).** Four review findings:
+- `finding_tallies` counted every published uncredited row as a wrong publication, including clean trials and journeys with nothing seeded, and counted duplicates.
+- `claims.json` rows did not name their trial, slot or journey run.
+- S9 and S13 were not built.
+- The planted dry-run test did not pin `subject_mismatch`.
+
+The changes:
+- `finding_tallies` de-duplicates publications by (trial, oracle), as the scorer does, so `credited` cannot exceed the scorer's `detected`.
+- `wrong_publications` follows S3: unique publications on seeded scenarios that are not credited. `unique_published_seeded` is its denominator.
+- `clean_false_positives` (S2, trials) is now its own counter, and so is `published_without_defect` (S13, journey runs).
+- Each row gains `trial`, `slot`, `journey_run`, `scenario_seeded` and `oracle`, on the trusted side.
+- `attribution_aggregates` builds S9 (`attribution_gap`) and S13 (`published_without_defect`) per arm from the trial verdicts and journey records. It is wired into `_analyse` with two lines, beside `unseeded_journeys` in `analysis.json`.
+- The planted dry-run test now asserts that the non-decoy `inconclusive` reasons are exactly `{"subject_mismatch"}`. It also asserts that S9 is 0.5 per arm: the Search plant on the dropped-result shop is a finding on the seeded journey with no credit. And it asserts that S13 publishes nothing.
+- The synthetic test now holds two workers claiming the same defect, a clean publication, a wrong Login publication on a seeded trial, a seeded trial whose claim did not reproduce, and one whose only finding is on an unseeded journey. On it, each of S2, S3, S9 and S13 is non-zero and counts on its own.
+- main at `cc538cd` (#133) was merged first, with every log entry kept and main's first. It merged without conflict.
+
+**Red.** `uv run pytest -q --basetemp /tmp/qa-s3b tests/evaluation/test_run_model_eval.py -k "synthetic or trial_slot or attribution_gap or planted_dry_run"`: 4 failed:
+- `test_a_planted_dry_run_counts_every_case_and_fails_no_journey`: `KeyError: 'clean_false_positives'`.
+- `test_counters_a_correct_system_keeps_at_zero_count_synthetic_records`: `credited` 2 == 1, the duplicate.
+- `test_each_claims_row_names_its_trial_slot_and_journey_run`: `KeyError: 'trial'`.
+- `test_the_attribution_gap_and_publications_without_a_defect_are_per_arm`: `KeyError: 'attribution_gap'`.
+
+One expectation in my first draft of the synthetic test was wrong (9 findings where the records hold 8). I fixed it before the recorded red run.
+
+**Green.** `tests/evaluation/test_run_model_eval.py`, `test_model_session.py` and `tests/verification/test_report_receipts.py`: 62 passed.
+
+**Mutation check.** 13 mutants. The first pass killed 12:
+- credited not de-duplicated;
+- S3 counting clean trials, or not de-duplicated;
+- clean false positives counting every publication;
+- the S13 tally counting findings rather than journey runs;
+- the journey run dropping its slot;
+- `scenario_seeded` always true;
+- S9 credit never counted;
+- S9's rate ignoring credit;
+- S13 counting seeded journeys;
+- S13 counting any finding as published;
+- S9 and S13 not written.
+
+One survived: S9 counting a finding on any journey, because no synthetic seeded trial had its only finding off the seeded journey. I added trial t4 for that case, and all 13 were then killed.
 
 **Human review.** None yet.

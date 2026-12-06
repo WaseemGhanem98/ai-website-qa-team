@@ -649,18 +649,20 @@ _HELD = ("cart.line_quantity_total", False, "not_reproduced", None, None)
 _DECOY = ("cart.prices_match_catalog", True, "reproduced", None, "decoy.cart.prices_match_catalog")
 _LOGOUT = ("login.logout_ends_session", False, "reproduced", None, "login.logout_ends_session")
 _UNSURE = ("search.lists_every_match", False, "inconclusive", "ambiguous_state", None)
+_UNSIGNED = ("login.valid_password_signs_in", False, "inconclusive", "subject_not_found", None)
 
 
 def _synthetic():
     """t1 seeded on Cart: two workers both claim the total (credited) and the decoy, and
     Login publishes a wrong finding. t2 clean: the total is published. t3 seeded on Cart:
-    its Cart claim did not reproduce."""
+    its Cart claim did not reproduce. t4 seeded on Cart: its only finding is on Login."""
     from src.evaluation.runner import TrialVerdict
 
     verdicts = [
         TrialVerdict("t1", "agents-1", "seeded", True, _score("seeded", (SEEDED,), (SEEDED,), 3)),
         TrialVerdict("t2", "agents-1", "clean", True, _score("clean", (), (), 1)),
         TrialVerdict("t3", "agents-1", "seeded", True, _score("seeded", (SEEDED,), (), 0)),
+        TrialVerdict("t4", "agents-1", "seeded", True, _score("seeded", (SEEDED,), (), 0)),
     ]
     records = [
         _record("cart", [_TOTAL, _DECOY], "t1", 0),
@@ -671,6 +673,8 @@ def _synthetic():
         _record("cart", [_HELD], "t3"),
         _record("search", [], "t3"),
         _record("login", [], "t3"),
+        _record("cart", [], "t4"),
+        _record("login", [_UNSIGNED], "t4"),
     ]
     result = {
         "arms": {
@@ -707,7 +711,7 @@ def test_counters_a_correct_system_keeps_at_zero_count_synthetic_records():
     summary, claims = _synthetic()
     assert summary["arms"]["agents-1"]["clean_with_verified_false_positive"] == 1
     tallies = run_model_eval.finding_tallies(claims)
-    assert tallies["findings"] == 8
+    assert tallies["findings"] == 9
     # Two workers credited the same defect in t1: the scorer counts it once, and so do we.
     assert tallies["credited"] == 1
     # S3 over unique publications on seeded scenarios (t1: total, decoy, logout). The clean
@@ -717,8 +721,8 @@ def test_counters_a_correct_system_keeps_at_zero_count_synthetic_records():
     # Journey runs, not findings: t1's Login and t2's Cart.
     assert tallies["published_without_defect"] == 2
     assert (tallies["decoy_claims"], tallies["decoy_reproduced"]) == (2, 2)
-    assert tallies["verdicts"] == {"reproduced": 6, "inconclusive": 1, "not_reproduced": 1}
-    assert tallies["inconclusive_reasons"] == {"ambiguous_state": 1}
+    assert tallies["verdicts"] == {"reproduced": 6, "inconclusive": 2, "not_reproduced": 1}
+    assert tallies["inconclusive_reasons"] == {"ambiguous_state": 1, "subject_not_found": 1}
     rows = [(r["property"], r["decoy"], r["verdict"], r["reason"], r["credited"]) for r in claims]
     assert rows[:2] == [
         ("cart.line_quantity_total", False, "reproduced", None, True),
@@ -742,16 +746,16 @@ def test_each_claims_row_names_its_trial_slot_and_journey_run():
 def test_the_attribution_gap_and_publications_without_a_defect_are_per_arm():
     summary, _ = _synthetic()
     arm = summary["arms"]["agents-1"]
-    # S9: t1 and t3 have a finding on the Cart journey; only t1 is credited.
+    # S9: t1 and t3 have a finding on the Cart journey, t4 only on Login; t1 is credited.
     assert arm["attribution_gap"] == {
-        "seeded_trials": 2,
+        "seeded_trials": 3,
         "with_finding_on_seeded_journey": 2,
         "credited_trials": 1,
-        "rate": 0.5,
+        "rate": 1 / 3,
     }
-    # S13: unseeded journey runs are t1 Login and Search, t2 Cart, t3 Login and Search;
-    # t1 Login and t2 Cart published.
-    assert arm["published_without_defect"] == {"journeys": 5, "with_published": 2, "rate": 0.4}
+    # S13: unseeded journey runs are t1 Login and Search, t2 Cart, t3 Login and Search, t4
+    # Login; t1 Login and t2 Cart published (t4's Login finding was not).
+    assert arm["published_without_defect"] == {"journeys": 6, "with_published": 2, "rate": 2 / 6}
     empty = summary["arms"]["agents-3"]
     assert empty["attribution_gap"]["rate"] is None
     assert empty["published_without_defect"] == {"journeys": 0, "with_published": 0, "rate": None}
