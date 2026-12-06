@@ -3663,4 +3663,30 @@ One survived: S9 counting a finding on any journey, because no synthetic seeded 
 
 **Not covered.** No paid run: the `--ai-model` Swarm was not exercised, only its mode line. No Solo or Atlas shared context, no combined or deduplicated Swarm report, no spend fence for a Swarm as a whole, and no mid-call process cancellation; those are the larger handoff in PR #136. The Swarm button uses `formnovalidate`, so an unticked authorization box is refused by the server (422) rather than by the browser. origin/main had nothing new to merge.
 
+**Review fixes on #137 (from the coordinating agent, 2026-12-05).** The reviewer confirmed three weak tests by mutation and raised two unconfirmed findings:
+1. Changing Cancel all to cancel every job the tenant owns passed every Swarm test.
+2. The 409 branch in Cancel all (a job that finished before the click) was never exercised: `if True` passed.
+3. No test had a batch holding a job the user does not own, so dropping the ownership filter in `batch_jobs` went unnoticed.
+4. Unconfirmed: if the API created the batch but answered with an odd id, the web answered 502 and recorded nothing, so running (possibly paid) jobs could not be seen or cancelled.
+5. Unconfirmed: batch jobs are `retry_safe=False` even with the baseline detector. Documentation only.
+
+The changes:
+- Tests: `test_cancel_all_leaves_the_users_other_jobs_alone` (a separate PENDING single job survives Cancel all); `test_cancel_all_skips_a_job_that_finished_before_the_click` (one job completes between the listing and its cancel, the real API answers 409, and the other two are still cancelled with a 303); `test_a_batch_job_the_user_does_not_own_is_neither_shown_nor_cancelled` (two jobs recorded for Alice, one for Bob: two cards, and Bob's job stays PENDING); `test_odd_ids_from_the_api_still_leave_the_real_jobs_visible[job|batch]`.
+- `frontend/web/app.py`: `POST /swarm` now records every well-formed job id. With a good batch id it records the batch and redirects to its page. With a bad batch id it records the jobs alone, answers 502, names the id (escaped) and links to the Jobs page.
+- `docs/WEB_FRONTEND.md`: Swarm jobs are non-retryable by design, so a lease expiry ends one `FAILED` (`lease_expired`) rather than retrying it, and how odd ids are handled. Behaviour unchanged.
+
+**Red.** Findings 1 to 3: the new tests pass on the code as it was, because they guard against the regressions the reviewer showed. Their red runs are the reviewer's mutants: applied to the code, each new test fails (below), and the old tests passed under all three. Finding 4: `uv run pytest -q --basetemp /tmp/qa-swarm tests/frontend/test_swarm_web.py`: 2 failed, 11 passed. Failing: `test_odd_ids_from_the_api_still_leave_the_real_jobs_visible[job]` and `[batch]` (502 and nothing recorded).
+
+**Green.** The same command: 13 passed.
+
+**Mutation check.** 6 mutants, all killed:
+- Cancel all cancelling every owned job: killed by the other-jobs test.
+- The 409 branch always raising: killed by the finished-before-the-click test.
+- The ownership filter dropped: killed by the not-owned test and the odd-job-id test.
+- An odd job id dropping the batch: killed by `[job]`.
+- A bad batch id recording no jobs: killed by `[batch]`.
+- The bad batch id left unescaped: killed by `[batch]`.
+
+**Checks after the review fixes (macOS).** `uv run pytest -q --basetemp /tmp/qa-swarm`: 1471 passed, 74 skipped, 1 xfailed. ruff check, ruff format --check and mypy clean. origin/main had nothing new to merge. No paid run.
+
 **Human review:** none yet.

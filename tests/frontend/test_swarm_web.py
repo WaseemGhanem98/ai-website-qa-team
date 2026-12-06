@@ -5,9 +5,12 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
+import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from frontend.web.app import create_web
+from frontend.web.client import ControlPlaneClient
 from frontend.web.users import User, UserStore
 from src.api.app import create_app
 from tests.conftest import benchmark_server
@@ -33,6 +36,8 @@ def shop_stack(tmp_path: Path, journeys: tuple[str, ...] = ALL):
             artifacts=tmp_path / "artifacts",
             journeys=journeys,
         )
+        web.state.api_url = api_url  # for tests that reach behind the web tier
+        web.state.users = users
         yield web, db
 
 
@@ -190,3 +195,107 @@ def test_an_old_web_database_loads_and_records_batches(tmp_path):
     assert not any(store.owns(bob, job) for job in jobs)
     # Opening it again is harmless.
     assert UserStore(str(path), iterations=1000).owns_batch(alice, "b" * 32)
+
+
+def test_cancel_all_leaves_the_users_other_jobs_alone(tmp_path):
+    with shop_stack(tmp_path) as (web, db), TestClient(web) as client:
+        login(client, ALICE)
+        single = (
+            client.post(
+                "/jobs",
+                data={"csrf": csrf(client), "authorized": "yes", "journey": "cart"},
+                follow_redirects=False,
+            )
+            .headers["location"]
+            .rsplit("/", 1)[1]
+        )
+        batch = start_swarm(client)
+        token = csrf(client, f"/swarm/{batch}")
+        assert client.post(f"/swarm/{batch}/cancel", data={"csrf": token}).status_code == 200
+        states = api_jobs(db)
+        assert states.pop(single) == "PENDING"
+        assert set(states.values()) == {"CANCELLED"}
+
+
+def test_cancel_all_skips_a_job_that_finished_before_the_click(tmp_path, monkeypatch):
+    with shop_stack(tmp_path) as (web, db), TestClient(web) as client:
+        login(client, ALICE)
+        batch = start_swarm(client)
+        token = csrf(client, f"/swarm/{batch}")
+        original = ControlPlaneClient.cancel
+        finished: list[str] = []
+
+        async def finish_first(self, job_id):
+            if not finished:  # the job completes between the listing and its cancel
+                finished.append(job_id)
+                with sqlite3.connect(db) as connection:
+                    connection.execute("UPDATE jobs SET state='COMPLETED' WHERE id=?", (job_id,))
+            return await original(self, job_id)
+
+        monkeypatch.setattr(ControlPlaneClient, "cancel", finish_first)
+        done = client.post(f"/swarm/{batch}/cancel", data={"csrf": token}, follow_redirects=False)
+        assert done.status_code == 303
+        assert done.headers["location"] == f"/swarm/{batch}"
+        states = api_jobs(db)
+        assert states.pop(finished[0]) == "COMPLETED"
+        assert list(states.values()) == ["CANCELLED", "CANCELLED"]
+
+
+def test_a_batch_job_the_user_does_not_own_is_neither_shown_nor_cancelled(tmp_path):
+    with shop_stack(tmp_path) as (web, db), TestClient(web) as client:
+        batch = httpx.post(
+            f"{web.state.api_url}/batches",
+            json={"target_url": SHOP, "journeys": list(ALL), "authorized": True},
+        ).json()
+        jobs = [job["id"] for job in batch["jobs"]]
+        users = web.state.users
+        users.record_batch(batch["id"], jobs[:2], User(ALICE[0], ALICE[2]))
+        users.record_job(jobs[2], User(BOB[0], BOB[2]))
+        login(client, ALICE)
+        page = client.get(f"/swarm/{batch['id']}").text
+        assert page.count('class="card swarm-card"') == 2
+        assert jobs[2] not in page
+        token = csrf(client, f"/swarm/{batch['id']}")
+        client.post(f"/swarm/{batch['id']}/cancel", data={"csrf": token})
+        states = api_jobs(db)
+        assert [states[job] for job in jobs] == ["CANCELLED", "CANCELLED", "PENDING"]
+
+
+@pytest.mark.parametrize("bad", ["job", "batch"])
+def test_odd_ids_from_the_api_still_leave_the_real_jobs_visible(tmp_path, monkeypatch, bad):
+    original = ControlPlaneClient.create_batch
+    created: dict = {}
+
+    async def odd(self, *args):
+        batch = await original(self, *args)
+        created.update(batch)
+        changed = {**batch, "jobs": [dict(job) for job in batch["jobs"]]}
+        if bad == "job":
+            changed["jobs"][1]["id"] = "<b>not-an-id</b>"
+        else:
+            changed["id"] = "<b>not-a-batch</b>"
+        return changed
+
+    monkeypatch.setattr(ControlPlaneClient, "create_batch", odd)
+    with shop_stack(tmp_path) as (web, _), TestClient(web) as client:
+        login(client, ALICE)
+        response = client.post(
+            "/swarm", data={"csrf": csrf(client), "authorized": "yes"}, follow_redirects=False
+        )
+        real = [job["id"] for job in created["jobs"]]
+        kept = [real[0], real[2]] if bad == "job" else real
+        listed = client.get("/jobs").text
+        for job in kept:
+            assert f'href="/jobs/{job}"' in listed
+            assert client.get(f"/jobs/{job}").status_code == 200
+        if bad == "job":
+            assert response.status_code == 303
+            assert response.headers["location"] == f"/swarm/{created['id']}"
+            page = client.get(f"/swarm/{created['id']}").text
+            assert page.count('class="card swarm-card"') == 2
+            assert "<b>not-an-id</b>" not in page
+        else:
+            assert response.status_code == 502
+            assert "&lt;b&gt;not-a-batch&lt;/b&gt;" in response.text
+            assert "<b>not-a-batch</b>" not in response.text
+            assert "Jobs page" in response.text

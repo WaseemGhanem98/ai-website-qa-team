@@ -90,6 +90,17 @@ job through the API's job cancel. Another tenant's Swarm answers 404, as a job d
 logged-out client is sent to the login page. The jobs run at the same time only if the API has
 lanes for them: `./start.sh --concurrency 3` (`QA_CONCURRENCY`).
 
+Swarm jobs are non-retryable by design, even with the baseline detector, whose single jobs are
+retry-safe. `submit_specialists` enqueues each specialist with `retry_safe=False`, so if a Swarm
+job's lease expires (its worker crashed or stalled), the job ends `FAILED` with
+`lease_expired` instead of being run again. Start a new Swarm, or the one journey as a single job, to try again.
+
+If the API starts a Swarm but answers with an id the web tier does not accept, the web tier still
+records every well-formed job id for the user, so nothing that is running is hidden. With a good
+batch id it records the batch and shows its page with the jobs it could record. With a bad batch
+id it answers 502, names that id (escaped), and points to the Jobs page, where each job can be
+opened and cancelled.
+
 What it is not: the specialists share no context (no Solo or Atlas), each job gets its own report
 with no combined or deduplicated one, there is no spend fence for a Swarm as a whole, and Cancel all
 is the existing per-job cancel with no new mid-call process cancellation. Those are the larger handoff in PR #136.

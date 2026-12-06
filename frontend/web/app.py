@@ -325,14 +325,28 @@ def create_web(
             return page(
                 "Unavailable", "<p>The control plane refused the Swarm.</p>", session, status=502
             )
-        batch_id = str(batch["id"])
-        job_ids = [str(job["id"]) for job in batch["jobs"]]
-        if not _JOB.fullmatch(batch_id) or not all(_JOB.fullmatch(job) for job in job_ids):
-            return page(
-                "Unavailable", "<p>The control plane answered oddly.</p>", session, status=502
-            )
-        users.record_batch(batch_id, job_ids, session.user)
-        return RedirectResponse(f"/swarm/{batch_id}", status_code=303)
+        # The jobs exist once the API answers, and may be paid. Record every well-formed id,
+        # so the user can always see and cancel what is running, even if the answer is odd.
+        batch_id = str(batch.get("id", ""))
+        jobs = batch.get("jobs")
+        listed = (
+            [str(job.get("id", "")) for job in jobs if isinstance(job, dict)]
+            if isinstance(jobs, list)
+            else []
+        )
+        job_ids = [job for job in listed if _JOB.fullmatch(job)]
+        if _JOB.fullmatch(batch_id):
+            users.record_batch(batch_id, job_ids, session.user)
+            return RedirectResponse(f"/swarm/{batch_id}", status_code=303)
+        for job_id in job_ids:
+            users.record_job(job_id, session.user)
+        body = (
+            f'<p class="err" role="alert">The control plane started a Swarm but named it '
+            f"<code>{escape(batch_id)}</code>, which is not a batch id, so there is no Swarm "
+            f"page. Its {len(job_ids)} jobs are on the "
+            '<a href="/jobs">Jobs page</a>, where each can be opened and cancelled.</p>'
+        )
+        return page("Unavailable", body, session, status=502)
 
     def owned_batch(session: Session, batch_id: str) -> bool:
         return bool(_JOB.fullmatch(batch_id)) and users.owns_batch(session.user, batch_id)
