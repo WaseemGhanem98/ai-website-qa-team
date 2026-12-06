@@ -3741,3 +3741,23 @@ The changes:
 **Result.** Batch `8a53996…3856`: three jobs, all `COMPLETED`, started together at 04:34:41 UTC and done by 04:34:56. Login passed, Search passed, Cart raised a high-severity candidate on the seeded shop. 27 requests, all settled, $0.045141. Recorded in `docs/WEB_FRONTEND.md`, "Swarm". Not study evidence.
 
 **Human review.** None yet.
+
+## Report bounds in the tool schema, and the Study 4 draft (2026-12-06)
+
+**Specification.** From Elad, on the question "Preregister a Study 3 rerun with the invalid_report fix first?": "Yes, draft it".
+
+**Cause, as far as it can be known.** `invalid_report` comes from `parse_report` refusing the final report. The report tools' schemas had no bounds, so the model could send an evidence index below 1, a quantity outside 1 to 99, or an empty, over-long or control-character item, all of which the contract refuses. Study 3's receipts keep no model output, so this is likely, not confirmed.
+
+**Red.** `uv run pytest -q --basetemp /tmp/qa-s4r tests/harnesses/test_report_schema.py`: 14 failed, 16 passed. Failing: `test_the_assertion_tool_refuses_the_cited_actions_the_contract_refuses[-1|0]`, `test_the_pass_report_refuses_the_cited_actions_the_contract_refuses[-1|0]`, `test_the_assertion_tool_refuses_the_quantities_the_contract_refuses[-3|0|100|1000]`, `test_the_assertion_tool_refuses_the_items_the_contract_refuses[ (empty) | 61 x | tab | trailing newline | \x7f |  ]`.
+
+**Change.** `src/harnesses/agent.py`: `evidence_action` gets `minimum: 1` in both report tools; `quantity` gets `minimum: 1, maximum: 99`; `item` gets a pattern for 1 to 60 characters with none of the contract's control characters. Only keywords OpenAI's strict mode supports (it has no `minLength`/`maxLength`); a test checks that for every tool of every journey.
+
+**Green.** The same file: 30 passed. The checker reads `$` as ECMA-262 does (no match before a final newline). Three item values were added after the mutation check: ` `, `\x85` and a non-ASCII name; 33 passed.
+
+**Mutation check.** 11 mutants: evidence minimum 0; quantity maximum 100; quantity minimum 0; item `{0,60}` and `{1,61}`; the bounds not applied to operands; ` `, `\x80-\x9f` and `\x09-\x1f` dropped from the pattern. The first pass left two alive (` `, `\x80-\x9f`); the added values killed them. 11 of 11 killed.
+
+**Study 4 draft.** `docs/STUDY_4_PREREGISTRATION.md`: Study 3's design with the fix, 6 seeded defects and the clean scenario at 10 repetitions (140 trials), a pilot reliability gate, a proposed run cap of $11.50 inside the $15 ceiling. Not frozen, not approved, no paid call.
+
+**Not tested.** Whether OpenAI accepts the new schema keywords. That shows only on a paid call: the pilot's first request.
+
+**Human review.** None yet.
