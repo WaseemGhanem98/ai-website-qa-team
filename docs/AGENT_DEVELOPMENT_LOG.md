@@ -3763,3 +3763,19 @@ The changes:
 **Not tested.** Whether OpenAI accepts the new schema keywords. That shows only on a paid call: the pilot's first request.
 
 **Human review.** None yet.
+
+## Study 4: approval, dry run and freeze (2026-12-06)
+
+**Approval.** Elad, answering "Approve Study 4 at OpenAI gpt-5.4-mini, $0.60 per trial, $11.50 run cap?": "Yes, approve". Recorded in the approval row of `docs/STUDY_4_PREREGISTRATION.md`.
+
+**Manifest.** `~/qa-private/study4-manifest.json`, outside the repository: Study 3's study manifest without `cart.not_persisted` and `cart.total_ignores_quantity`, 6 seeded and `clean-cart-1`. sha256 `5d823c5b…c022`.
+
+**Dry run.** Fresh clone at `9ec26c7`, `qa-codex-host:0.153.0`, no network, `--dry-run --isolated --credit-basis replay_assertion --widths 1,3 --repetitions 10 --seed 20261207 --run-cap-usd 11.50`.
+- First run: 5 of 140 trials unreliable on infrastructure codes (`lease_expired` 4, `attempt_inactive` 1), and 37 minutes against Study 3's 10.6. The host's load average was near 10. The worker lease is 5 s, renewed every 1.7 s, so a starved host can let it lapse. No change was made.
+- Rerun on an idle host: 140 of 140 reliable, no journey failure, 0 of 150 journey runs without a defect with a publication per arm, no clean false positive, ledger `matches_receipts: true` ($1.52), 7.9 minutes. All pins as frozen.
+- $0.05 cap: halted on R1 in match group 1, exit 2, ledger matches.
+- No credit in either arm. Expected: the mock's default script finds only `cart.total_ignores_quantity`, which this study does not run.
+
+**Risk carried into the paid run.** `lease_expired` under host load is counted as infrastructure by R4 (over 10% halts). The paid run is started with the host otherwise idle.
+
+**Human review.** None yet.

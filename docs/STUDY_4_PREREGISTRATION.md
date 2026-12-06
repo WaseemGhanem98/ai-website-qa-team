@@ -1,5 +1,7 @@
 # Study 4 preregistration: Study 3 again, with report bounds the model cannot break
 
+**Frozen on 2026-12-06** by the commit that fills the pins of section 3 and the approval of section 6; no paid call was made before it. The draft status below is kept as written.
+
 **Status on 2026-12-06: draft, not frozen, not approved. No paid call has been made for this study.**
 
 Study 3 halted on stop rule R5 after 2 of 10 repetitions ([STUDY_3_PREREGISTRATION.md](STUDY_3_PREREGISTRATION.md#results)). Of its 36 trials, 13 were unreliable, all on the model side, and 8 of them ended on `invalid_report`. Study 3 is not rerun or continued: its own rules forbid it. This file is a new study with its own preregistration, as Study 3's section 5 requires. Both results are reported.
@@ -60,13 +62,13 @@ The budget fits fewer trials than Study 3 (section 6), so seeded scenarios are c
 
 | Pin | Value |
 |---|---|
-| Commit the study runs at | (at the freeze) The code on `main` with the report bounds of section 1. |
-| Study manifest sha256 (7 scenarios) | (at the freeze) |
+| Commit the study runs at | `9ec26c74c512ff0ebfbbbbc432f73ed382074f4d`, `main` after #141. The run is from a fresh clone at the freeze commit, whose only change from `9ec26c7` is this file and the development log; `run.json` records it as `pins.git_commit`, with `pins.git_dirty`. |
+| Study manifest sha256 (7 scenarios) | `5d823c5ba067ceff9699943e6574c478aefd2f7cbcd58c30b32f2416ab9bc022`: `~/qa-private/study4-manifest.json`, Study 3's study manifest without `cart.not_persisted` and `cart.total_ignores_quantity`. |
 | Pilot manifest sha256 | `b5856a126db88af3868e9b2af9d19ce033d20a9ac5ce0303097e6f3a6354f111`, Study 3's |
-| Blind plans, controls, properties, assertions, oracles | (at the freeze) Each must equal Study 3's pin, or the freeze names the change. |
-| Linux host image digest | (at the freeze) Study 3's was `sha256:7e088e5c6af44ca24d3dbb956d490f57314702676464f6d24c3694154919e2f9`. |
+| Blind plans, controls, properties, assertions, oracles | All equal Study 3's pins: plans `c18ba7ea6940691f5184790c12294caa6670d7e754da73f0caa8f7641d832831`, controls `b02ba29880202254d04b85765b8a8e2e88834291771f7017c2de9acf56932299`, properties `bce76c78137db1972aa8eb04631f26aa68355b088812a4f5983a7c7288308296`, assertions `d8885ae8edbd2ae39e7e646dc832b1eb2bf6339bfdccb018edbdab550d0dc809`, oracles `918faadb72d725d79279b3b4bfd97ea7d2f40edafe2ad52f4bf11efd350c1c9e`, as recorded by the dry run at `9ec26c7`. |
+| Linux host image digest | `sha256:7e088e5c6af44ca24d3dbb956d490f57314702676464f6d24c3694154919e2f9` (`qa-codex-host:0.153.0`), Study 3's. |
 | Seed | `20261207` |
-| Exact run commands | Study 3's, with three changes: the key goes to `/tmp/key` in the container (Study 3's deviation X1: `/home/qa` is not writable by the container user, and the worker's sandbox mounts its own `/tmp`), the paths name `study4`, and `--run-cap-usd` is the cap of section 6. |
+| Exact run commands | From a fresh clone of the freeze commit at `$CLONE`, run from the main checkout so `var/openai-api-key` is the key file. The key reaches the container on stdin and is written to `/tmp/key` (owner-only); the detector sandbox mounts its own `/tmp`. Pilot: `docker run --rm -i --security-opt seccomp=unconfined --security-opt systempaths=unconfined --init --cpus 4 --memory 4g --pids-limit 2048 --read-only --tmpfs /tmp:rw,exec,size=1g --tmpfs /home/qa:rw,size=64m -v "$CLONE:/work:ro" -v "$HOME/qa-private/model-eval/pilot-manifest.json:/manifest/pilot.json:ro" -v "$HOME/qa-private/study4-manifest.json:/manifest/study.json:ro" -v "$HOME/qa-private/study4:/out" qa-codex-host:0.153.0 sh -c 'umask 077 && cat > /tmp/key && exec python -m scripts.run_model_eval /manifest/pilot.json /out/pilot --repetitions 1 --isolated --credit-basis replay_assertion --widths 1,3 --seed 20261207 --key-file /tmp/key --ledger /out/ledger.sqlite3 --run-cap-usd 11.50 --image-digest sha256:7e088e5c6af44ca24d3dbb956d490f57314702676464f6d24c3694154919e2f9' < var/openai-api-key`. Study, with `$PILOT_USD` the pilot's spend from its `analysis.json` `ledger`: `docker run --rm -i --security-opt seccomp=unconfined --security-opt systempaths=unconfined --init --cpus 4 --memory 4g --pids-limit 2048 --read-only --tmpfs /tmp:rw,exec,size=1g --tmpfs /home/qa:rw,size=64m -v "$CLONE:/work:ro" -v "$HOME/qa-private/model-eval/pilot-manifest.json:/manifest/pilot.json:ro" -v "$HOME/qa-private/study4-manifest.json:/manifest/study.json:ro" -v "$HOME/qa-private/study4:/out" qa-codex-host:0.153.0 sh -c 'umask 077 && cat > /tmp/key && exec python -m scripts.run_model_eval /manifest/study.json /out/study --repetitions 10 --pilot-spend-usd $PILOT_USD --isolated --credit-basis replay_assertion --widths 1,3 --seed 20261207 --key-file /tmp/key --ledger /out/ledger.sqlite3 --run-cap-usd 11.50 --image-digest sha256:7e088e5c6af44ca24d3dbb956d490f57314702676464f6d24c3694154919e2f9' < var/openai-api-key`. |
 
 ## 4. Analysis
 
@@ -119,7 +121,7 @@ No paid call for this study happens until Elad names all four values: provider, 
 
 | Arms | Provider | Model | Per-trial cap | Run cap | Named by Elad on |
 |---|---|---|---|---|---|
-| `agents-1` and `agents-3` | | | | | |
+| `agents-1` and `agents-3` | OpenAI | `gpt-5.4-mini` | $0.60 | $11.50, pilot and study together | 2026-12-06, in his words: "Yes, approve", answering "Approve Study 4 at OpenAI gpt-5.4-mini, $0.60 per trial, $11.50 run cap?" |
 
 ### S12
 
