@@ -146,4 +146,26 @@ Study 3's threats carry over. New here:
 
 ## Results
 
-None. The study has not been frozen, approved or run.
+**The study did not start. The pilot's reliability gate stopped it** (section 5, gate 1): 2 of the 6 pilot trials were unreliable, and the gate allows at most 1. No study trial ran. The pilot's results are not evidence; what follows is recorded only to explain the stop and for whoever plans the next study.
+
+Pilot on 2026-12-06, 16:13:18 to 16:16:11 UTC, from a fresh clone of freeze commit `a00579f` (`git_dirty: false`), on the pinned host image, with OpenAI `gpt-5.4-mini-2026-03-17`. Receipt: [results/2026-12-06-study4-pilot.json](results/2026-12-06-study4-pilot.json) (its `analysis.json`; checked against the pilot manifest, it names no scenario). No deviation from the frozen commands.
+
+### The two gates
+
+| Gate | Rule | Pilot | Result |
+|---|---|---|---|
+| 1, reliability | No trial ends on `invalid_report`, and at most 1 of 6 is unreliable | No `invalid_report`; 2 unreliable: `agents-1` 1 (`assertion_operand_not_taken`), `agents-3` 1 (`malformed_provider_response`) | **Fails** |
+| 2, go rule | 1.10 × *c* × 140 + pilot ≤ $11.50 | *c* = $0.0681; $10.90 | Would hold; not reached |
+
+### What the pilot shows, for the record
+
+- **The schema was accepted.** OpenAI took the bounded report tools in strict mode: no request was refused for its schema.
+- **No `invalid_report` in 6 trials.** Study 3 had 2 such journey failures in its 6 pilot trials and 8 in its 36 study trials. Six trials cannot show the fix works; they show only that it did not fail here.
+- **The other model-side failures remain.** One trial reported an operand its property does not take; one specialist's provider reply could not be parsed. Both happened in Study 3 too (1 and 2 times).
+- **Spend:** $0.408720 at the rate card: $0.366480 settled and $0.042240 uncertain. The ledger matches the receipts.
+
+### What follows
+
+- Study 4 is over. Running the study anyway, or relaxing the gate, would be a new study with its own preregistration and approval.
+- Model spend since the $15 ceiling is about $3.41, so about $11.59 is left.
+- Other model-side failures are not rare: Study 3's pilot and run and this pilot had 10 journey failures other than `invalid_report` in 48 trials (`invalid_report_evidence` 4, `malformed_provider_response` 4, `assertion_operand_not_taken` 2). A study that must keep unreliable trials under 15% would need those reduced first, or a threshold set with that rate in view.
