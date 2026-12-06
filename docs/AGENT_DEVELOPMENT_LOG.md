@@ -3794,3 +3794,16 @@ The changes:
 - Inspected merged Study 3 work and confirmed no open PRs in the GitHub snapshot. Read existing local Search and Cart smoke receipts and checked the Cart capture. No trial data or artifacts were copied, and no provider calls were made.
 - Verified 79 local links and heading anchors in the handoff and its index, paired Markdown fences and ran `git diff --check`. The change adds no runtime behavior.
 - Human direction during drafting: Waseem consolidated the planned nine files into one handoff and asked for immediate GitHub delivery. Human review of the resulting document is pending.
+
+## Final assessment and requirements map brought up to 2026-12-06
+
+**Specification.** From Elad: "Yes, update them", about `docs/FINAL_ASSESSMENT.md` and `docs/COURSE_REQUIREMENTS.md`, which still described `main` as of 2026-12-03.
+
+**Change.** Docs only.
+- `FINAL_ASSESSMENT.md`: a section "Since 2026-12-03" (Round 3's attributed credit, blind plans, isolated path, run rules and Swarm; Study 3's halt on R5; Study 4's pilot gate); the spend since the $15 ceiling ($3.41) and the Dec 4 reconciliation; "Where it falls short" rewritten where Round 3 changed it, with a new item on model-side reliability; new failures and next steps.
+- `COURSE_REQUIREMENTS.md`: Swarm under dispatch; attributed credit, isolation, spend and reliability rows; the ten-repetition minimum stated as not met.
+- `handoffs/round-3-evaluation-gaps.md`: the status table, which still said E1, E2 and E4 were in review, and a row for Study 4.
+
+Every figure is taken from the two preregistrations' Results sections and their committed `analysis.json` files.
+
+**Human review.** None yet.
