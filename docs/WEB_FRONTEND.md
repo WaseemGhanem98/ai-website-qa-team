@@ -75,6 +75,25 @@ uv run python -m scripts.run_web --api http://127.0.0.1:8000 --operators /absolu
 - The identity check runs on each approval request, not at login. A misconfigured token only shows up when that operator opens Approvals.
 - Token rotation means editing both files and restarting both processes.
 
+## Swarm
+
+When the runner offers Login, Search and Cart (shop mode), the New job form has a second submit,
+**Run all three (Swarm)**, that posts the same form, CSRF token and authorization box to
+`POST /swarm`. The web tier calls the API's `POST /batches`, which enqueues one non-retryable job
+per journey under one batch id (`ControlPlane.submit_specialists`). It records the batch and its
+three jobs for the user's tenant in one transaction (`batches` table in the web database, created
+on startup, so an older `web.sqlite3` keeps loading), then redirects to `/swarm/{batch_id}`.
+That page shows three cards, Sentinel (Login), Scout (Search) and Mercury (Cart), each with the
+job's state, its verdict and a link to the job page. It refreshes every 2 seconds while any job is
+active or verifying. **Cancel all** posts to `/swarm/{batch_id}/cancel`, which cancels each active
+job through the API's job cancel. Another tenant's Swarm answers 404, as a job does, and a
+logged-out client is sent to the login page. The jobs run at the same time only if the API has
+lanes for them: `./start.sh --concurrency 3` (`QA_CONCURRENCY`).
+
+What it is not: the specialists share no context (no Solo or Atlas), each job gets its own report
+with no combined or deduplicated one, there is no spend fence for a Swarm as a whole, and Cancel all
+is the existing per-job cancel with no new mid-call process cancellation. Those are the larger handoff in PR #136.
+
 ## Not done
 
 - **Outside-user trial:** `tests/integration/test_documented_quickstart.py` runs the commands above as written (only the ports changed) and drives a real browser to a verified Cart finding. No real outside user has tried the quickstart yet.

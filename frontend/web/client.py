@@ -98,6 +98,18 @@ class ControlPlaneClient:
             body["timeout_seconds"] = timeout_seconds
         return await asyncio.to_thread(self._call, "POST", "/jobs", body)
 
+    async def create_batch(
+        self, target_url: str, journeys: list[str], timeout_seconds: float | None = None
+    ) -> dict[str, Any]:
+        """A Swarm: one job per journey under one batch id."""
+        body: dict[str, Any] = {"target_url": target_url, "journeys": journeys, "authorized": True}
+        if timeout_seconds is not None:
+            body["timeout_seconds"] = timeout_seconds
+        return await asyncio.to_thread(self._call, "POST", "/batches", body)
+
+    async def batch(self, batch_id: str) -> dict[str, Any]:
+        return await asyncio.to_thread(self._call, "GET", f"/batches/{batch_id}")
+
     async def get(self, job_id: str) -> dict[str, Any]:
         return await asyncio.to_thread(self._call, "GET", f"/jobs/{job_id}")
 

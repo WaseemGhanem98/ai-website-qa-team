@@ -3640,3 +3640,27 @@ One survived: S9 counting a finding on any journey, because no synthetic seeded 
 **Checks after the review fixes (macOS).** `uv run pytest -q --basetemp /tmp/qa-s3b`: 1361 passed, 74 skipped, 1 xfailed. ruff check, ruff format --check and mypy clean.
 
 **Human review.** None yet.
+
+## Swarm 3: one web button for three specialist jobs (Round 3, 2026-12-05)
+
+**Specification.** From the coordinating agent: build a "Swarm 3" web button test-first and open one PR against main without merging. API: `POST /batches` calls `ControlPlane.submit_specialists` and answers 201 with the batch id and job ids; 422 for a target other than the configured origin, a site other than `shop`, duplicate or more than three journeys, or an unknown journey. `GET /batches/{id}` gives each job's id, journey and state, or 404. `JobRequest` and the job routes stay as they are. Launcher: `--concurrency N` sets `QA_CONCURRENCY`, and the AI mode line warns that a Swarm makes three paid checks. Web: a "Run all three (Swarm)" submit on the New job form with the same CSRF token and authorization box, `POST /swarm`, a three-card Swarm page, auto-refresh, Cancel all, and the job routes' 404 and login redirect. No paid calls.
+
+**Changes.**
+- `src/api/app.py`: `BatchRequest` (target, journeys, authorization, timeout), `POST /batches` and `GET /batches/{id}`. The target is checked through `JobRequest`'s own validator and then against the configured origin, before the site and journey checks, so a refused batch enqueues nothing.
+- `frontend/web/client.py`: `create_batch` and `batch`.
+- `frontend/web/users.py`: a `batches` table (`CREATE TABLE IF NOT EXISTS`, so an older `web.sqlite3` loads unchanged), `record_batch` (the batch and its three jobs in one transaction) and `owns_batch`.
+- `frontend/web/app.py`: the Swarm submit (`formaction="/swarm"`, `formnovalidate`, so the journey radio does not block it; the server still requires the authorization box), shown only when the runner offers Login, Search and Cart. `POST /swarm`, `GET /swarm/{id}` (cards Sentinel, Scout and Mercury, each with `shown_state`, `_verdict` and a link to the job), and `POST /swarm/{id}/cancel` (the API's job cancel for each active job; a 409 means it already finished). Cards list only jobs the tenant owns. `style.css`: a card grid.
+- `scripts/start_local.py`: `--concurrency` (1 to 3, default 1), `_service_env` (the service environment, now testable, with `QA_CONCURRENCY`), and the mode line.
+- README and `docs/WEB_FRONTEND.md`: usage and limits.
+
+**Red.** `uv run pytest -q --basetemp /tmp/qa-swarm tests/api/test_batches.py tests/frontend/test_swarm_web.py tests/integration/test_swarm_e2e.py tests/integration/test_swarm_launcher.py`: 22 failed, 6 passed. Failing: in `test_batches.py`, `test_a_batch_enqueues_one_job_per_journey_and_reads_back`, `test_a_batch_keeps_the_timeout_it_was_given`, the seven `test_a_bad_batch_is_refused_and_enqueues_nothing` cases and both `test_only_the_benchmark_shop_runs_a_swarm` cases (no route: 404 or 405 instead of 201 or 422); every test in `test_swarm_web.py` (8: no Swarm button, no `/swarm` routes, no `record_batch`); `test_a_swarm_runs_three_specialists_at_once_and_each_gets_a_report`; `test_concurrency_defaults_to_one_and_reaches_the_api` and `test_the_mode_line_warns_that_an_ai_swarm_makes_three_paid_checks` (no `concurrency`). The 6 that passed before any code: the four `--concurrency` refusals (argparse already refused the unknown flag; they pin the range once it exists), the unknown-batch 404 (no route) and the single-job compatibility check.
+
+**Green.** The same command: 28 passed. The end-to-end test runs the shop, the shop-mode API with the free `scripted-team` detector at concurrency 3 and the web tier, starts a Swarm from the web form, waits for all three verification reports (the Cart one confirms `cart.total_reflects_quantity`), and asserts that three different workers ran and that the latest attempt start precedes the earliest attempt end. Locally the three jobs finished in about 1.5 seconds.
+
+**Mutation check.** 9 mutants, all killed: the origin check removed; the site check removed; `owns_batch` ignoring the tenant; the Swarm page's ownership check removed; the CSRF check removed from `POST /swarm`; the CSRF check removed from Cancel all; the API built with one worker (killed by the three-worker assertion); the control plane run with one lane but three workers (killed by the overlap assertion: the intervals ran end to end); the launcher not passing `QA_CONCURRENCY`.
+
+**Checks (macOS).** `uv sync --frozen --offline --python 3.12`, then `uv run pytest -q --basetemp /tmp/qa-swarm`: 1466 passed, 74 skipped, 1 xfailed (the skips are the existing Linux-only and opt-in tests; none is new). `uv run ruff check .`, `uv run ruff format --check .` and `uv run mypy` clean.
+
+**Not covered.** No paid run: the `--ai-model` Swarm was not exercised, only its mode line. No Solo or Atlas shared context, no combined or deduplicated Swarm report, no spend fence for a Swarm as a whole, and no mid-call process cancellation; those are the larger handoff in PR #136. The Swarm button uses `formnovalidate`, so an unticked authorization box is refused by the server (422) rather than by the browser. origin/main had nothing new to merge.
+
+**Human review:** none yet.
