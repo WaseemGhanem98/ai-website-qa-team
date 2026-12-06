@@ -26,7 +26,18 @@ process and never touches the network.
 
 If the ledger refuses a call because the run's cap is spent, the run stops. The match group
 in progress is void (its spend is still reported), later groups are counted as not run, and
-the command exits 2.
+the command exits 2 (stop rule R1).
+
+After every repetition but the last, stop rules R2, R4, R5 and R6 of Study 3's
+preregistration are checked (`src/evaluation/stop_rules.py`). R2 projects the spend over the
+run's trials and adds `--pilot-spend-usd`, the pilot's spend. A rule that fires ends the run
+there: later trials are not run, `halted` names the rule and the repetition, and the command
+exits 2.
+
+`run.json` records the commit, the hashes of the plans, controls and property catalog
+(`src/evaluation/pins.py`), the image digest given with `--image-digest`, and the UTC start
+and end. `analysis.json` carries them too, and per arm the scorer's precision counts as
+`runner_metrics`.
 
 `--isolated` (Linux with bubblewrap only) runs each journey's detector in a fresh sandbox
 with no key, no key path and no environment. This process alone reads the key and calls the
@@ -59,6 +70,7 @@ import httpx
 from benchmark.shop.defects import DEFECTS
 from benchmark.shop.manifest import REPOSITORY, ManifestError, load_manifest, manifest_hash
 from scripts.run_baseline import flake_upper_95
+from src.control_plane.budget import BudgetLedger
 from src.control_plane.isolated_team import detector_sandbox_available
 from src.control_plane.models import Journey
 from src.evaluation.model_session import (
@@ -71,10 +83,25 @@ from src.evaluation.model_session import (
     model_shop,
     process_worker,
 )
-from src.evaluation.runner import Arms, Budget, Experiment, TrialVerdict, run_experiment
+from src.evaluation.pins import image_digest, study_pins
+from src.evaluation.runner import (
+    Arms,
+    Boundary,
+    Budget,
+    Experiment,
+    Halt,
+    TrialVerdict,
+    run_experiment,
+)
+from src.evaluation.stop_rules import (
+    LedgerSpend,
+    StopRules,
+    infrastructure_failure,
+    with_infrastructure,
+)
 from src.harnesses.agent import listed_items
 from src.harnesses.live_openai import LiveOpenAIModel
-from src.harnesses.live_shop import TEST_PLANS, live_factory, property_offers
+from src.harnesses.live_shop import TENANT, TEST_PLANS, live_factory, property_offers
 from src.harnesses.openai_model import _MODEL
 from src.verification.models import CreditBasis
 
@@ -282,6 +309,16 @@ class _Arm:
         self.failures: Counter[str] = Counter()
 
 
+_RUNNER_METRICS = (
+    "candidates",
+    "correct_unique",
+    "post_gate_precision",
+    "reproduced",
+    "reproduction_rate",
+    "unique_reported",
+)
+
+
 def _analyse(
     result: dict[str, object],
     verdicts: list[TrialVerdict],
@@ -355,6 +392,7 @@ def _analyse(
     summary_arms: dict[str, object] = {}
     for name, arm in arms.items():
         runner = runner_arms[name]
+        scorer = runner["metrics"]
         summary_arms[name] = {
             "attempted_trials": arm.attempted,
             "voided_trials": runner["voided_trials"],
@@ -384,14 +422,18 @@ def _analyse(
             "uncertain_microusd": runner["uncertain_microusd"],
             "p50_seconds": runner["p50_seconds"],
             "p95_seconds": runner["p95_seconds"],
+            # The scorer's precision counts, as Studies 1 and 2 committed them (metric S3).
+            "runner_metrics": {key: scorer[key] for key in _RUNNER_METRICS},
         }
+    halted = result["halted"]
+    if not isinstance(halted, dict):
+        stopped = ""
+    elif halted["reason"] == "spend_cap":
+        stopped = f"HALTED at the run's spend cap in match group {halted['match_group']}; "
+    else:
+        stopped = f"HALTED by stop rule {halted['rule']} after repetition {halted['repetition']}; "
     summary: dict[str, object] = {
-        "label": (
-            f"HALTED at the run's spend cap in match group {halted['match_group']}; "
-            "partial result. "
-            if isinstance(halted := result["halted"], dict)
-            else ""
-        )
+        "label": (f"{stopped}partial result. " if stopped else "")
         + f"AI model detector, matched widths {first} and {second}, "
         + (
             "assertion-level credit"
@@ -405,6 +447,9 @@ def _analyse(
         "halted": result["halted"],
         "manifest_sha256": result["manifest_sha256"],
         "configuration_sha256": result["configuration_sha256"],
+        "pins": result.get("pins"),
+        "started_utc": result["started_utc"],
+        "finished_utc": result["finished_utc"],
         "run_id": result["run_id"],
         "seed": result["seed"],
         "repetitions": result["repetitions"],
@@ -436,6 +481,16 @@ def _cap(text: str) -> int:
         raise SystemExit("invalid_run_cap") from None
     if not value.is_finite() or not Decimal("0.01") <= value <= MAX_RUN_CAP:
         raise SystemExit("invalid_run_cap")
+    return int(value * 1_000_000)
+
+
+def _pilot_spend(text: str) -> int:
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        raise SystemExit("invalid_pilot_spend") from None
+    if not value.is_finite() or not Decimal(0) <= value <= MAX_RUN_CAP:
+        raise SystemExit("invalid_pilot_spend")
     return int(value * 1_000_000)
 
 
@@ -481,12 +536,27 @@ async def evaluate(
     widths: tuple[int, int] = WIDTHS,
     isolated: bool = False,
     credit_basis: CreditBasis = "journey_oracle",
+    pilot_spend_microusd: int = 0,
+    image: str | None = None,
 ) -> dict[str, object]:
     digest = manifest_hash(manifest)
+    pins = study_pins(image)
     scenarios = {s.id: s.defects for s in load_manifest(manifest).scenarios}
     verdicts: list[TrialVerdict] = []
     records: list[JourneyRecord] = []
     watch = SpendCapWatch()
+    # R2 and R6 read spend from the run's ledger account (model_session's), which keeps the
+    # holds of an interrupted worker; R4 adds the journeys that failed for infrastructure.
+    rules = StopRules(
+        run_cap_microusd,
+        pilot_spend_microusd,
+        spend=LedgerSpend(BudgetLedger(str(ledger)), TENANT, f"live-{run_cap_microusd}"),
+    )
+
+    def at_boundary(boundary: Boundary) -> Halt | None:
+        failed = {r.trial_id for r in records if infrastructure_failure(r.failure)}
+        counts = Counter(v.arm for v in verdicts if v.infrastructure or v.trial_id in failed)
+        return rules(with_infrastructure(boundary, counts))
 
     def observe(verdict: TrialVerdict) -> None:
         verdicts.append(verdict)
@@ -514,7 +584,13 @@ async def evaluate(
             watch=watch,
         )
         result = await run_experiment(
-            plan, prepare, output, on_trial=observe, spend_cap_hit=lambda: watch.hit
+            plan,
+            prepare,
+            output,
+            on_trial=observe,
+            spend_cap_hit=lambda: watch.hit,
+            at_boundary=at_boundary,
+            pins=pins,
         )
     if result["manifest_sha256"] != digest:
         raise RuntimeError("manifest_changed")
@@ -546,7 +622,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--credit-basis", choices=["journey_oracle", "replay_assertion"], default="journey_oracle"
     )
+    parser.add_argument(
+        "--pilot-spend-usd",
+        default="0",
+        help="the pilot's spend, added to the projection of stop rule R2",
+    )
+    parser.add_argument(
+        "--image-digest",
+        help="the Linux host image's digest (sha256:...), recorded in run.json",
+    )
     args = parser.parse_args(argv)
+    try:
+        image = None if args.image_digest is None else image_digest(args.image_digest)
+    except ValueError:
+        raise SystemExit("invalid_image_digest") from None
+    pilot = _pilot_spend(args.pilot_spend_usd)
     # Refuse before anything is written: the isolated path never falls back to a keyed child.
     if args.isolated and not detector_sandbox_available():
         raise SystemExit("isolated_sandbox_unavailable")
@@ -600,6 +690,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     widths=WIDTH_PAIRS[args.widths],
                     isolated=args.isolated,
                     credit_basis=args.credit_basis,
+                    pilot_spend_microusd=pilot,
+                    image=image,
                 )
             )
         except Exception as error:

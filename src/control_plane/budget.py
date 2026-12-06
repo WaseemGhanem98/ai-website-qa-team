@@ -452,6 +452,24 @@ class BudgetLedger:
             requests=sum(row["state"] != "reserved" for row in rows),
         )
 
+    def run_usage(self, tenant: str, run: str, *, since: float) -> JobUsage:
+        """A run account's rows reserved at or after `since`, counted as `job_usage` counts."""
+        with transaction(self.path) as db:
+            rows = db.execute(
+                """SELECT state, held, actual, input_tokens, output_tokens
+                   FROM budget_reservations
+                   WHERE tenant=? AND run=? AND created>=? AND state!='released'""",
+                (tenant, run, since),
+            ).fetchall()
+        settled = [row for row in rows if row["state"] == "settled"]
+        return JobUsage(
+            settled_microusd=sum(row["actual"] for row in settled),
+            uncertain_microusd=sum(row["held"] for row in rows if row["state"] != "settled"),
+            input_tokens=sum(row["input_tokens"] for row in settled),
+            output_tokens=sum(row["output_tokens"] for row in settled),
+            requests=sum(row["state"] != "reserved" for row in rows),
+        )
+
     @staticmethod
     def _check_anomaly(db: sqlite3.Connection, account: Account) -> None:
         anomaly = db.execute(

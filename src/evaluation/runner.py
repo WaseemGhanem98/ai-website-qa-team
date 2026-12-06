@@ -11,6 +11,7 @@ from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, AsyncExitStack
 from dataclasses import asdict, dataclass, fields, replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from statistics import median
 from typing import Literal
@@ -285,6 +286,49 @@ class TrialVerdict:
     scenario_id: str
     reliable: bool
     score: ScenarioScore | None
+    infrastructure: bool = False
+
+
+@dataclass(frozen=True)
+class ArmProgress:
+    """One arm's committed counts at a repetition boundary: what a stop rule may read."""
+
+    attempted: int
+    reliable: int
+    infrastructure: int
+    cost_microusd: int
+    uncertain_microusd: int
+
+
+@dataclass(frozen=True)
+class Boundary:
+    """The end of a repetition that another repetition follows."""
+
+    repetition: int
+    planned_trials: int
+    arms: Mapping[str, ArmProgress]
+
+
+@dataclass(frozen=True)
+class Halt:
+    """A stop rule that fired, with the counts that made it fire."""
+
+    rule: str
+    detail: Mapping[str, object]
+
+
+type BoundaryCheck = Callable[[Boundary], Halt | None]
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _utc(clock: Callable[[], datetime]) -> str:
+    moment = clock()
+    if moment.utcoffset() != timedelta(0):
+        raise ValueError("clock_not_utc")
+    return moment.astimezone(UTC).isoformat(timespec="seconds")
 
 
 @dataclass
@@ -314,6 +358,15 @@ class Totals:
         self.cost += other.cost
         self.uncertain += other.uncertain
         self.missing_usage += other.missing_usage
+
+    def progress(self) -> ArmProgress:
+        return ArmProgress(
+            attempted=self.attempted,
+            reliable=self.reliable,
+            infrastructure=self.infrastructure,
+            cost_microusd=self.cost,
+            uncertain_microusd=self.uncertain,
+        )
 
     def report(self) -> dict[str, object]:
         conditional = summarize(self.scores)
@@ -403,8 +456,13 @@ async def _trial(
             )
         except ScoringError:
             failure = "scoring_rejected"
+    # Infrastructure: the fixture or scorer failed, or a worker was interrupted (deadline,
+    # raise, cancel, budget breach: the runner set a reason) or said infrastructure itself. A
+    # worker that returned "timeout" ran out of journey time: model side (preregistration,
+    # section 5), unreliable but not infrastructure.
     infrastructure = failure is not None or any(
-        worker.receipt.outcome in {"timeout", "infrastructure_failure"} for worker in workers
+        worker.reason is not None or worker.receipt.outcome == "infrastructure_failure"
+        for worker in workers
     )
     reliable = (
         score is not None
@@ -465,7 +523,8 @@ async def _trial(
         },
     )
 
-    return TrialVerdict(trial.id, trial.arm, scenario.id, reliable, score), refused
+    verdict = TrialVerdict(trial.id, trial.arm, scenario.id, reliable, score, infrastructure)
+    return verdict, refused
 
 
 def _write(path: Path, payload: dict[str, object]) -> None:
@@ -474,10 +533,14 @@ def _write(path: Path, payload: dict[str, object]) -> None:
         file.write("\n")
 
 
+def _rewrite(path: Path, payload: dict[str, object]) -> None:
+    path.write_text(json.dumps(payload, indent=2, sort_keys=True, allow_nan=False) + "\n")
+
+
 def _mark_void(path: Path) -> None:
     payload = json.loads(path.read_text(encoding="utf-8"))
     payload["voided"] = True
-    path.write_text(json.dumps(payload, indent=2, sort_keys=True, allow_nan=False) + "\n")
+    _rewrite(path, payload)
 
 
 async def run_experiment(
@@ -487,6 +550,9 @@ async def run_experiment(
     *,
     on_trial: Callable[[TrialVerdict], None] | None = None,
     spend_cap_hit: Callable[[], bool] = lambda: False,
+    at_boundary: BoundaryCheck | None = None,
+    pins: Mapping[str, object] | None = None,
+    clock: Callable[[], datetime] = _utc_now,
 ) -> dict[str, object]:
     """Run independent trials sequentially, with parallel workers inside each trial.
 
@@ -494,7 +560,13 @@ async def run_experiment(
     trial that hit it, the runner stops: later trials could only be refused too, and would
     count as misses. The match group in progress is void, so the arms stay paired; its
     trials are kept, marked `voided`, and their spend still counts. Every later trial is
-    counted as not run. `on_trial` fires when a match group is committed."""
+    counted as not run (rule R1). `on_trial` fires when a match group is committed.
+
+    `at_boundary` is asked after every repetition but the last, with each arm's committed
+    counts. A `Halt` it returns ends the run there: no match group is in progress, so none is
+    void, and every later trial is counted as not run. `pins` are recorded in `run.json` as
+    given. `run.json` also records the UTC start, and the UTC end once the run is over."""
+    started = _utc(clock)
     digest = manifest_hash(experiment.manifest)
     manifest = load_manifest(experiment.manifest)
     if digest != manifest_hash(experiment.manifest):
@@ -539,6 +611,9 @@ async def run_experiment(
         **({"specialize_three": True} if experiment.specialize_three else {}),
         **({"rotate_specialists": True} if experiment.rotate_specialists else {}),
         **({"isolated": True} if experiment.isolated else {}),
+        **({"pins": dict(pins)} if pins is not None else {}),
+        "started_utc": started,
+        "finished_utc": None,
     }
     _write(output / "run.json", metadata)
     randomizer = random.Random(experiment.seed)
@@ -547,6 +622,7 @@ async def run_experiment(
     number = 0
     match_group = 0
     halted: dict[str, object] | None = None
+    planned = experiment.repetitions * len(manifest.scenarios) * len(arms)
     for repetition in range(1, experiment.repetitions + 1):
         scenarios = list(manifest.scenarios)
         randomizer.shuffle(scenarios)
@@ -584,7 +660,12 @@ async def run_experiment(
                 )
                 verdicts.append(verdict)
                 if refused:
-                    halted = {"reason": "spend_cap", "match_group": match_group}
+                    halted = {
+                        "reason": "spend_cap",
+                        "rule": "R1",
+                        "repetition": repetition,
+                        "match_group": match_group,
+                    }
             for arm, stats in group.items():
                 if halted is None:
                     totals[arm].add(stats)
@@ -596,6 +677,19 @@ async def run_experiment(
             if halted is None and on_trial is not None:
                 for verdict in verdicts:
                     on_trial(verdict)
+        if halted is None and at_boundary is not None and repetition < experiment.repetitions:
+            boundary = Boundary(
+                repetition, planned, {name: stats.progress() for name, stats in totals.items()}
+            )
+            if (stop := at_boundary(boundary)) is not None:
+                halted = {
+                    "reason": "stop_rule",
+                    "rule": stop.rule,
+                    "repetition": repetition,
+                    "detail": dict(stop.detail),
+                }
+    metadata["finished_utc"] = _utc(clock)
+    _rewrite(output / "run.json", metadata)
     result = {
         **metadata,
         "halted": halted,
