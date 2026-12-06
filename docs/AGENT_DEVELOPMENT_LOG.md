@@ -3779,3 +3779,11 @@ The changes:
 **Risk carried into the paid run.** `lease_expired` under host load is counted as infrastructure by R4 (over 10% halts). The paid run is started with the host otherwise idle.
 
 **Human review.** None yet.
+
+## Study 4: the pilot's reliability gate stopped the study (2026-12-06)
+
+**Commands.** The frozen pilot command, from a fresh clone of `a00579f`, with the host otherwise idle.
+
+**Result.** 6 trials, $0.408720. No `invalid_report`, and OpenAI accepted the bounded schemas. 2 of 6 trials unreliable (`assertion_operand_not_taken`, `malformed_provider_response`), so gate 1 of section 5 failed and the study was not started. The go rule would have held (*c* = $0.0681, $10.90 at 140 trials). Results in `docs/STUDY_4_PREREGISTRATION.md`, "Results"; the pilot's `analysis.json` in `docs/results/2026-12-06-study4-pilot.json`.
+
+**Human review.** None yet.
