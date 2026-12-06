@@ -3659,6 +3659,6 @@ One survived: S9 counting a finding on any journey, because no synthetic seeded 
 
 **Rerun with the check.** The full grid and the $0.05 cap again on the host at `d2b54e2`: `matches_receipts: true` on both ($2.18 and $0.008 settled, $0 uncertain).
 
-**Checks (macOS).** `uv run pytest -q`, `ruff check`, `ruff format --check`, `mypy`: see the PR.
+**Checks (macOS).** `uv sync --frozen --offline --python 3.12`; `uv run pytest -q --basetemp /tmp/qa-d7full`: 1444 passed, 74 skipped, 1 xfailed; `ruff check`, `ruff format --check` and `mypy` clean.
 
 **Human review.** None yet.
