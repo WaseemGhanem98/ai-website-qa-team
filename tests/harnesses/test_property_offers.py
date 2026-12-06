@@ -34,6 +34,8 @@ from tests.harnesses.test_team_agent import (
 )
 
 JOURNEYS = ("login", "search", "cart")
+# The report contract's item rule (1 to 60 characters, no control characters) as a pattern.
+ITEM_PATTERN = r"^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]{1,60}$"
 CONTROLS = ("prepare_fixture", "submit_login")
 # Trimmed from what the gateway observes on the loopback shop's cart and search pages.
 CART_PAGE = """Page /cart
@@ -132,7 +134,10 @@ def test_a_journeys_report_tool_lists_exactly_that_journeys_properties(journey):
         ("search", {}),
         (
             "cart",
-            {"item": {"type": ["string", "null"]}, "quantity": {"type": ["integer", "null"]}},
+            {
+                "item": {"type": ["string", "null"], "pattern": ITEM_PATTERN},
+                "quantity": {"type": ["integer", "null"], "minimum": 1, "maximum": 99},
+            },
         ),
     ],
 )
@@ -145,7 +150,7 @@ def test_the_report_tool_takes_a_property_its_operands_and_nothing_else(journey,
     assert {
         name: fields[name] for name in fields if name not in {"property", "evidence_action"}
     } == operands
-    assert fields["evidence_action"] == {"type": "integer"}
+    assert fields["evidence_action"] == {"type": "integer", "minimum": 1}
     assert report["parameters"]["required"] == list(fields)
     assert report["parameters"]["additionalProperties"] is False
 
@@ -404,10 +409,10 @@ def test_a_bare_property_name_still_means_the_cart_total_with_both_operands():
     # The brokered path still passes this one name. It keeps its two required operands.
     report = tool(model_tools(CONTROLS, BARE, actions_open=True), "report_assertion")
     assert report["parameters"]["properties"] == {
-        "evidence_action": {"type": "integer"},
+        "evidence_action": {"type": "integer", "minimum": 1},
         "property": {"type": "string", "enum": list(BARE)},
-        "item": {"type": "string"},
-        "quantity": {"type": "integer"},
+        "item": {"type": "string", "pattern": ITEM_PATTERN},
+        "quantity": {"type": "integer", "minimum": 1, "maximum": 99},
     }
     parsed, assertion = parse_report("report_assertion", {"evidence_action": 1, **TOTAL}, BARE)
     assert parsed.outcome == "bug_candidate" and assertion is not None

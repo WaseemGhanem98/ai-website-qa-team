@@ -159,7 +159,8 @@ def model_tools(
                 "Finish with the action number of a supporting observation that has evidence.",
                 {
                     "outcome": {"type": "string", "enum": ["passed", "bug_candidate"]},
-                    "evidence_action": _EVIDENCE_ACTION,
+                    # Kept as Studies 1 and 2 ran it: no property is offered on this path.
+                    "evidence_action": {"type": "integer"},
                 },
             )
         ]

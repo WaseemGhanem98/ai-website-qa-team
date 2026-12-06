@@ -3756,6 +3756,8 @@ The changes:
 
 **Mutation check.** 11 mutants: evidence minimum 0; quantity maximum 100; quantity minimum 0; item `{0,60}` and `{1,61}`; the bounds not applied to operands; ` `, `\x80-\x9f` and `\x09-\x1f` dropped from the pattern. The first pass left two alive (` `, `\x80-\x9f`); the added values killed them. 11 of 11 killed.
 
+**Tests that pinned the old schema.** The full suite then failed 5 tests in `tests/harnesses/test_property_offers.py` that pin the report tools' exact fields: `test_the_report_tool_takes_a_property_its_operands_and_nothing_else[login|search|cart]` and `test_a_bare_property_name_still_means_the_cart_total_with_both_operands` now expect the bounds; `test_with_no_properties_offered_the_tools_are_what_they_were` is kept as it was, and the plain report with no properties offered (the path of Studies 1 and 2) keeps its unbounded `evidence_action`. `tests/harnesses`: 235 passed, 28 skipped.
+
 **Study 4 draft.** `docs/STUDY_4_PREREGISTRATION.md`: Study 3's design with the fix, 6 seeded defects and the clean scenario at 10 repetitions (140 trials), a pilot reliability gate, a proposed run cap of $11.50 inside the $15 ceiling. Not frozen, not approved, no paid call.
 
 **Not tested.** Whether OpenAI accepts the new schema keywords. That shows only on a paid call: the pilot's first request.
