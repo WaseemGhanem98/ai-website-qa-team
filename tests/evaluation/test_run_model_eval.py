@@ -916,3 +916,61 @@ async def test_evaluate_reads_spend_from_the_ledger(tmp_path, monkeypatch):
     # over 4 trials from 2: 600,000. With R2 below the cap, R6 fires on uncertain holds.
     halt = await _boundary_of_evaluate(tmp_path, monkeypatch, failure=None, hold=300_000)
     assert halt.rule == "R6" and halt.detail["uncertain_microusd"] == 300_000
+
+
+# Check D7: the ledger's own total for the run, beside the sum of the receipts.
+
+
+@pytest.mark.parametrize(("cap", "code"), [("1.00", 0), ("0.05", 2)], ids=["finished", "halted"])
+def test_analysis_records_the_runs_ledger_total_beside_the_receipts(tmp_path, capsys, cap, code):
+    out = tmp_path / "out"
+    arguments = [str(_manifest(tmp_path)), str(out), "--dry-run", "--seed", "5"]
+    assert run_model_eval.main([*arguments, "--run-cap-usd", cap]) == code
+    summary = json.loads(capsys.readouterr()[0])
+    runner = json.loads(next(out.glob("*/summary.json")).read_text())["arms"]
+    receipts = sum(arm["cost_microusd"] + arm["uncertain_microusd"] for arm in runner.values())
+    assert receipts > 0
+    ledger = summary["ledger"]
+    assert ledger["settled_microusd"] + ledger["uncertain_microusd"] == receipts
+    assert ledger["receipts_microusd"] == receipts
+    assert ledger["matches_receipts"] is True
+    (analysis,) = out.glob("*/analysis.json")
+    assert json.loads(analysis.read_text())["ledger"] == ledger
+
+
+def test_the_ledger_check_names_a_mismatch(tmp_path, capsys, monkeypatch):
+    # A hold the receipts never saw: the ledger total is above them and the check says so.
+    real = run_model_eval.LedgerSpend.__call__
+
+    def more(self):
+        settled, uncertain = real(self)
+        return settled, uncertain + 1
+
+    monkeypatch.setattr(run_model_eval.LedgerSpend, "__call__", more)
+    arguments = [str(_manifest(tmp_path)), str(tmp_path / "out"), "--dry-run", "--seed", "5"]
+    assert run_model_eval.main(arguments) == 0
+    ledger = json.loads(capsys.readouterr()[0])["ledger"]
+    assert ledger["matches_receipts"] is False
+    assert (
+        ledger["settled_microusd"] + ledger["uncertain_microusd"] == ledger["receipts_microusd"] + 1
+    )
+
+
+@pytest.mark.parametrize(
+    ("ledger", "matches"),
+    [((100, 50), True), ((101, 50), False), ((100, 49), False)],
+    ids=["equal", "settled-above", "uncertain-below"],
+)
+def test_the_ledger_check_counts_settled_and_uncertain_on_both_sides(ledger, matches):
+    # Uncertain holds count on both sides; a dry run never has any, so test it directly.
+    arms = {
+        "agents-1": {"cost_microusd": 60, "uncertain_microusd": 20},
+        "agents-3": {"cost_microusd": 40, "uncertain_microusd": 30},
+    }
+    check = run_model_eval._ledger_check(lambda: ledger, {"arms": arms})
+    assert check == {
+        "settled_microusd": ledger[0],
+        "uncertain_microusd": ledger[1],
+        "receipts_microusd": 150,
+        "matches_receipts": matches,
+    }
