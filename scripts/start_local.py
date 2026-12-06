@@ -19,6 +19,8 @@ from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 
 _LOOPBACK = "127.0.0.1"
+# A Swarm has three specialists; more lanes than that would only add parallel spend.
+_MAX_CONCURRENCY = 3
 _PORTS = {"api": 8000, "shop": 8001, "admin": 8002, "web": 8003}
 _HEALTH = {
     "api": ("/health", b"local-benchmark-only"),
@@ -71,6 +73,12 @@ def _args(argv: Sequence[str]) -> argparse.Namespace:
         default="shop",
         help="the benchmark shop, or the local Django Oscar shop (scripts/setup_oscar.py)",
     )
+    parser.add_argument(
+        "--concurrency",
+        type=_concurrency,
+        default=1,
+        help="checks the API runs at once, 1 to 3; 3 runs a Swarm's three specialists together",
+    )
     ai = parser.add_argument_group("AI model (paid; see README, 'Run with an AI model')")
     ai.add_argument(
         "--ai-model",
@@ -97,6 +105,16 @@ def _args(argv: Sequence[str]) -> argparse.Namespace:
     return args
 
 
+def _concurrency(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
+    if not 1 <= number <= _MAX_CONCURRENCY:
+        raise argparse.ArgumentTypeError(f"must be a whole number from 1 to {_MAX_CONCURRENCY}")
+    return number
+
+
 def _microusd(usd: Decimal) -> str:
     return str(int(usd * 1_000_000))
 
@@ -111,6 +129,21 @@ def _ai_env(args: argparse.Namespace) -> dict[str, str]:
         "QA_AI_JOB_CAP_MICROUSD": _microusd(args.ai_job_cap_usd),
         "QA_AI_RUN_CAP_MICROUSD": _microusd(args.ai_total_cap_usd),
     }
+
+
+def _service_env(args: argparse.Namespace, state: Path, ports: Mapping[str, int]) -> dict[str, str]:
+    """What the shop, API and web services run with: a fixed allowlist plus our settings."""
+    env = {key: os.environ[key] for key in _ENV_NAMES if key in os.environ}
+    env.update(
+        QA_DB=str(state / "qa.sqlite3"),
+        QA_ARTIFACTS=str(state / "artifacts"),
+        QA_BENCHMARK_KIND=args.site,
+        QA_BENCHMARK_URL=_origin(ports["shop"]),
+        QA_CONCURRENCY=str(args.concurrency),
+        BENCHMARK_DEFECTS="cart.total_ignores_quantity" if args.seed_cart else "",
+        **_ai_env(args),
+    )
+    return env
 
 
 def _check_ai_key(args: argparse.Namespace) -> None:
@@ -128,11 +161,20 @@ def _check_ai_key(args: argparse.Namespace) -> None:
 
 def _mode(args: argparse.Namespace) -> str:
     if args.ai_model:
-        return (
+        mode = (
             f"AI model (OpenAI gpt-5.4-mini), at most ${args.ai_job_cap_usd:.2f} per check "
             f"and ${args.ai_total_cap_usd:.2f} in total"
         )
-    return "scripted offline" if args.site == "shop" else "scripted, local Django Oscar shop"
+        if args.concurrency > 1:
+            mode += (
+                f"; a Swarm run makes three paid checks, {args.concurrency} at a time, "
+                f"each under the ${args.ai_job_cap_usd:.2f} per-check cap"
+            )
+        return mode
+    mode = "scripted offline" if args.site == "shop" else "scripted, local Django Oscar shop"
+    if args.concurrency > 1:
+        mode += f", {args.concurrency} checks at a time"
+    return mode
 
 
 def _origin(port: int) -> str:
@@ -274,15 +316,7 @@ def _supervise(args: argparse.Namespace, stopping: Callable[[], bool]) -> None:
     state.mkdir(parents=True, exist_ok=True)
     children: list[Child] = []
     ports = {name: getattr(args, f"{name}_port") for name in _PORTS}
-    env = {key: os.environ[key] for key in _ENV_NAMES if key in os.environ}
-    env.update(
-        QA_DB=str(state / "qa.sqlite3"),
-        QA_ARTIFACTS=str(state / "artifacts"),
-        QA_BENCHMARK_KIND=args.site,
-        QA_BENCHMARK_URL=_origin(ports["shop"]),
-        BENCHMARK_DEFECTS="cart.total_ignores_quantity" if args.seed_cart else "",
-        **_ai_env(args),
-    )
+    env = _service_env(args, state, ports)
     logs = state / "logs"
     with ExitStack() as stack:
         lock = stack.enter_context((state / ".startup.lock").open("a"))

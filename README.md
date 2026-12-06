@@ -26,6 +26,24 @@ existing process alone. Use `./start.sh --help` to choose other ports and a sepa
 for a parallel smoke run. Provision any account for that run using the same directory's
 `web.sqlite3` through the user setup command's `--db` flag.
 
+### Run all three journeys at once (Swarm)
+
+```bash
+./start.sh --seed-cart --concurrency 3
+```
+
+On the New job page, tick the authorization box and press **Run all three (Swarm)**. It starts
+three separate jobs at once: Sentinel (Login), Scout (Search) and Mercury (Cart). The Swarm page
+shows one card per job with its state and verified result, refreshes itself while any job is
+running, and has a **Cancel all** button. `--concurrency` takes 1 to 3 and defaults to 1, which
+runs the three jobs one after another. The Swarm runs on the benchmark shop only. With
+`--ai-model`, a Swarm makes three paid checks, each under the per-check cap.
+
+A Swarm is three independent jobs, not a team: the specialists share no context, there is no
+combined or deduplicated report, no spend fence for the Swarm as a whole beyond the run cap, and
+Cancel all is the existing per-job cancel applied three times, with no new mid-call process
+cancellation. Those are the larger handoff in PR #136.
+
 ## Test a real open-source shop (Django Oscar)
 
 The same pipeline can check the Search and Cart of an unmodified [Django Oscar](https://github.com/django-oscar/django-oscar) 4.2.1 shop on loopback. Install it once. This downloads the packages pinned in `benchmark/oscar_site/requirements.txt` from PyPI into the git-ignored `var/oscar`, and seeds three products and the SAVE10 voucher:
