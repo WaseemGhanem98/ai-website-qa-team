@@ -32,6 +32,14 @@ SYSTEM = (
 
 _CONTROL = re.compile(r"[a-z][a-z0-9_]{0,39}")
 _OPERAND_TYPES = {"item": "string", "quantity": "integer"}
+# The report contract's bounds, in the keywords OpenAI's strict mode supports (it has no
+# minLength or maxLength), so the model cannot send a value `parse_report` refuses as
+# `invalid_report`. tests/harnesses/test_report_schema.py holds the two to the same values.
+_EVIDENCE_ACTION: JsonObject = {"type": "integer", "minimum": 1}
+_OPERAND_BOUNDS: dict[str, JsonObject] = {
+    "item": {"pattern": r"^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]{1,60}$"},
+    "quantity": {"minimum": 1, "maximum": 99},
+}
 
 # Callers on the brokered path still name this one property without its entry. A bare name is
 # accepted only for it, with the two operands it has always needed.
@@ -103,13 +111,16 @@ def _function(name: str, description: str, properties: JsonObject) -> JsonObject
 def _assertion_tool(offers: tuple[PropertyOffer, ...]) -> JsonObject:
     """One call that commits a finding to one offered property and that property's operands."""
     fields: JsonObject = {
-        "evidence_action": {"type": "integer"},
+        "evidence_action": _EVIDENCE_ACTION,
         "property": {"type": "string", "enum": [offer.name for offer in offers]},
     }
     for operand, kind in _OPERAND_TYPES.items():
         takers = sum(operand in offer.operands for offer in offers)
         if takers:  # null is for a property that does not take this operand
-            fields[operand] = {"type": kind if takers == len(offers) else [kind, "null"]}
+            fields[operand] = {
+                "type": kind if takers == len(offers) else [kind, "null"],
+                **_OPERAND_BOUNDS[operand],
+            }
     intro = (
         "Report a bug candidate by committing to exactly one property below: the one the cited "
         "observation shows does not hold. Give the operands that property lists and no others."
@@ -136,7 +147,7 @@ def model_tools(
                 "has evidence. A bug is reported with report_assertion.",
                 {
                     "outcome": {"type": "string", "enum": ["passed"]},
-                    "evidence_action": {"type": "integer"},
+                    "evidence_action": _EVIDENCE_ACTION,
                 },
             ),
             _assertion_tool(offers),
@@ -148,6 +159,7 @@ def model_tools(
                 "Finish with the action number of a supporting observation that has evidence.",
                 {
                     "outcome": {"type": "string", "enum": ["passed", "bug_candidate"]},
+                    # Kept as Studies 1 and 2 ran it: no property is offered on this path.
                     "evidence_action": {"type": "integer"},
                 },
             )
