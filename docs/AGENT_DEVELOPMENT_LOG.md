@@ -3593,4 +3593,6 @@ One expectation in my first draft of the synthetic test was wrong (9 findings wh
 
 One survived: S9 counting a finding on any journey, because no synthetic seeded trial had its only finding off the seeded journey. I added trial t4 for that case, and all 13 were then killed.
 
+**Checks after the review fixes (macOS).** `uv run pytest -q --basetemp /tmp/qa-s3b`: 1361 passed, 74 skipped, 1 xfailed. ruff check, ruff format --check and mypy clean.
+
 **Human review.** None yet.
