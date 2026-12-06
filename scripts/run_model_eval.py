@@ -59,7 +59,7 @@ import math
 import sys
 import tempfile
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -698,6 +698,22 @@ def experiment(
     )
 
 
+def _ledger_check(
+    spend: Callable[[], tuple[int, int]], result: dict[str, object]
+) -> dict[str, object]:
+    """Check D7: the run's own ledger total beside the sum of its receipts, voided included."""
+    settled, uncertain = spend()
+    arms = result["arms"]
+    assert isinstance(arms, dict)
+    receipts = sum(arm["cost_microusd"] + arm["uncertain_microusd"] for arm in arms.values())
+    return {
+        "settled_microusd": settled,
+        "uncertain_microusd": uncertain,
+        "receipts_microusd": receipts,
+        "matches_receipts": settled + uncertain == receipts,
+    }
+
+
 async def evaluate(
     manifest: Path,
     output: Path,
@@ -722,11 +738,8 @@ async def evaluate(
     watch = SpendCapWatch()
     # R2 and R6 read spend from the run's ledger account (model_session's), which keeps the
     # holds of an interrupted worker; R4 adds the journeys that failed for infrastructure.
-    rules = StopRules(
-        run_cap_microusd,
-        pilot_spend_microusd,
-        spend=LedgerSpend(BudgetLedger(str(ledger)), TENANT, f"live-{run_cap_microusd}"),
-    )
+    spend = LedgerSpend(BudgetLedger(str(ledger)), TENANT, f"live-{run_cap_microusd}")
+    rules = StopRules(run_cap_microusd, pilot_spend_microusd, spend=spend)
 
     def at_boundary(boundary: Boundary) -> Halt | None:
         failed = {r.trial_id for r in records if infrastructure_failure(r.failure)}
@@ -770,6 +783,7 @@ async def evaluate(
     if result["manifest_sha256"] != digest:
         raise RuntimeError("manifest_changed")
     summary, claims = _analyse(result, verdicts, records, scenarios, widths)
+    summary["ledger"] = _ledger_check(spend, result)
     run = output / str(result["run_id"])
     for name, payload in (("claims.json", claims), ("analysis.json", summary)):
         with (run / name).open("x", encoding="utf-8") as handle:
