@@ -481,4 +481,88 @@ If any check fails, the study does not start.
 
 ## Results
 
-None. The study has not been frozen, approved or run.
+**The study halted on stop rule R5 after repetition 2 of 10. It is a partial study.** The minimum of 10 repetitions was not met, so every number below is descriptive. None of the preregistered tests can be read as a result. The study is not rerun or continued (section 5). Run on 2026-12-06, 04:11:52 to 04:28:22 UTC, on the Linux host image pinned above, at freeze commit `3b6f751` (`git_dirty: false`), with OpenAI `gpt-5.4-mini-2026-03-17`.
+
+Receipts: [results/2026-12-06-study3-halted.json](results/2026-12-06-study3-halted.json) (the study's `analysis.json`) and [results/2026-12-06-study3-pilot.json](results/2026-12-06-study3-pilot.json) (the pilot's). The trial receipts, `claims.json` and the ledger stay outside the repository. Neither file names a scenario: it was checked against the manifest's identifiers.
+
+### Deviations from this file
+
+| # | What the file says | What happened | Effect |
+|---|---|---|---|
+| X1 | The run commands put the key at `/home/qa/key` in the container. | The first pilot attempt stopped at `cannot create /home/qa/key: Permission denied`: `/home/qa` is a root-owned tmpfs in the image. It made no provider call. The key was written to `/tmp/key` in the container instead. The sandbox mounts a fresh `/tmp` for the worker, so the worker cannot see it. | None on the results. The command differs from the frozen one by that path only. |
+| X2 | 200 trials, 10 per seeded defect. | The go rule failed at 200 trials (below), so `search.no_results_message_missing` was cut, as section 7 orders. The study manifest became 8 seeded scenarios and `clean-cart-1` (sha256 `bb4b4cd8e70f415caa8f09ddfd0acd955f1702ccfff5eb4e872381892e97f45b`): 180 trials, 18 per repetition. | As planned by the cut rule. |
+
+### Pilot and the go rule
+
+The pilot (6 trials) cost $0.421828: $0.379588 settled and $0.042240 uncertain. Three of 6 trials were reliable; the failures were `invalid_report` (2), `invalid_report_evidence` (1) and `malformed_provider_response` (1). No plumbing fault was found: all four codes are model side. So *c* = $0.0703 per trial.
+
+- At 200 trials: 1.10 × 0.0703 × 200 + 0.4218 = $15.89. Above $14.50: the rule fails.
+- With the first cut, 180 trials: 1.10 × 0.0703 × 180 + 0.4218 = $14.34. The rule holds, and the study started.
+
+### The halt
+
+After repetition 2, `agents-1` had 7 unreliable trials of 18 (38.9%), above the 30% of R5, and the runner halted (exit code 2). `agents-3` had 6 of 18 (33.3%), also above it; the rule records the first arm that fires. No trial was voided. 36 trials ran, 18 per arm; 144 were `not_run`. No trial failed for an infrastructure reason, so R4 did not fire, and uncertain spend was 3.4% of the total, so R6 did not.
+
+Every unreliable trial failed on the model side:
+
+| Journey failure | `agents-1` | `agents-3` |
+|---|---|---|
+| `invalid_report` | 3 | 5 |
+| `invalid_report_evidence` | 2 | 1 |
+| `malformed_provider_response` | 2 | 0 |
+| `assertion_operand_not_taken` | 1 | 0 |
+
+`invalid_report` is raised when the model's final report does not parse against the report contract (`src/harnesses/agent.py`, `parse_report`). The trial receipts keep no model output, so which field failed is not known. A likely cause, unconfirmed: values the tool schema allows but the contract refuses, such as an evidence index below 1 or a quantity outside 1 to 99. Studies 1 and 2 did not use the assertion report, so this failure is new in Study 3.
+
+### Spend
+
+| | Settled | Uncertain | Total |
+|---|---|---|---|
+| Pilot | $0.379588 | $0.042240 | $0.421828 |
+| Study, `agents-1` | $1.166461 | $0.084480 | $1.250941 |
+| Study, `agents-3` | $1.214779 | $0 | $1.214779 |
+| **Study 3 in all** | **$2.760828** | **$0.126720** | **$2.887548** |
+
+These are the ledger's rate-card prices. The study's ledger total equals the sum of its receipts ($2.465720, `ledger.matches_receipts: true`). Requests: 549 and 566. S12, the comparison with OpenAI's usage export, waits on Elad's export and is not done. Of the $14.50 run cap, $11.61 was not spent.
+
+### What the two repetitions show
+
+All of this is descriptive. Intervals are exact and two-sided at 95%.
+
+| Measure | `agents-1` | `agents-3` |
+|---|---|---|
+| P1, attributed recall | 7 of 16 (0.20 to 0.70) | 8 of 16 (0.25 to 0.75) |
+| S2, clean trials with a published finding | 0 of 2 | 0 of 2 |
+| S3, wrong publications | 0 of 7 | 0 of 8 |
+| S4, decoy claims | 2 of 21 findings; 0 reproduced | 1 of 23; 0 reproduced |
+| S5, inconclusive | 5 of 21: `subject_not_found` 2, `ambiguous_state` 2, `subject_mismatch` 1 | 7 of 23: `subject_not_found` 4, `ambiguous_state` 2, `subject_mismatch` 1 |
+| S6, not reproduced | 9 of 21 | 8 of 23 |
+| S7, journey runs with a finding: seeded / unseeded | 13 of 16 / 8 of 30 | 14 of 16 / 9 of 32 |
+| S8, cost per trial, uncertain included | $0.0695 | $0.0675 |
+| S9, attribution gap | (13 − 7) of 16 = 0.375 | (14 − 8) of 16 = 0.375 |
+| S10, reliable trials | 11 of 18 | 12 of 18 |
+| S11, median / 95th percentile seconds | 38.5 / 53.6 | 16.3 / 34.8 |
+| S13, publications where there is no defect | 0 of 38 journey runs (one-sided upper bound 0.076) | 0 of 38 (0.076) |
+
+**A1, paired.** On the 16 matched seeded pairs: both found 6, neither 7, only `agents-1` 1, only `agents-3` 2. Exact McNemar p = 1.0. The paired difference is −6.25 points, 95% interval −27.2 to +14.7. Not distinguishable at this sample size.
+
+**S1, per defect** (credited of 2 trials, `agents-1` / `agents-3`): `cart.remove_wrong_item` 2 / 2, `login.wrong_password_accepted` 2 / 2, `search.drops_last_result` 2 / 1, `login.logout_keeps_session` 1 / 2, `cart.total_ignores_quantity` 0 / 1, `cart.discount_applied_twice` 0 / 0, `cart.not_persisted` 0 / 0, `search.case_sensitive` 0 / 0.
+
+### The hypotheses
+
+None is tested: the study stopped at 2 of 10 repetitions. What the partial data say, for the record:
+
+| # | Reading |
+|---|---|
+| H1 | Not distinguishable at this sample size (A1 above). |
+| H2 | The gap is 0.375 in both arms, above the 5% that would count against it. Some of it may come from journeys that ended on `invalid_report` after a finding. |
+| H3 | No publication on a clean trial (0 of 2 per arm) or on a journey without a defect (0 of 38 per arm). |
+| H4 | Decoys were 9.5% and 4.3% of findings, under 10%, and none reproduced. |
+| H7 | The `agents-3` median (16.3 s) is below `agents-1` (38.5 s). |
+| H8 | Fails in both arms: 38.9% and 33.3% unreliable, against at most 15%. This is what halted the study. |
+| H9, H10 | Cannot be read from 2 trials per defect. |
+
+### What follows
+
+- **Elad's decision.** A rerun is a new study with its own preregistration and its own approval. About $12 of the $15 ceiling is left. The failure to fix first is `invalid_report`: the report tool's schema could carry the contract's bounds, so the model cannot send values the contract refuses. That fix needs its own failing test first.
+- **S12** waits on OpenAI's usage export for 2026-12-06.
