@@ -27,7 +27,7 @@ The two model studies ([MODEL_EVALUATION.md](../MODEL_EVALUATION.md) and [MODEL_
 |---|---|---|
 | 1 | **Journey-level credit.** Any failing oracle in the journey credits the finding, so a vague or wrong claim can still score. | Elad's side, E1 and E2 |
 | 2 | **Tuned plans and leading control names.** The Cart plan was tuned on `cart.total_ignores_quantity`, and some control names point at bugs. | Elad's side, E3 |
-| 3 | **Small sample.** There were 3 repetitions, against the instructor's minimum of 10 per condition per scenario (`INSTRUCTOR_APPROVAL.md`, question 5). | Elad's side, E6 |
+| 3 | **Small sample.** There were 3 repetitions, against the instructor's minimum of 10 per condition per scenario (`INSTRUCTOR_APPROVAL.md`, question 5). | E6 ran on 2026-12-06 and halted on R5 after 2 of 10 repetitions ([results](../STUDY_3_PREREGISTRATION.md#results)). Still open. |
 | 4 | **Not the isolated path.** The evaluation worker reads the key itself, and spend was never reconciled with OpenAI's records. | Elad's side, E4 and E5 |
 | 5 | **Codex CLI not in the numbers.** | Done for Cart in [#120](https://github.com/WaseemGhanem98/ai-website-qa-team/pull/120), with 10 live runs. Elad's side adds it to the study (E6). |
 
@@ -124,6 +124,6 @@ Each member writes their own reflection in `docs/reflections/`. Nobody else can 
 | E3 | Test plans rewritten by a fresh agent that sees only a public behavior spec, never the defect catalog. Neutral control names in `benchmark/shop/controls.py`. A test pins the plans' hash. | Merged in #127; no model has run the new plans yet |
 | E4 | The evaluation worker on the brokered, isolated path, on the Linux host from #120. The worker never reads the key. | In review as #128 (`--isolated`); no paid run yet |
 | E5 | Reconcile the ledgers with OpenAI's records. Elad exports usage from the OpenAI dashboard; no admin key goes in the code. | Merged in #127. Dec 4 matches exactly; Elad decided to leave the $17.55 on the earlier key unreconciled ([USAGE_RECONCILIATION.md](../USAGE_RECONCILIATION.md)) |
-| E6 | Study 3, preregistered: widths 1 and 3, 10 repetitions, `replay_assertion` credit, blind plans, the isolated path, plus a Codex arm. About $20 for widths 1 and 3, more with Codex. | Needs E1 to E4 and Elad's budget approval |
+| E6 | Study 3, preregistered: widths 1 and 3, 10 repetitions, `replay_assertion` credit, blind plans, the isolated path, plus a Codex arm. About $20 for widths 1 and 3, more with Codex. | Ran 2026-12-06 at $2.89; halted on R5 after repetition 2, mostly `invalid_report`. Partial, descriptive only ([results](../STUDY_3_PREREGISTRATION.md#results)). |
 
 Done already on Elad's side: the Codex CLI worker with 10 live runs (#120), and the redrawn diagrams in `ARCHITECTURE.md` and `CODEX_CLI_HARNESS.md`.

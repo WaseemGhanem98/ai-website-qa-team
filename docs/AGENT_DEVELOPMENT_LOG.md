@@ -3712,3 +3712,32 @@ The changes:
 **Checks after the review fixes (macOS).** `uv run pytest -q --basetemp /tmp/qa-swarm`: 1471 passed, 74 skipped, 1 xfailed. ruff check, ruff format --check and mypy clean. origin/main had nothing new to merge. No paid run.
 
 **Human review:** none yet.
+
+## Study 3: the paid run, halted by R5 after repetition 2 (Round 3, E6, 2026-12-06)
+
+**Specification.** From Elad on 2026-12-06: "do the paid study with the api key i gave you", after "continue to work, everything you need is approved". Read as approval of the preregistered values (OpenAI, `gpt-5.4-mini`, $0.60 per trial, $14.50 for the pilot and study together), recorded in the approval row by the freeze (#139).
+
+**Commands.** In `qa-codex-host:0.153.0` (digest pinned in the preregistration) at freeze commit `3b6f751`, the frozen pilot and study commands, with the key piped on stdin to `/tmp/key` in the container. Pilot: the public three-scenario manifest, one repetition. Study: the cut manifest (8 seeded and `clean-cart-1`), 10 repetitions, seed `20261206`, `--run-cap-usd 14.50 --pilot-spend-usd 0.421828`.
+
+**Failures.**
+- Pilot attempt 0 stopped at `cannot create /home/qa/key: Permission denied` before any provider call. `/home/qa` is a root-owned tmpfs in the image. The key went to `/tmp/key` instead; the worker's sandbox mounts its own `/tmp`. Recorded as deviation X1.
+- The go rule failed at 200 trials ($15.89 against $14.50) and held after the first preregistered cut ($14.34 at 180 trials). Deviation X2.
+- The study halted on R5 after repetition 2: `agents-1` 7 of 18 trials unreliable, `agents-3` 6 of 18, all model side, mostly `invalid_report`. Exit code 2, 144 trials `not_run`, none voided.
+
+**Results.** In `docs/STUDY_3_PREREGISTRATION.md`, "Results", with the two `analysis.json` files in `docs/results/2026-12-06-study3-*.json` (checked against the manifest: no scenario identifier). Descriptive only: P1 7 of 16 and 8 of 16, McNemar p = 1.0; S13 0 of 38 per arm; no clean false positive; no decoy reproduced. Spend $2.887548 at the rate card, pilot included; the study ledger matches its receipts.
+
+**Not done.** S12 (OpenAI's export for 2026-12-06). The cause of `invalid_report` is unconfirmed: the receipts keep no model output.
+
+**Tests.** None: results and documents only.
+
+**Human review.** None yet.
+
+## One live Swarm run (2026-12-06)
+
+**Specification.** From Elad: "you ae allowed to run a live swarm run". Planned caps inside the $15 ceiling: $0.15 per check, $0.40 in total.
+
+**Command.** At `b0c5166` (#137 merged), macOS: `./start.sh --seed-cart --concurrency 3 --state-dir ~/qa-private/swarm-live --ai-model --ai-job-cap-usd 0.15 --ai-total-cap-usd 0.40`, then `POST /batches` with Login, Search and Cart. The web login was not used. A first start with `python scripts/start_local.py` failed on `ModuleNotFoundError: benchmark` before anything ran; `./start.sh` runs it as a module.
+
+**Result.** Batch `8a53996…3856`: three jobs, all `COMPLETED`, started together at 04:34:41 UTC and done by 04:34:56. Login passed, Search passed, Cart raised a high-severity candidate on the seeded shop. 27 requests, all settled, $0.045141. Recorded in `docs/WEB_FRONTEND.md`, "Swarm". Not study evidence.
+
+**Human review.** None yet.

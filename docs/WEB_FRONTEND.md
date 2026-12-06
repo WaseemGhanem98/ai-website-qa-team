@@ -95,6 +95,8 @@ retry-safe. `submit_specialists` enqueues each specialist with `retry_safe=False
 job's lease expires (its worker crashed or stalled), the job ends `FAILED` with
 `lease_expired` instead of being run again. Start a new Swarm, or the one journey as a single job, to try again.
 
+**One live run (2026-12-06).** Approved by Elad ("you ae allowed to run a live swarm run"), at `b0c5166` on macOS: `./start.sh --seed-cart --concurrency 3 --ai-model --ai-job-cap-usd 0.15 --ai-total-cap-usd 0.40` with a fresh state directory, and the Swarm started through the API's `POST /batches` (Login, Search, Cart). All three jobs began at 04:34:41 UTC and were `COMPLETED` by 04:34:56, so they ran at the same time. Login and Search passed; Cart returned a high-severity bug candidate on the shop seeded with the Cart total defect, evidence at the `set_mug_quantity_two` step, `not_independently_verified` as every product-path finding is. Ledger: 27 requests, all settled, $0.045141 at the rate card ($0.020922, $0.012745 and $0.011474). This is informal product evidence, not part of any study. The receipts stay outside the repository.
+
 If the API starts a Swarm but answers with an id the web tier does not accept, the web tier still
 records every well-formed job id for the user, so nothing that is running is hidden. With a good
 batch id it records the batch and shows its page with the jobs it could record. With a bad batch
