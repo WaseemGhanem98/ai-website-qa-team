@@ -160,7 +160,7 @@ Pilot on 2026-12-06, 16:13:18 to 16:16:11 UTC, from a fresh clone of freeze comm
 ### What the pilot shows, for the record
 
 - **The schema was accepted.** OpenAI took the bounded report tools in strict mode: no request was refused for its schema.
-- **No `invalid_report` in 6 trials.** Study 3 had it in 3 of 6 pilot trials' journeys and 8 of 36 study trials. Six trials cannot show the fix works; they show only that it did not fail here.
+- **No `invalid_report` in 6 trials.** Study 3 had 2 such journey failures in its 6 pilot trials and 8 in its 36 study trials. Six trials cannot show the fix works; they show only that it did not fail here.
 - **The other model-side failures remain.** One trial reported an operand its property does not take; one specialist's provider reply could not be parsed. Both happened in Study 3 too (1 and 2 times).
 - **Spend:** $0.408720 at the rate card: $0.366480 settled and $0.042240 uncertain. The ledger matches the receipts.
 
@@ -168,4 +168,4 @@ Pilot on 2026-12-06, 16:13:18 to 16:16:11 UTC, from a fresh clone of freeze comm
 
 - Study 4 is over. Running the study anyway, or relaxing the gate, would be a new study with its own preregistration and approval.
 - Model spend since the $15 ceiling is about $3.41, so about $11.59 is left.
-- At Study 3's and this pilot's rates, about one trial in six fails on the model side for reasons other than `invalid_report` (6 of 42 trials across the two pilots and Study 3's run, excluding `invalid_report`). A study that must keep unreliable trials under 15% would need those reduced first, or a threshold set with that rate in view.
+- Other model-side failures are not rare: Study 3's pilot and run and this pilot had 10 journey failures other than `invalid_report` in 48 trials (`invalid_report_evidence` 4, `malformed_provider_response` 4, `assertion_operand_not_taken` 2). A study that must keep unreliable trials under 15% would need those reduced first, or a threshold set with that rate in view.
