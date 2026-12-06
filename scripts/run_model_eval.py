@@ -70,6 +70,7 @@ import httpx
 from benchmark.shop.defects import DEFECTS
 from benchmark.shop.manifest import REPOSITORY, ManifestError, load_manifest, manifest_hash
 from scripts.run_baseline import flake_upper_95
+from src.control_plane.budget import BudgetLedger
 from src.control_plane.isolated_team import detector_sandbox_available
 from src.control_plane.models import Journey
 from src.evaluation.model_session import (
@@ -83,11 +84,24 @@ from src.evaluation.model_session import (
     process_worker,
 )
 from src.evaluation.pins import image_digest, study_pins
-from src.evaluation.runner import Arms, Budget, Experiment, TrialVerdict, run_experiment
-from src.evaluation.stop_rules import StopRules
+from src.evaluation.runner import (
+    Arms,
+    Boundary,
+    Budget,
+    Experiment,
+    Halt,
+    TrialVerdict,
+    run_experiment,
+)
+from src.evaluation.stop_rules import (
+    LedgerSpend,
+    StopRules,
+    infrastructure_failure,
+    with_infrastructure,
+)
 from src.harnesses.agent import listed_items
 from src.harnesses.live_openai import LiveOpenAIModel
-from src.harnesses.live_shop import TEST_PLANS, live_factory, property_offers
+from src.harnesses.live_shop import TENANT, TEST_PLANS, live_factory, property_offers
 from src.harnesses.openai_model import _MODEL
 from src.verification.models import CreditBasis
 
@@ -526,12 +540,23 @@ async def evaluate(
     image: str | None = None,
 ) -> dict[str, object]:
     digest = manifest_hash(manifest)
-    rules = StopRules(run_cap_microusd, pilot_spend_microusd)
     pins = study_pins(image)
     scenarios = {s.id: s.defects for s in load_manifest(manifest).scenarios}
     verdicts: list[TrialVerdict] = []
     records: list[JourneyRecord] = []
     watch = SpendCapWatch()
+    # R2 and R6 read spend from the run's ledger account (model_session's), which keeps the
+    # holds of an interrupted worker; R4 adds the journeys that failed for infrastructure.
+    rules = StopRules(
+        run_cap_microusd,
+        pilot_spend_microusd,
+        spend=LedgerSpend(BudgetLedger(str(ledger)), TENANT, f"live-{run_cap_microusd}"),
+    )
+
+    def at_boundary(boundary: Boundary) -> Halt | None:
+        failed = {r.trial_id for r in records if infrastructure_failure(r.failure)}
+        counts = Counter(v.arm for v in verdicts if v.infrastructure or v.trial_id in failed)
+        return rules(with_infrastructure(boundary, counts))
 
     def observe(verdict: TrialVerdict) -> None:
         verdicts.append(verdict)
@@ -564,7 +589,7 @@ async def evaluate(
             output,
             on_trial=observe,
             spend_cap_hit=lambda: watch.hit,
-            at_boundary=rules,
+            at_boundary=at_boundary,
             pins=pins,
         )
     if result["manifest_sha256"] != digest:

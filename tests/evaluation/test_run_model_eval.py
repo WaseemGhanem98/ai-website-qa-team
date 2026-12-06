@@ -551,3 +551,75 @@ def test_the_dry_run_records_its_pins_times_and_precision_counts(tmp_path, capsy
         # The seeded Cart finding is published and correct; the clean shop's is dropped.
         counts = arm["runner_metrics"]
         assert (counts["unique_reported"], counts["correct_unique"]) == (1, 1)
+
+
+# --- review of #134: what evaluate's boundary check reads ---------------------------------
+
+
+class _Halted(Exception):
+    pass
+
+
+async def _boundary_of_evaluate(tmp_path, monkeypatch, *, failure, hold):
+    """Run evaluate with the runner and the shop stubbed: one committed trial per arm, then
+    the boundary. `failure` is each journey's code; `hold` an unsettled ledger reservation."""
+    from src.control_plane.budget import Account, BudgetLedger, RateCard
+    from src.evaluation.model_session import JourneyRecord
+    from src.evaluation.runner import ArmProgress, Boundary, TrialVerdict
+    from src.harnesses.live_shop import TENANT
+
+    ledger_path = tmp_path / "ledger.sqlite3"
+    logs = {}
+
+    def model_shop(scratch, **kwargs):
+        logs["records"] = kwargs["log"]
+        return None
+
+    async def run_experiment(plan, prepare, output, *, on_trial, at_boundary, **kwargs):
+        for number, arm in enumerate(("agents-1", "agents-3")):
+            trial = f"t{number}"
+            logs["records"].append(
+                JourneyRecord(trial, 0, "cart", "FAILED", None, failure, 0, (), (), 0, 0, 1)
+            )
+            on_trial(TrialVerdict(trial, arm, "public-clean", False, None))
+        if hold:
+            ledger = BudgetLedger(str(ledger_path))
+            account = Account(TENANT, "job-held", "live-1000000")
+            ledger.configure(account, job_cap=1_000_000, run_cap=1_000_000)
+            ledger.reserve(account, RateCard("openai", "m", "v1", 1, 5), hold, 0)
+        progress = ArmProgress(
+            attempted=1, reliable=0, infrastructure=0, cost_microusd=0, uncertain_microusd=0
+        )
+        raise _Halted(at_boundary(Boundary(1, 4, {"agents-1": progress, "agents-3": progress})))
+
+    monkeypatch.setattr(run_model_eval, "model_shop", model_shop)
+    monkeypatch.setattr(run_model_eval, "run_experiment", run_experiment)
+    with pytest.raises(_Halted) as halted:
+        await run_model_eval.evaluate(
+            _manifest(tmp_path),
+            tmp_path / "out",
+            repetitions=2,
+            seed=5,
+            ledger=ledger_path,
+            run_cap_microusd=1_000_000,
+            worker=lambda *args: None,
+            live=False,
+        )
+    return halted.value.args[0]
+
+
+async def test_evaluate_counts_a_journeys_infrastructure_failure_toward_r4(tmp_path, monkeypatch):
+    halt = await _boundary_of_evaluate(tmp_path, monkeypatch, failure="provider_timeout", hold=0)
+    assert halt.rule == "R4"
+
+
+async def test_evaluate_does_not_count_a_model_side_failure_toward_r4(tmp_path, monkeypatch):
+    halt = await _boundary_of_evaluate(tmp_path, monkeypatch, failure="worker_timeout", hold=0)
+    assert halt is None
+
+
+async def test_evaluate_reads_spend_from_the_ledger(tmp_path, monkeypatch):
+    # The receipts say nothing was spent; the ledger holds 300,000 for this run. Projected
+    # over 4 trials from 2: 600,000. With R2 below the cap, R6 fires on uncertain holds.
+    halt = await _boundary_of_evaluate(tmp_path, monkeypatch, failure=None, hold=300_000)
+    assert halt.rule == "R6" and halt.detail["uncertain_microusd"] == 300_000

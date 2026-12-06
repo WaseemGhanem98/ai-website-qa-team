@@ -746,3 +746,100 @@ async def test_a_naive_clock_is_refused(tmp_path):
             tmp_path / "out",
             clock=lambda: datetime(2026, 12, 6, 9, 0),
         )
+
+
+# --- review of #134 ----------------------------------------------------------------------
+
+
+async def test_a_model_side_journey_timeout_counts_toward_r5_not_r4(tmp_path):
+    # The executor's own "timeout" is a journey that ran out of time (section 5: model side).
+    from src.evaluation.stop_rules import StopRules
+
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            return WorkerReceipt("timeout")
+
+        yield execute
+
+    verdicts = []
+    run = await run_experiment(
+        plan(tmp_path, repetitions=3, arms=Arms(widths=(1, 3))),
+        prepare,
+        tmp_path / "out",
+        on_trial=verdicts.append,
+        at_boundary=StopRules(run_cap_microusd=900),
+    )
+    assert (run["halted"]["rule"], run["halted"]["repetition"]) == ("R5", 2)
+    for arm in run["arms"].values():
+        assert arm["infrastructure_trials"] == 0
+        assert arm["reliable_trials"] == 0
+    assert not any(verdict.infrastructure for verdict in verdicts)
+
+
+@pytest.mark.parametrize("fault", ["deadline", "raised", "cancelled"])
+async def test_an_interrupted_worker_is_infrastructure(tmp_path, fault):
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            if fault == "deadline":
+                await asyncio.sleep(5)
+            if fault == "cancelled":
+                raise asyncio.CancelledError
+            raise RuntimeError("broker down")
+
+        yield execute
+
+    verdicts = []
+    run = await run_experiment(
+        plan(tmp_path, repetitions=1, arms=Arms(widths=(1,)), budget=Budget(1, 1, 1, 1, 0.05)),
+        prepare,
+        tmp_path / "out",
+        on_trial=verdicts.append,
+    )
+    assert run["arms"]["agents-1"]["infrastructure_trials"] == 2
+    assert all(verdict.infrastructure for verdict in verdicts)
+
+
+async def test_r2_sees_an_interrupted_workers_ledger_hold_that_its_receipt_drops(tmp_path):
+    # Each worker reserves 100 in the run's ledger account and is then cut off by the trial
+    # deadline: its receipt says cost 0. Receipts alone would show no spend and halt on R4.
+    from src.control_plane.budget import Account, BudgetLedger, RateCard
+    from src.evaluation.stop_rules import LedgerSpend, StopRules
+
+    ledger = BudgetLedger(str(tmp_path / "ledger.sqlite3"))
+    rates = RateCard("openai", "m", "v1", 1, 5)
+    reserved = []
+
+    @asynccontextmanager
+    async def prepare(scenario):
+        async def execute(task):
+            account = Account("tenant", f"job{len(reserved)}", "live-1000")
+            ledger.configure(account, job_cap=1_000, run_cap=1_000)
+            reserved.append(ledger.reserve(account, rates, 100, 0))
+            await asyncio.sleep(5)
+
+        yield execute
+
+    run = await run_experiment(
+        plan(tmp_path, repetitions=2, arms=Arms(widths=(1,)), budget=Budget(1, 1, 1, 1, 0.05)),
+        prepare,
+        tmp_path / "out",
+        at_boundary=StopRules(
+            run_cap_microusd=1_000, spend=LedgerSpend(ledger, "tenant", "live-1000")
+        ),
+    )
+    # Two trials held 200; projected over four planned trials, 400 is under the cap of 1000.
+    # R2 holds, so R4 fires on the interruptions. Now with a cap the projection passes:
+    assert run["arms"]["agents-1"]["cost_microusd"] == 0
+    assert run["halted"]["rule"] == "R4"
+    run = await run_experiment(
+        plan(tmp_path, repetitions=2, arms=Arms(widths=(1,)), budget=Budget(1, 1, 1, 1, 0.05)),
+        prepare,
+        tmp_path / "again",
+        at_boundary=StopRules(
+            run_cap_microusd=399, spend=LedgerSpend(ledger, "tenant", "live-1000")
+        ),
+    )
+    assert run["halted"]["rule"] == "R2"
+    assert run["halted"]["detail"]["spend_microusd"] == 200  # this run's holds only

@@ -286,6 +286,7 @@ class TrialVerdict:
     scenario_id: str
     reliable: bool
     score: ScenarioScore | None
+    infrastructure: bool = False
 
 
 @dataclass(frozen=True)
@@ -455,8 +456,13 @@ async def _trial(
             )
         except ScoringError:
             failure = "scoring_rejected"
+    # Infrastructure: the fixture or scorer failed, or a worker was interrupted (deadline,
+    # raise, cancel, budget breach: the runner set a reason) or said infrastructure itself. A
+    # worker that returned "timeout" ran out of journey time: model side (preregistration,
+    # section 5), unreliable but not infrastructure.
     infrastructure = failure is not None or any(
-        worker.receipt.outcome in {"timeout", "infrastructure_failure"} for worker in workers
+        worker.reason is not None or worker.receipt.outcome == "infrastructure_failure"
+        for worker in workers
     )
     reliable = (
         score is not None
@@ -517,7 +523,8 @@ async def _trial(
         },
     )
 
-    return TrialVerdict(trial.id, trial.arm, scenario.id, reliable, score), refused
+    verdict = TrialVerdict(trial.id, trial.arm, scenario.id, reliable, score, infrastructure)
+    return verdict, refused
 
 
 def _write(path: Path, payload: dict[str, object]) -> None:

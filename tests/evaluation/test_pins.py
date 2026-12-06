@@ -90,3 +90,57 @@ def test_a_dirty_tree_is_recorded(monkeypatch):
 
     monkeypatch.setattr(pins.subprocess, "run", run)
     assert pins.study_pins(None)["git_dirty"] is True
+
+
+# --- review of #134 ----------------------------------------------------------------------
+
+
+def test_the_decoy_split_and_its_checks_are_pinned():
+    # Which properties are decoys, and how each is checked, live in assertions.py and in
+    # oracles.py's DECOY_ORACLES. The pin is over the real and decoy list, so both are hashed.
+    recorded = pins.study_pins(None)
+    for key, path in (
+        ("assertions_sha256", "benchmark/shop/assertions.py"),
+        ("oracles_sha256", "benchmark/shop/oracles.py"),
+    ):
+        assert recorded[key] == hashlib.sha256((REPOSITORY / path).read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("name", "key"), [("ORACLES", "oracles_sha256"), ("ASSERTIONS", "assertions_sha256")]
+)
+def test_a_decoy_change_alters_the_pin(tmp_path, monkeypatch, name, key):
+    before = pins.study_pins(None)
+    original = getattr(pins, name)
+    text = original.read_text()
+    decoy = '"decoy.cart.prices_match_catalog"'
+    assert text.count(decoy) == 1
+    changed = tmp_path / original.name
+    changed.write_text(text.replace(decoy, '"decoy.cart.prices_match_catalog_v2"'))
+    monkeypatch.setattr(pins, name, changed)
+    after = pins.study_pins(None)
+    assert after[key] != before[key]
+    assert {k: v for k, v in after.items() if k != key} == {
+        k: v for k, v in before.items() if k != key
+    }
+
+
+def _repository(tmp_path):
+    def git(*arguments):
+        subprocess.run(["git", *arguments], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    (tmp_path / ".gitignore").write_text("ignored.txt\n")
+    (tmp_path / "kept.py").write_text("x = 1\n")
+    git("add", ".")
+    git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "c")
+    return tmp_path
+
+
+def test_an_untracked_file_makes_the_tree_dirty_and_an_ignored_one_does_not(tmp_path, monkeypatch):
+    monkeypatch.setattr(pins, "REPOSITORY", _repository(tmp_path))
+    assert pins.study_pins(None)["git_dirty"] is False
+    (tmp_path / "ignored.txt").write_text("scratch\n")
+    assert pins.study_pins(None)["git_dirty"] is False
+    (tmp_path / "new_module.py").write_text("y = 2\n")
+    assert pins.study_pins(None)["git_dirty"] is True

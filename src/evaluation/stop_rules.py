@@ -11,23 +11,100 @@ or whole trials, so a value exactly at a threshold holds.
 - R5, unreliable trials: from the second boundary on, more than 30% of some arm's trials.
 - R6, uncertain spend: uncertain holds more than 15% of the spend so far.
 
-Spend is settled cost plus uncertain holds, as metric S8 counts it. An infrastructure
-failure is the runner's own flag: a fixture or scoring failure, or a worker that timed out
-or failed for an infrastructure reason. R1 (the spend cap) is the runner's, and R3 and R7
+Spend is settled cost plus uncertain holds, as metric S8 counts it. With `spend` given
+(`LedgerSpend`), R2 and R6 read it from the run's ledger account, which keeps the holds of a
+worker the runner interrupted; its receipt says it spent nothing. Without it they sum the
+receipts.
+
+A trial is an infrastructure failure (R4) when the runner flagged it (a fixture or scoring
+failure, or a worker interrupted by the trial deadline, a raise, a cancel or a budget breach)
+or when one of its journeys failed with a code that `infrastructure_failure` does not class
+as model side. Model side, as section 5 defines it: the harness refused the model's output,
+or the model ran out of turns, actions, budget or journey time. Every other code, an unknown
+one included, is infrastructure: a provider error or timeout before a reply, the broker, the
+ledger, the key, the sandbox or a launch. R1 (the spend cap) is the runner's, and R3 and R7
 are not checked here.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
+from time import time
 
+from src.control_plane.budget import BudgetLedger
 from src.evaluation.runner import Boundary, Halt
+
+# Journey failure codes that are the model's own: refused output, or out of turns, actions,
+# budget or time. A journey that ran out of time ends `worker_timeout` (the job's deadline)
+# or `attempt_deadline_exceeded`.
+MODEL_SIDE: frozenset[str] = frozenset(
+    {
+        "action_budget_exhausted",
+        "assertion_item_not_observed",
+        "assertion_not_offered",
+        "assertion_operand_missing",
+        "assertion_operand_not_taken",
+        "attempt_deadline_exceeded",
+        "browser_action_denied",
+        "control_character",
+        "cost_budget_exhausted",
+        "duplicate_keys",
+        "duplicate_operand",
+        "insufficient_budget",
+        "invalid_report",
+        "invalid_report_evidence",
+        "malformed_provider_response",
+        "malformed_tool_arguments",
+        "model_request_too_large",
+        "model_turn_budget_exhausted",
+        "refusal",
+        "report_requires_assertion",
+        "run_budget_insufficient",
+        "target_out_of_scope",
+        "unknown_tool",
+        "worker_timeout",
+    }
+)
+
+
+def infrastructure_failure(code: str | None) -> bool:
+    """Whether a failed journey's code is an infrastructure failure. None: no failure."""
+    return code is not None and code not in MODEL_SIDE
+
+
+def with_infrastructure(boundary: Boundary, counts: Mapping[str, int]) -> Boundary:
+    """The boundary with each arm's infrastructure trials replaced by `counts` (0 if absent)."""
+    return replace(
+        boundary,
+        arms={
+            name: replace(arm, infrastructure=counts.get(name, 0))
+            for name, arm in boundary.arms.items()
+        },
+    )
+
+
+class LedgerSpend:
+    """Settled and uncertain spend on a run's ledger account since this object was made.
+
+    The ledger keeps one run account per cap value, so earlier runs at the same cap share
+    it; only reservations made from now on count."""
+
+    def __init__(self, ledger: BudgetLedger, tenant: str, run: str) -> None:
+        self._ledger, self._tenant, self._run = ledger, tenant, run
+        self._since = time()
+
+    def __call__(self) -> tuple[int, int]:
+        usage = self._ledger.run_usage(self._tenant, self._run, since=self._since)
+        return usage.settled_microusd, usage.uncertain_microusd
 
 
 @dataclass(frozen=True)
 class StopRules:
     run_cap_microusd: int
     pilot_spend_microusd: int = 0
+    # (settled, uncertain) spend so far, from the ledger. None: sum the receipts.
+    spend: Callable[[], tuple[int, int]] | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -39,16 +116,20 @@ class StopRules:
             raise ValueError("invalid_stop_rules")
 
     def __call__(self, boundary: Boundary) -> Halt | None:
+        if self.spend is not None:
+            settled, uncertain = self.spend()
+        else:
+            settled = sum(arm.cost_microusd for arm in boundary.arms.values())
+            uncertain = sum(arm.uncertain_microusd for arm in boundary.arms.values())
         return (
-            self._projected_overrun(boundary)
+            self._projected_overrun(boundary, settled + uncertain)
             or self._infrastructure(boundary)
             or self._unreliable(boundary)
-            or self._uncertain(boundary)
+            or self._uncertain(settled, uncertain)
         )
 
-    def _projected_overrun(self, boundary: Boundary) -> Halt | None:
+    def _projected_overrun(self, boundary: Boundary, spend: int) -> Halt | None:
         trials = sum(arm.attempted for arm in boundary.arms.values())
-        spend = sum(arm.cost_microusd + arm.uncertain_microusd for arm in boundary.arms.values())
         if trials == 0:
             return None
         # pilot + spend / trials * planned > cap, multiplied through by trials.
@@ -90,9 +171,8 @@ class StopRules:
         return None
 
     @staticmethod
-    def _uncertain(boundary: Boundary) -> Halt | None:
-        uncertain = sum(arm.uncertain_microusd for arm in boundary.arms.values())
-        spend = uncertain + sum(arm.cost_microusd for arm in boundary.arms.values())
+    def _uncertain(settled: int, uncertain: int) -> Halt | None:
+        spend = settled + uncertain
         if 20 * uncertain <= 3 * spend:
             return None
         return Halt("R6", {"uncertain_microusd": uncertain, "spend_microusd": spend})

@@ -114,3 +114,97 @@ def test_the_first_rule_in_order_is_the_one_recorded():
 def test_invalid_caps_are_refused(cap, pilot):
     with pytest.raises(ValueError, match="invalid_stop_rules"):
         StopRules(run_cap_microusd=cap, pilot_spend_microusd=pilot)
+
+
+# --- review of #134: what counts as infrastructure, and where spend is read --------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "invalid_report_evidence",
+        "malformed_provider_response",
+        "assertion_not_offered",
+        "report_requires_assertion",
+        "model_turn_budget_exhausted",
+        "attempt_deadline_exceeded",
+        "worker_timeout",
+        None,
+    ],
+)
+def test_model_side_journey_failures_are_not_infrastructure(code):
+    from src.evaluation.stop_rules import infrastructure_failure
+
+    assert infrastructure_failure(code) is False
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "provider_timeout",
+        "rate_limit_exceeded",
+        "provider_request_failed",
+        "dependency_failed",
+        "broker_send_not_authorized",
+        "durable_budget_required",
+        "ai_key_file_missing",
+        "something_new",
+    ],
+)
+def test_other_journey_failures_are_infrastructure(code):
+    from src.evaluation.stop_rules import infrastructure_failure
+
+    assert infrastructure_failure(code) is True
+
+
+def test_journey_infrastructure_failures_are_counted_per_arm():
+    from src.evaluation.stop_rules import with_infrastructure
+
+    # The counts replace the runner's own: an arm absent from them has none.
+    before = boundary(1, a=arm(20, 19, infrastructure=1), b=arm(20, 20))
+    after = with_infrastructure(before, {"b": 3})
+    assert after.arms["a"].infrastructure == 0 and after.arms["b"].infrastructure == 3
+    assert RULES(after).rule == "R4"
+
+
+def _ledger(tmp_path):
+    from src.control_plane.budget import Account, BudgetLedger, RateCard
+
+    ledger = BudgetLedger(str(tmp_path / "ledger.sqlite3"))
+    rates = RateCard("openai", "m", "v1", 1, 5)
+
+    def reserve(job, held):
+        account = Account("tenant", job, "live-1000000")
+        ledger.configure(account, job_cap=1_000_000, run_cap=1_000_000)
+        return ledger.reserve(account, rates, held, 0)
+
+    return ledger, reserve
+
+
+def test_ledger_spend_reads_holds_made_after_it_started(tmp_path):
+    from src.evaluation.stop_rules import LedgerSpend
+
+    ledger, reserve = _ledger(tmp_path)
+    earlier = reserve("before", 500)  # another run on the same account, before this one
+    ledger.mark_sent(earlier)
+    ledger.settle(earlier, input_tokens=100, output_tokens=0)
+    spend = LedgerSpend(ledger, "tenant", "live-1000000")
+    assert spend() == (0, 0)
+    settled = reserve("job1", 300)
+    ledger.mark_sent(settled)
+    ledger.settle(settled, input_tokens=200, output_tokens=0)
+    reserve("job2", 400)  # an interrupted worker's hold: never settled, never released
+    released = reserve("job3", 50)
+    ledger.release(released)
+    assert spend() == (200, 400)
+
+
+def test_r2_and_r6_read_the_ledger_when_given_it_not_the_receipts():
+    # The receipts say nothing was spent; the ledger holds an interrupted worker's reservation.
+    quiet = boundary(1, planned=200, a=arm(attempted=10))
+    assert StopRules(run_cap_microusd=1_000)(quiet) is None
+    halt = StopRules(run_cap_microusd=1_000, spend=lambda: (0, 100))(quiet)
+    assert halt.rule == "R2" and halt.detail["spend_microusd"] == 100
+    halt = StopRules(run_cap_microusd=10**9, spend=lambda: (849, 151))(quiet)
+    assert halt.rule == "R6"
+    assert halt.detail == {"uncertain_microusd": 151, "spend_microusd": 1000}

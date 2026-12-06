@@ -3553,4 +3553,25 @@ The preregistration's budget section now says the caps are at the ledger's price
 
 **Not run.** No paid call. No run on the Linux host: the full-grid dry run (D1 to D12) is still to do. R3 and R7 are not checked by the runner.
 
+**Review of #134 at 4e30ed9 (coordinating agent's reviewer): four fixes.**
+1. *R4 counted a model-side journey timeout as infrastructure.* An executor that returned only `WorkerReceipt("timeout")` gave `halted.rule == "R4"`. Section 5 makes a journey timeout model side. Now the runner flags infrastructure only when it interrupted a worker (it set a reason: deadline, raise, cancel, budget breach), when a receipt says `infrastructure_failure`, or when the fixture or scorer failed. `TrialVerdict.infrastructure` carries the flag. `evaluate` also counts a trial whose journey failed with a code outside `stop_rules.MODEL_SIDE` (refused output, or out of turns, actions, budget or journey time). Provider, broker, ledger, key, launch and unknown codes are infrastructure.
+2. *R2 and R6 missed real spend.* An interrupted worker's receipt has cost 0, but its ledger holds stay. Now `StopRules(spend=LedgerSpend(...))` reads settled and uncertain spend from the run's ledger account (`live-<cap>`). It counts only reservations made since the run started, through the new read-only `BudgetLedger.run_usage(tenant, run, since=...)`, because earlier runs at the same cap share the account.
+3. *The properties pin missed the decoy split.* Two separate fields were added: `assertions_sha256` (`benchmark/shop/assertions.py`) and `oracles_sha256` (`benchmark/shop/oracles.py`, `DECOY_ORACLES`). The preregistration's pin row names all three digests.
+4. *`git_dirty` missed new files.* It now uses `git status --porcelain --untracked-files=all`. Ignored files still read as clean.
+- Docs: the preregistration's R4 paragraph, spend sentence, commit and property pin rows, and G14's field list.
+
+**Red (review fixes).** `uv run pytest -q --basetemp /tmp/qa-s3a-red2 tests/evaluation/test_stop_rules.py tests/evaluation/test_pins.py tests/evaluation/test_runner.py tests/evaluation/test_run_model_eval.py -k "infrastructure or ledger or decoy or untracked or timeout or interrupted or evaluate_"`: 30 failed, 7 passed.
+- `test_stop_rules.py`: `test_model_side_journey_failures_are_not_infrastructure[x8]`, `test_other_journey_failures_are_infrastructure[x8]`, `test_journey_infrastructure_failures_are_counted_per_arm`, `test_ledger_spend_reads_holds_made_after_it_started`, `test_r2_and_r6_read_the_ledger_when_given_it_not_the_receipts`.
+- `test_pins.py`: `test_the_decoy_split_and_its_checks_are_pinned`, `test_a_decoy_change_alters_the_pin[ORACLES|ASSERTIONS]`, `test_an_untracked_file_makes_the_tree_dirty_and_an_ignored_one_does_not`.
+- `test_runner.py`: `test_a_model_side_journey_timeout_counts_toward_r5_not_r4` (the reviewer's reproduction: R4 instead of R5), `test_an_interrupted_worker_is_infrastructure[deadline|raised|cancelled]`, `test_r2_sees_an_interrupted_workers_ledger_hold_that_its_receipt_drops` (real `BudgetLedger`; the workers reserve and are cut off by the deadline).
+- `test_run_model_eval.py`: `test_evaluate_counts_a_journeys_infrastructure_failure_toward_r4`, `test_evaluate_reads_spend_from_the_ledger`.
+
+**Green (review fixes).** The same selection: 37 passed. Full macOS checks on the tree merged with `origin/main` at `cc538cd` (#133): `uv sync --frozen --offline --python 3.12` OK; `uv run pytest -q --basetemp /tmp/qa-s3a` 1423 passed, 74 skipped, 1 xfailed; `ruff check`, `ruff format --check` and `mypy` clean.
+
+**Mutation check (review fixes).** 20 mutants. 19 were killed on the first run. One survived: `with_infrastructure` keeping the runner's count for an arm absent from the counts. Inside `evaluate` that is equivalent, because the runner's flag is part of the counts. The unit test now pins the documented contract, and the mutant is killed. The rest:
+- Fix 1: the executor's timeout made infrastructure again; interruptions not counted; the verdict flag dropped; `worker_timeout` removed from model side; unknown codes made model side; None made infrastructure; journey codes ignored or the boundary not rewritten in `evaluate`.
+- Fix 2: the spend source ignored; R6 reading the receipts; `run_usage` without its `since` filter, counting released rows, or not counting unsent holds; `evaluate` without ledger spend or on the wrong run account.
+- Fix 3: either decoy hash replaced.
+- Fix 4: untracked files ignored again; ignored files counted.
+
 **Human review.** None yet.

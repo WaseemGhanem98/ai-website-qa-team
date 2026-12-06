@@ -177,12 +177,12 @@ These are the limits of Studies 1 and 2, unchanged, and they exist on `main`.
 
 | Pin | Value |
 |---|---|
-| Commit the study runs at | _at freeze_. `run.json` records it as `pins.git_commit`, with `pins.git_dirty` (#134, open). |
+| Commit the study runs at | _at freeze_. `run.json` records it as `pins.git_commit`, with `pins.git_dirty`: true when a tracked file differs or a file git does not ignore is untracked (#134, open). |
 | Study manifest sha256 (10 scenarios) | _at freeze_ |
 | Pilot manifest sha256 | `b5856a126db88af3868e9b2af9d19ce033d20a9ac5ce0303097e6f3a6354f111` |
 | Blind plans sha256 (`tests/benchmark/test_blind_plans.py`) | `c18ba7ea6940691f5184790c12294caa6670d7e754da73f0caa8f7641d832831`, as pinned on `main` since #126. It must be the same at the freeze. |
 | Control list sha256 | _at freeze_. The sha256 of the bytes of `benchmark/shop/controls.py`, recorded as `pins.controls_sha256` (#134, open). |
-| Property list sha256, real and decoy | _at freeze_. On `main` the list has 17 names: 12 real and 5 decoys. The sha256 of the bytes of the public catalog, `benchmark/shop/properties.py`, recorded as `pins.properties_sha256` (#134, open). |
+| Property list sha256, real and decoy | _at freeze_. On `main` the list has 17 names: 12 real and 5 decoys. Three digests together, each over a file's bytes (#134, open): the public catalog `benchmark/shop/properties.py` (`pins.properties_sha256`), the checks and the real or decoy oracle of each property `benchmark/shop/assertions.py` (`pins.assertions_sha256`), and `DECOY_ORACLES` in `benchmark/shop/oracles.py` (`pins.oracles_sha256`). A change to the decoy split changes at least one of them. |
 | Configuration fingerprint | _at freeze_ |
 | Linux host image digest | _at freeze_. Passed with `--image-digest` (`docker image inspect --format '{{.Id}}'`) and recorded as `pins.image_digest` (#134, open). |
 | Exact run commands | _at freeze_ |
@@ -264,7 +264,7 @@ Only these counters are read while the study runs: spend, the reliable flag and 
 | R6 | **Uncertain spend.** At a repetition boundary: uncertain holds are more than 15% of the spend so far. Study 1 had 4%. | Halt. |
 | R7 | **Provider outage.** Three trials in a row fail with a provider error. | Halt. |
 
-**How the runner checks R2, R4, R5 and R6** (#134, open). After every repetition but the last, `run_experiment` hands each arm's committed counts to `src/evaluation/stop_rules.py`. The rules are checked in the order R2, R4, R5, R6, and the first that fires is recorded. A halt there voids nothing, because no match group is in progress. Every later trial is `not_run`. `halted` records the rule, the repetition and the counts that made it fire, and the command exits with code 2. Spend means settled cost plus uncertain holds, as in S8. For R2, the pilot's spend is passed with `--pilot-spend-usd`, and 200 is the run's planned trial count. R4 uses the runner's infrastructure flag. A value exactly at a threshold does not fire.
+**How the runner checks R2, R4, R5 and R6** (#134, open). After every repetition but the last, `run_experiment` hands each arm's committed counts to `src/evaluation/stop_rules.py`. The rules are checked in the order R2, R4, R5, R6, and the first that fires is recorded. A halt there voids nothing, because no match group is in progress. Every later trial is `not_run`. `halted` records the rule, the repetition and the counts that made it fire, and the command exits with code 2. Spend means settled cost plus uncertain holds, as in S8. R2 and R6 read it from the run's ledger account, counting only reservations made since the run started, because an interrupted worker's receipt drops the holds it made. For R2, the pilot's spend is passed with `--pilot-spend-usd`, and 200 is the run's planned trial count. R4 counts a trial as infrastructure when the runner interrupted a worker (trial deadline, raise, cancel, budget breach), the fixture or scorer failed, or a journey failed with a code that is not model side (`src/evaluation/stop_rules.py`, `MODEL_SIDE`). A journey that ran out of time, turns or budget, or whose output the harness refused, is model side: it counts toward R5 only. An unknown code counts as infrastructure. A value exactly at a threshold does not fire.
 
 After a halt the study is over. It is reported as partial: the trials of finished match groups are analysed as planned, voided trials are reported with their count and spend, the rest are `not_run`, and the report says how many full repetitions exist and that the minimum of 10 was not met. The cap is not raised and the run is not continued. The first draft let a paused run continue after an outage. That is withdrawn: it needs a way to resume that does not exist.
 
