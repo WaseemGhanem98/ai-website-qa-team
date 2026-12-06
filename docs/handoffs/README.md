@@ -1,5 +1,7 @@
 # Handoffs for Waseem's coding agents
 
+**Product implementation:** [Multi-agent product and UI handoff for Elad](multi-agent-product/HANDOFF.md).
+
 **Current: [Round 3 (2026-12-04), close the evaluation's weak spots](round-3-evaluation-gaps.md).** Elad's side does about 90%; Waseem has three small tasks.
 
 Below is the historical Round 2 handoff. See [the consolidation inventory](../REPOSITORY_CONSOLIDATION.md) for current integration status and [the current demo plan](../DEMO_PLAN.md) for the supported workflow.
