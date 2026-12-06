@@ -463,7 +463,12 @@ def test_a_run_cap_too_small_for_one_call_halts_before_scoring_anything(tmp_path
     )
     summary = json.loads(capsys.readouterr()[0])
     assert code == 2
-    assert summary["halted"] == {"reason": "spend_cap", "match_group": 1}
+    assert summary["halted"] == {
+        "reason": "spend_cap",
+        "rule": "R1",
+        "repetition": 1,
+        "match_group": 1,
+    }
     assert summary["label"].startswith("HALTED at the run's spend cap")
     for arm in summary["arms"].values():
         assert arm["attempted_trials"] == 0
@@ -759,3 +764,152 @@ def test_the_attribution_gap_and_publications_without_a_defect_are_per_arm():
     empty = summary["arms"]["agents-3"]
     assert empty["attribution_gap"]["rate"] is None
     assert empty["published_without_defect"] == {"journeys": 0, "with_published": 0, "rate": None}
+
+
+def test_a_planted_projected_overrun_halts_the_dry_run_at_the_first_boundary(tmp_path, capsys):
+    # Check D8 through the command: the pilot spent $0.99 of a $1.00 cap, so any study spend
+    # projects past the cap (rule R2). The run stops after repetition one and exits 2.
+    arguments = [str(_manifest(tmp_path)), str(tmp_path / "out"), "--dry-run", "--seed", "5"]
+    arguments += ["--repetitions", "2", "--run-cap-usd", "1.00", "--pilot-spend-usd", "0.99"]
+    code = run_model_eval.main(arguments)
+    summary = json.loads(capsys.readouterr()[0])
+    assert code == 2
+    halted = summary["halted"]
+    assert (halted["reason"], halted["rule"], halted["repetition"]) == ("stop_rule", "R2", 1)
+    assert halted["detail"]["run_cap_microusd"] == 1_000_000
+    assert summary["label"].startswith("HALTED by stop rule R2 after repetition 1")
+    for arm in summary["arms"].values():
+        assert (arm["attempted_trials"], arm["voided_trials"], arm["not_run_trials"]) == (2, 0, 2)
+
+
+def test_without_a_pilot_spend_the_same_run_finishes(tmp_path, capsys):
+    arguments = [str(_manifest(tmp_path)), str(tmp_path / "out"), "--dry-run", "--seed", "5"]
+    arguments += ["--repetitions", "2", "--run-cap-usd", "1.00"]
+    assert run_model_eval.main(arguments) == 0
+    summary = json.loads(capsys.readouterr()[0])
+    assert summary["halted"] is None
+    for arm in summary["arms"].values():
+        assert (arm["attempted_trials"], arm["not_run_trials"]) == (4, 0)
+
+
+@pytest.mark.parametrize("spend", ["-0.01", "nan", "15.01", "abc"])
+def test_the_pilot_spend_must_be_a_bounded_amount(tmp_path, spend):
+    arguments = [str(_manifest(tmp_path)), str(tmp_path / "out"), "--dry-run"]
+    with pytest.raises(SystemExit, match="invalid_pilot_spend"):
+        run_model_eval.main([*arguments, "--pilot-spend-usd", spend])
+
+
+def test_a_malformed_image_digest_is_refused_before_anything_runs(tmp_path):
+    out = tmp_path / "out"
+    arguments = [str(_manifest(tmp_path)), str(out), "--dry-run", "--image-digest", "latest"]
+    with pytest.raises(SystemExit, match="invalid_image_digest"):
+        run_model_eval.main(arguments)
+    assert not out.exists()
+
+
+def test_the_dry_run_records_its_pins_times_and_precision_counts(tmp_path, capsys):
+    from src.evaluation.pins import study_pins
+
+    digest = "sha256:" + "ab" * 32
+    out = tmp_path / "out"
+    arguments = [str(_manifest(tmp_path)), str(out), "--dry-run", "--seed", "5"]
+    assert run_model_eval.main([*arguments, "--image-digest", digest]) == 0
+    capsys.readouterr()
+    (run_json,) = out.glob("*/run.json")
+    run = json.loads(run_json.read_text())
+    assert run["pins"] == study_pins(digest)
+    assert run["started_utc"].endswith("+00:00") and run["finished_utc"].endswith("+00:00")
+    assert run["started_utc"] <= run["finished_utc"]
+    analysis = json.loads((run_json.parent / "analysis.json").read_text())
+    assert (analysis["pins"], analysis["started_utc"], analysis["finished_utc"]) == (
+        run["pins"],
+        run["started_utc"],
+        run["finished_utc"],
+    )
+    # G15: the scorer's precision counts per arm, as Studies 1 and 2 committed them.
+    runner = json.loads((run_json.parent / "summary.json").read_text())["arms"]
+    keys = {
+        "candidates",
+        "correct_unique",
+        "post_gate_precision",
+        "reproduced",
+        "reproduction_rate",
+        "unique_reported",
+    }
+    for name, arm in analysis["arms"].items():
+        assert arm["runner_metrics"] == {key: runner[name]["metrics"][key] for key in keys}
+        # The seeded Cart finding is published and correct; the clean shop's is dropped.
+        counts = arm["runner_metrics"]
+        assert (counts["unique_reported"], counts["correct_unique"]) == (1, 1)
+
+
+# --- review of #134: what evaluate's boundary check reads ---------------------------------
+
+
+class _Halted(Exception):
+    pass
+
+
+async def _boundary_of_evaluate(tmp_path, monkeypatch, *, failure, hold):
+    """Run evaluate with the runner and the shop stubbed: one committed trial per arm, then
+    the boundary. `failure` is each journey's code; `hold` an unsettled ledger reservation."""
+    from src.control_plane.budget import Account, BudgetLedger, RateCard
+    from src.evaluation.model_session import JourneyRecord
+    from src.evaluation.runner import ArmProgress, Boundary, TrialVerdict
+    from src.harnesses.live_shop import TENANT
+
+    ledger_path = tmp_path / "ledger.sqlite3"
+    logs = {}
+
+    def model_shop(scratch, **kwargs):
+        logs["records"] = kwargs["log"]
+        return None
+
+    async def run_experiment(plan, prepare, output, *, on_trial, at_boundary, **kwargs):
+        for number, arm in enumerate(("agents-1", "agents-3")):
+            trial = f"t{number}"
+            logs["records"].append(
+                JourneyRecord(trial, 0, "cart", "FAILED", None, failure, 0, (), (), 0, 0, 1)
+            )
+            on_trial(TrialVerdict(trial, arm, "public-clean", False, None))
+        if hold:
+            ledger = BudgetLedger(str(ledger_path))
+            account = Account(TENANT, "job-held", "live-1000000")
+            ledger.configure(account, job_cap=1_000_000, run_cap=1_000_000)
+            ledger.reserve(account, RateCard("openai", "m", "v1", 1, 5), hold, 0)
+        progress = ArmProgress(
+            attempted=1, reliable=0, infrastructure=0, cost_microusd=0, uncertain_microusd=0
+        )
+        raise _Halted(at_boundary(Boundary(1, 4, {"agents-1": progress, "agents-3": progress})))
+
+    monkeypatch.setattr(run_model_eval, "model_shop", model_shop)
+    monkeypatch.setattr(run_model_eval, "run_experiment", run_experiment)
+    with pytest.raises(_Halted) as halted:
+        await run_model_eval.evaluate(
+            _manifest(tmp_path),
+            tmp_path / "out",
+            repetitions=2,
+            seed=5,
+            ledger=ledger_path,
+            run_cap_microusd=1_000_000,
+            worker=lambda *args: None,
+            live=False,
+        )
+    return halted.value.args[0]
+
+
+async def test_evaluate_counts_a_journeys_infrastructure_failure_toward_r4(tmp_path, monkeypatch):
+    halt = await _boundary_of_evaluate(tmp_path, monkeypatch, failure="provider_timeout", hold=0)
+    assert halt.rule == "R4"
+
+
+async def test_evaluate_does_not_count_a_model_side_failure_toward_r4(tmp_path, monkeypatch):
+    halt = await _boundary_of_evaluate(tmp_path, monkeypatch, failure="worker_timeout", hold=0)
+    assert halt is None
+
+
+async def test_evaluate_reads_spend_from_the_ledger(tmp_path, monkeypatch):
+    # The receipts say nothing was spent; the ledger holds 300,000 for this run. Projected
+    # over 4 trials from 2: 600,000. With R2 below the cap, R6 fires on uncertain holds.
+    halt = await _boundary_of_evaluate(tmp_path, monkeypatch, failure=None, hold=300_000)
+    assert halt.rule == "R6" and halt.detail["uncertain_microusd"] == 300_000
