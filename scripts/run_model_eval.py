@@ -337,15 +337,21 @@ def mcnemar_exact(only_first: int, only_second: int) -> float:
 
 
 def claim_rows(arm: str, record: JourneyRecord, defects: Sequence[str]) -> list[dict[str, object]]:
-    """One `claims.json` row per finding of a journey: its receipt, joined to the defects
-    seeded on that journey. A row names no scenario."""
+    """One `claims.json` row per finding of a journey: its receipt, its trial, worker slot and
+    journey run, joined to the defects seeded on that journey and whether the trial's scenario
+    seeds any. A row names no scenario."""
     seeded = sorted(d for d in defects if DEFECTS[d].journey == record.journey)
     oracles = {DEFECTS[d].oracle for d in seeded}
     return [
         {
             "arm": arm,
+            "trial": record.trial_id,
+            "slot": record.slot,
+            "journey_run": f"{record.trial_id}/{record.slot}/{record.journey}",
             "journey": record.journey,
             "seeded": seeded,
+            "scenario_seeded": bool(defects),
+            "oracle": finding.oracle,
             "verified": list(record.verified),
             "claim": finding.claim,
             "property": finding.property,
@@ -360,19 +366,83 @@ def claim_rows(arm: str, record: JourneyRecord, defects: Sequence[str]) -> list[
 
 def finding_tallies(claims: Sequence[dict[str, object]]) -> dict[str, object]:
     """Check D4's counters over `claims.json` rows. On a correct system `decoy_reproduced`,
-    `wrong_publications` and `published_without_defect` stay at zero."""
+    `wrong_publications`, `clean_false_positives` and `published_without_defect` stay at zero.
+
+    Publications are de-duplicated by oracle within a trial, as the scorer does, so
+    `credited` matches its `detected` and S3 is over unique publications. S3 counts seeded
+    scenarios only; a clean trial's publication is S2's (`clean_false_positives`, trials),
+    and `published_without_defect` counts journey runs that hold no seeded defect (S13)."""
     published = [row for row in claims if row["verdict"] == "reproduced"]
+    unique = {(row["trial"], row["oracle"]): row for row in published}.values()
+    seeded = [row for row in unique if row["scenario_seeded"]]
     return {
         "findings": len(claims),
-        "credited": sum(bool(row["credited"]) for row in published),
-        "wrong_publications": sum(not row["credited"] for row in published),
-        "published_without_defect": sum(not row["seeded"] for row in published),
+        "credited": sum(bool(row["credited"]) for row in unique),
+        "unique_published_seeded": len(seeded),
+        "wrong_publications": sum(not row["credited"] for row in seeded),
+        "clean_false_positives": len(
+            {row["trial"] for row in unique if not row["scenario_seeded"]}
+        ),
+        "published_without_defect": len(
+            {row["journey_run"] for row in published if not row["seeded"]}
+        ),
         "decoy_claims": sum(bool(row["decoy"]) for row in claims),
         "decoy_reproduced": sum(bool(row["decoy"]) for row in published),
         "verdicts": dict(Counter(str(row["verdict"]) for row in claims)),
         "inconclusive_reasons": dict(
             Counter(row["reason"] for row in claims if row["verdict"] == "inconclusive")
         ),
+    }
+
+
+def _ratio(numerator: int, denominator: int) -> float | None:
+    return numerator / denominator if denominator else None
+
+
+def attribution_aggregates(
+    verdicts: Sequence[TrialVerdict],
+    records: Sequence[JourneyRecord],
+    scenarios: dict[str, tuple[str, ...]],
+    arms: Sequence[str],
+) -> dict[str, dict[str, object]]:
+    """S9 and S13 per arm (Study 3 preregistration, section 4), joined on the trusted side.
+
+    S9, the attribution gap: (seeded trials with a finding on a journey that holds a seeded
+    defect - seeded trials credited) / seeded trials assigned. S13: journey runs that hold no
+    seeded defect and published a finding / journey runs that hold no seeded defect."""
+    by_trial: dict[str, list[JourneyRecord]] = {}
+    for record in records:
+        by_trial.setdefault(record.trial_id, []).append(record)
+    counts = {arm: Counter[str]() for arm in arms}
+    for verdict in verdicts:
+        count = counts[verdict.arm]
+        defects = scenarios[verdict.scenario_id]
+        journeys = {DEFECTS[d].journey for d in defects}
+        runs = by_trial.get(verdict.trial_id, [])
+        if defects:
+            detected = set(verdict.score.detected) if verdict.score is not None else set()
+            count["seeded_trials"] += 1
+            count["credited"] += bool(detected & set(defects))
+            count["found"] += any(r.findings for r in runs if r.journey in journeys)
+        for run in runs:
+            if run.journey not in journeys:
+                count["journeys"] += 1
+                count["published"] += any(f.verdict == "reproduced" for f in run.findings)
+    return {
+        arm: {
+            "attribution_gap": {
+                "seeded_trials": c["seeded_trials"],
+                "with_finding_on_seeded_journey": c["found"],
+                "credited_trials": c["credited"],
+                "rate": _ratio(c["found"] - c["credited"], c["seeded_trials"]),
+            },
+            "published_without_defect": {
+                "journeys": c["journeys"],
+                "with_published": c["published"],
+                "rate": _ratio(c["published"], c["journeys"]),
+            },
+        }
+        for arm, c in counts.items()
     }
 
 
@@ -453,6 +523,7 @@ def _analyse(
         for narrow, wide in zip(runs, found.get((scenario, f"agents-{second}"), []), strict=False)
     ]
     counts = paired(pairs, widths)
+    attribution = attribution_aggregates(verdicts, records, scenarios, list(arms))
     runner_arms = result["arms"]
     assert isinstance(runner_arms, dict)
     summary_arms: dict[str, object] = {}
@@ -476,6 +547,7 @@ def _analyse(
                 "journeys": arm.unseeded_journeys,
                 "with_candidate": arm.unseeded_candidates,
             },
+            **attribution[name],
             "per_defect": {
                 defect: {"detected": c["detected"], "trials": c["trials"]}
                 for defect, c in sorted(arm.per_defect.items())

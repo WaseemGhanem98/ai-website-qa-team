@@ -567,18 +567,32 @@ def test_a_planted_dry_run_counts_every_case_and_fails_no_journey(tmp_path, caps
     assert tallies["verdicts"]["inconclusive"] > 0
     assert tallies["inconclusive_reasons"] and None not in tallies["inconclusive_reasons"]
     # The planted Search claim, apart from the decoy (which Login's steps also leave undecided).
-    assert any(r["verdict"] == "inconclusive" and not r["decoy"] for r in claims)
+    search = {r["reason"] for r in claims if r["verdict"] == "inconclusive" and not r["decoy"]}
+    assert search == {"subject_mismatch"}
     assert tallies["verdicts"]["not_reproduced"] > 0
     assert tallies["verdicts"]["invalid"] > 0
     # What a correct system keeps at zero stays at zero on the mock.
     assert tallies["decoy_reproduced"] == 0
     assert tallies["wrong_publications"] == 0
     assert tallies["published_without_defect"] == 0
+    assert tallies["clean_false_positives"] == 0
+    keys = {"trial", "slot", "journey_run", "property", "decoy", "verdict", "reason", "credited"}
     for row in claims:
-        assert {"property", "decoy", "verdict", "reason", "credited"} <= set(row)
+        assert keys <= set(row)
+    for arm in summary["arms"].values():
+        # The Search plant on the dropped-result shop is a finding on the seeded journey that
+        # earns no credit; the Cart claim on the Cart shop is credited.
+        assert arm["attribution_gap"] == {
+            "seeded_trials": 2,
+            "with_finding_on_seeded_journey": 2,
+            "credited_trials": 1,
+            "rate": 0.5,
+        }
+        assert arm["published_without_defect"]["with_published"] == 0
+        assert arm["published_without_defect"]["journeys"] > 0
 
 
-def _record(journey, findings, trial="t1"):
+def _record(journey, findings, trial="t1", slot=0):
     from src.evaluation.model_session import FindingReceipt, JourneyRecord
 
     receipts = tuple(
@@ -595,10 +609,10 @@ def _record(journey, findings, trial="t1"):
     )
     return JourneyRecord(
         trial_id=trial,
-        slot=0,
+        slot=slot,
         journey=journey,
         state="COMPLETED",
-        outcome="bug_candidate",
+        outcome="bug_candidate" if receipts else "passed",
         failure=None,
         candidates=len(receipts),
         verified=tuple(r.oracle for r in receipts if r.verdict == "reproduced" and r.oracle),
@@ -610,46 +624,53 @@ def _record(journey, findings, trial="t1"):
     )
 
 
-def test_counters_a_correct_system_keeps_at_zero_count_synthetic_records():
-    # Check D4's second half: a clean false positive, a publication on a journey that holds
-    # no defect, a wrong publication and a reproduced decoy, on synthetic records.
+def _score(scenario, seeded, detected, unique):
     from benchmark.shop.scoring import ScenarioScore
+
+    return ScenarioScore(
+        scenario_id=scenario,
+        credit_basis="replay_assertion",
+        journeys=("login", "search", "cart"),
+        seeded=seeded,
+        eligible=seeded,
+        detected=detected,
+        missed=(),
+        incorrect_oracles=(),
+        unique_reported=unique,
+        duplicates=0,
+        candidates=unique,
+        reproduced=unique,
+        invalid=0,
+    )
+
+
+_TOTAL = ("cart.line_quantity_total", False, "reproduced", None, "cart.total_reflects_quantity")
+_HELD = ("cart.line_quantity_total", False, "not_reproduced", None, None)
+_DECOY = ("cart.prices_match_catalog", True, "reproduced", None, "decoy.cart.prices_match_catalog")
+_LOGOUT = ("login.logout_ends_session", False, "reproduced", None, "login.logout_ends_session")
+_UNSURE = ("search.lists_every_match", False, "inconclusive", "ambiguous_state", None)
+
+
+def _synthetic():
+    """t1 seeded on Cart: two workers both claim the total (credited) and the decoy, and
+    Login publishes a wrong finding. t2 clean: the total is published. t3 seeded on Cart:
+    its Cart claim did not reproduce."""
     from src.evaluation.runner import TrialVerdict
 
-    def score(scenario, seeded, detected, unique):
-        return ScenarioScore(
-            scenario_id=scenario,
-            credit_basis="replay_assertion",
-            journeys=("login", "search", "cart"),
-            seeded=seeded,
-            eligible=seeded,
-            detected=detected,
-            missed=(),
-            incorrect_oracles=(),
-            unique_reported=unique,
-            duplicates=0,
-            candidates=unique,
-            reproduced=unique,
-            invalid=0,
-        )
-
-    total = ("cart.line_quantity_total", False, "reproduced", None, "cart.total_reflects_quantity")
-    decoy = (
-        "cart.prices_match_catalog",
-        True,
-        "reproduced",
-        None,
-        "decoy.cart.prices_match_catalog",
-    )
-    unsure = ("search.lists_every_match", False, "inconclusive", "ambiguous_state", None)
     verdicts = [
-        TrialVerdict("t1", "agents-1", "seeded", True, score("seeded", (SEEDED,), (SEEDED,), 2)),
-        TrialVerdict("t2", "agents-1", "clean", True, score("clean", (), (), 1)),
+        TrialVerdict("t1", "agents-1", "seeded", True, _score("seeded", (SEEDED,), (SEEDED,), 3)),
+        TrialVerdict("t2", "agents-1", "clean", True, _score("clean", (), (), 1)),
+        TrialVerdict("t3", "agents-1", "seeded", True, _score("seeded", (SEEDED,), (), 0)),
     ]
     records = [
-        _record("cart", [total, decoy], "t1"),
-        _record("search", [unsure], "t1"),
-        _record("cart", [total], "t2"),
+        _record("cart", [_TOTAL, _DECOY], "t1", 0),
+        _record("cart", [_TOTAL, _DECOY], "t1", 1),
+        _record("search", [_UNSURE], "t1"),
+        _record("login", [_LOGOUT], "t1"),
+        _record("cart", [_TOTAL], "t2"),
+        _record("cart", [_HELD], "t3"),
+        _record("search", [], "t3"),
+        _record("login", [], "t3"),
     ]
     result = {
         "arms": {
@@ -676,21 +697,61 @@ def test_counters_a_correct_system_keeps_at_zero_count_synthetic_records():
         "aggregate_trial_budget": {},
     }
     scenarios = {"seeded": (SEEDED,), "clean": ()}
-    summary, claims = run_model_eval._analyse(result, verdicts, records, scenarios)
+    return run_model_eval._analyse(result, verdicts, records, scenarios)
+
+
+def test_counters_a_correct_system_keeps_at_zero_count_synthetic_records():
+    # Check D4's second half: a clean false positive (S2), a publication on a journey that
+    # holds no defect (S13), a wrong publication on a seeded scenario (S3) and a reproduced
+    # decoy, each counted on its own.
+    summary, claims = _synthetic()
     assert summary["arms"]["agents-1"]["clean_with_verified_false_positive"] == 1
     tallies = run_model_eval.finding_tallies(claims)
-    assert tallies["findings"] == 4
+    assert tallies["findings"] == 8
+    # Two workers credited the same defect in t1: the scorer counts it once, and so do we.
     assert tallies["credited"] == 1
-    assert tallies["decoy_claims"] == tallies["decoy_reproduced"] == 1
-    # The decoy on the seeded shop, and the total claimed on the clean shop.
-    assert tallies["wrong_publications"] == 2
-    assert tallies["published_without_defect"] == 1
-    assert tallies["verdicts"] == {"reproduced": 3, "inconclusive": 1}
+    # S3 over unique publications on seeded scenarios (t1: total, decoy, logout). The clean
+    # trial's publication is S2's, not S3's.
+    assert (tallies["wrong_publications"], tallies["unique_published_seeded"]) == (2, 3)
+    assert tallies["clean_false_positives"] == 1
+    # Journey runs, not findings: t1's Login and t2's Cart.
+    assert tallies["published_without_defect"] == 2
+    assert (tallies["decoy_claims"], tallies["decoy_reproduced"]) == (2, 2)
+    assert tallies["verdicts"] == {"reproduced": 6, "inconclusive": 1, "not_reproduced": 1}
     assert tallies["inconclusive_reasons"] == {"ambiguous_state": 1}
     rows = [(r["property"], r["decoy"], r["verdict"], r["reason"], r["credited"]) for r in claims]
-    assert rows[:3] == [
+    assert rows[:2] == [
         ("cart.line_quantity_total", False, "reproduced", None, True),
         ("cart.prices_match_catalog", True, "reproduced", None, False),
-        ("search.lists_every_match", False, "inconclusive", "ambiguous_state", False),
     ]
-    assert all("seeded" not in row.values() for row in claims)
+    assert all("seeded" not in row.values() and "clean" not in row.values() for row in claims)
+
+
+def test_each_claims_row_names_its_trial_slot_and_journey_run():
+    _, claims = _synthetic()
+    runs = [(r["trial"], r["slot"], r["arm"], r["journey_run"]) for r in claims[:5]]
+    assert runs == [
+        ("t1", 0, "agents-1", "t1/0/cart"),
+        ("t1", 0, "agents-1", "t1/0/cart"),
+        ("t1", 1, "agents-1", "t1/1/cart"),
+        ("t1", 1, "agents-1", "t1/1/cart"),
+        ("t1", 0, "agents-1", "t1/0/search"),
+    ]
+
+
+def test_the_attribution_gap_and_publications_without_a_defect_are_per_arm():
+    summary, _ = _synthetic()
+    arm = summary["arms"]["agents-1"]
+    # S9: t1 and t3 have a finding on the Cart journey; only t1 is credited.
+    assert arm["attribution_gap"] == {
+        "seeded_trials": 2,
+        "with_finding_on_seeded_journey": 2,
+        "credited_trials": 1,
+        "rate": 0.5,
+    }
+    # S13: unseeded journey runs are t1 Login and Search, t2 Cart, t3 Login and Search;
+    # t1 Login and t2 Cart published.
+    assert arm["published_without_defect"] == {"journeys": 5, "with_published": 2, "rate": 0.4}
+    empty = summary["arms"]["agents-3"]
+    assert empty["attribution_gap"]["rate"] is None
+    assert empty["published_without_defect"] == {"journeys": 0, "with_published": 0, "rate": None}
