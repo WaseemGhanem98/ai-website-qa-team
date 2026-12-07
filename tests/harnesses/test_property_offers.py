@@ -228,18 +228,19 @@ TOTAL = {"property": "cart.line_quantity_total", "item": "Ceramic Mug", "quantit
         # Text typed into a field is not a listed product.
         ("cart", {**TOTAL, "item": "Desk Lamp"}, "assertion_item_not_observed"),
         # A control character is refused outright, so no fragment can span lines.
-        ("cart", {**TOTAL, "item": "Ceramic Mug\n"}, "invalid_report"),
-        ("cart", {**TOTAL, "item": 'Mug"\n- cell "$12.00'}, "invalid_report"),
-        ("cart", {**TOTAL, "item": "Ceramic\tMug"}, "invalid_report"),
-        ("cart", {**TOTAL, "item": "Ceramic Mug\x7f"}, "invalid_report"),
+        ("cart", {**TOTAL, "item": "Ceramic Mug\n"}, "invalid_report_item"),
+        ("cart", {**TOTAL, "item": 'Mug"\n- cell "$12.00'}, "invalid_report_item"),
+        ("cart", {**TOTAL, "item": "Ceramic\tMug"}, "invalid_report_item"),
+        ("cart", {**TOTAL, "item": "Ceramic Mug\x7f"}, "invalid_report_item"),
         # Anything beyond the property and its operands.
         ("cart", {**TOTAL, "expected": "Total: $24.00"}, "invalid_report"),
-        ("cart", {**TOTAL, "outcome": "bug_candidate"}, "invalid_report"),
-        ("cart", {**TOTAL, "quantity": "2"}, "invalid_report"),
+        ("cart", {**TOTAL, "outcome": "bug_candidate"}, "invalid_report_outcome"),
+        ("cart", {**TOTAL, "quantity": "2"}, "invalid_report_quantity"),
+        ("cart", {**TOTAL, "evidence_action": 0}, "invalid_report_evidence_action"),
         (
             "cart",
             {"property": "Cart Total!", "item": "Ceramic Mug", "quantity": 2},
-            "invalid_report",
+            "invalid_report_property",
         ),
     ],
     ids=lambda value: value if isinstance(value, str) else None,
@@ -261,6 +262,18 @@ async def test_a_report_the_offer_does_not_allow_fails_closed_with_its_reason(
     events = receipt(harness, assignment)
     assert (events[-1]["event"], events[-1]["code"]) == ("failed", code)
     assert not any(event["event"] == "completed" for event in events)
+
+
+async def test_report_diagnostic_uses_the_first_field_and_never_the_value(tmp_path):
+    marker = "private-submitted-outcome"
+    report = call("report", json.dumps({"outcome": marker, "evidence_action": 0}))
+    harness, _, assignment, _ = offered_run(tmp_path, "cart", report)
+    with pytest.raises(HarnessError, match="^invalid_report_outcome$") as error:
+        await harness.run(assignment)
+    events = receipt(harness, assignment)
+    assert events[-1]["code"] == "invalid_report_outcome"
+    assert marker not in str(error.value)
+    assert marker not in json.dumps(events)
 
 
 @pytest.mark.parametrize("journey", JOURNEYS)

@@ -5,6 +5,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TextIO
 
+from pydantic import ValidationError
+
 from src.control_plane.models import Assertion, JobRequest
 from src.harnesses.budgeted_model import BudgetedModel
 from src.harnesses.contracts import (
@@ -32,6 +34,13 @@ SYSTEM = (
 
 _CONTROL = re.compile(r"[a-z][a-z0-9_]{0,39}")
 _OPERAND_TYPES = {"item": "string", "quantity": "integer"}
+_REPORT_FIELD_ERRORS: dict[tuple[str | int, ...], str] = {
+    ("evidence_action",): "invalid_report_evidence_action",
+    ("quantity",): "invalid_report_quantity",
+    ("item",): "invalid_report_item",
+    ("property",): "invalid_report_property",
+    ("outcome",): "invalid_report_outcome",
+}
 # The report contract's bounds, in the keywords OpenAI's strict mode supports (it has no
 # minLength or maxLength), so the model cannot send a value `parse_report` refuses as
 # `invalid_report`. tests/harnesses/test_report_schema.py holds the two to the same values.
@@ -403,8 +412,9 @@ def parse_report(
                 raise HarnessError("report_requires_assertion")
             return report, None
         raw = AssertionReport.model_validate(args)
-    except ValueError:
-        raise HarnessError("invalid_report") from None
+    except ValidationError as error:
+        first = error.errors(include_url=False, include_context=False, include_input=False)[0]
+        raise HarnessError(_REPORT_FIELD_ERRORS.get(first["loc"], "invalid_report")) from None
     offer = offers.get(raw.property)
     if offer is None:
         raise HarnessError("assertion_not_offered")

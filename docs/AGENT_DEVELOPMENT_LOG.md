@@ -3764,6 +3764,18 @@ The changes:
 
 **Human review.** None yet.
 
+## Round 4 W2 — Invalid report field diagnostics (2026-12-07)
+
+**Red.** `python -m pytest -q --basetemp=/tmp/q42red tests/harnesses/test_property_offers.py tests/harnesses/test_team_agent.py tests/control_plane/test_journey_broker.py tests/evaluation/test_stop_rules.py -k 'does_not_allow or first_field or rejections_do_not_reach or invalid-quantity or model_side_journey' --tb=no`, using the frozen project interpreter, gave 16 expected failures. `test_a_report_the_offer_does_not_allow_fails_closed_with_its_reason` failed for four invalid items, an extra outcome, and invalid quantity, evidence action and property. `test_report_diagnostic_uses_the_first_field_and_never_the_value`, `test_rejections_do_not_reach_browser[replies8-limits8-invalid_report_outcome-actions8]`, `test_a_refused_assertion_gets_the_in_process_harness_code[invalid-quantity]` and all five new `test_model_side_journey_failures_are_not_infrastructure` cases failed. The unknown-field case stayed green.
+
+**Decision.** `parse_report` maps only the first Pydantic error location using an explicit five-field table. It excludes submitted inputs and validation context. Unmapped locations still use `invalid_report`. The isolated broker already delegates field validation to `parse_report`. Its own generic `invalid_report` remains for a missing or non-report pending call.
+
+**Green.** `uv run --no-sync pytest -q --basetemp=/tmp/q42green tests/harnesses/test_property_offers.py tests/harnesses/test_team_agent.py tests/harnesses/test_report_schema.py tests/control_plane/test_journey_broker.py tests/evaluation/test_stop_rules.py --tb=short` passed 209 tests. Ruff, the format check and mypy passed. The full offline `uv run --no-sync pytest -q --basetemp=/tmp/q42` run reported 1,592 passed, 15 skipped and 1 xfailed.
+
+**Mutation.** Selecting the last validation error instead of the first failed `test_report_diagnostic_uses_the_first_field_and_never_the_value` in a disposable source copy.
+
+**Human review.** Pending Elad’s review.
+
 ## Study 4: approval, dry run and freeze (2026-12-06)
 
 **Approval.** Elad, answering "Approve Study 4 at OpenAI gpt-5.4-mini, $0.60 per trial, $11.50 run cap?": "Yes, approve". Recorded in the approval row of `docs/STUDY_4_PREREGISTRATION.md`.
