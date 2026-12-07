@@ -393,7 +393,7 @@ details ul { font: .85rem var(--mono); padding-left: 1.2rem; }
 .scan-status { font-size: .84rem; margin-block: .25rem .75rem; color: var(--muted); }
 .scan-status::before { content: ""; display: inline-block; width: .55rem; height: .55rem;
   border: 1px solid currentColor; border-radius: 50%; margin-inline-end: .45rem; }
-.scan-status[data-state="RUNNING"]::before, .scan-status[data-state="COMPLETED"]::before {
+.scan-status[data-state="running"]::before, .scan-status[data-state="completed"]::before {
   background: currentColor;
 }
 .scan-section { margin-block: 1rem; }
@@ -426,7 +426,7 @@ main:has(.run-launch) > h1, main:has(.scan-overview) > h1 {
 .scan-section h2, .scan-overview h2 { font-size: clamp(1.3rem, 2vw, 1.65rem); }
 .scan-section > h2 { margin-top: 0; }
 .scan-agent details { padding: .55rem .7rem; }
-.scan-status[data-state="FAILED"]::before, .scan-status[data-state="TIMED_OUT"]::before {
+.scan-status[data-state="failed"]::before, .scan-status[data-state="timed_out"]::before {
   color: var(--bad); background: var(--bad);
 }
 .scan-finding h3 { overflow-wrap: anywhere; }

@@ -3,6 +3,8 @@
 from html import escape
 from typing import Any
 
+from frontend.web.job_errors import explain
+
 
 def money(microusd: int) -> str:
     whole, remainder = divmod(microusd, 1_000_000)
@@ -86,10 +88,10 @@ def _agent(agent: dict[str, Any]) -> str:
         else ""
     )
     error = agent["error_code"]
-    reason = f'<p class="muted">{escape(error.replace("_", " ").capitalize())}</p>' if error else ""
+    reason = f'<p class="muted">{escape(explain(error) or error)}</p>' if error else ""
     return (
         '<article class="card scan-agent">'
-        f'<h3>{escape(agent["name"])}</h3><p class="scan-status" data-state="{state}">{status}</p>'
+        f'<h3>{escape(agent["name"])}</h3><p class="scan-status" data-state="{state.lower()}">{status}</p>'
         f"{reason}<dl><div><dt>Detection time</dt><dd>"
         f"{_duration(agent['started_at'], agent['finished_at'])}</dd></div>"
         f"<div><dt>Tokens in / out</dt><dd>{usage['input_tokens']:,} / "

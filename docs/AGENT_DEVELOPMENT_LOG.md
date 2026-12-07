@@ -3869,6 +3869,13 @@ tests also exercised tenant isolation, CSRF, replay screenshot access and Swarm 
 duplicate journeys. Inspected Playwright launch and dashboard screenshots at 1280 and 390 px
 and submitted the Cart scan through Chromium.
 
+**Regression fixes.** The broader frontend/API/lifecycle/budget/receipt run found two regressions
+after the initial branch push. `test_web_completion_waits_for_the_independent_report` found a
+raw `COMPLETED` CSS selector in the legacy Jobs page. The Deep Scan selectors now use
+lowercase presentation values. `test_every_code_a_worker_can_report_has_a_plain_explanation`
+found the missing translation for the product total-cap diagnostic. Both tests passed after
+the fixes.
+
 **Mutation checks.** In a temporary copy, separately disabled the shared run-cap check, the
 product total-cap check and duplicate grouping. Each mutation caused its corresponding test
 to fail. The unmodified cap and consolidation tests passed. Ruff, Ruff format check, mypy
