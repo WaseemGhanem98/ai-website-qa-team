@@ -26,6 +26,12 @@ type Outcome = Literal["completed", "behavioral_failure", "infrastructure_failur
 type Mode = Literal["offline_fixture", "live_model"]
 
 _FIXED_CLAIM = "Something looks wrong."
+DEFAULT_WORKER_LEASE_SECONDS = 30.0
+
+
+def check_worker_lease_seconds(seconds: float) -> None:
+    if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError("invalid_worker_lease_seconds")
 
 
 @dataclass(frozen=True)
@@ -114,6 +120,8 @@ class Experiment:
     # state its replayed steps produced. The executor's verifier and gate must use the same
     # basis: a report on the other basis is rejected by the scorer, never credited.
     credit_basis: CreditBasis = "journey_oracle"
+    # Set by model evaluation. Generic executors need not use a control-plane lease.
+    worker_lease_seconds: float | None = None
 
     def journeys_for(self, slot: int, width: int) -> tuple[Journey, ...]:
         if self.specialize_three and width == 3:
@@ -123,6 +131,8 @@ class Experiment:
         return self.journeys
 
     def __post_init__(self) -> None:
+        if self.worker_lease_seconds is not None:
+            check_worker_lease_seconds(self.worker_lease_seconds)
         if (
             self.mode not in ("offline_fixture", "live_model")
             or not self.journeys
@@ -571,12 +581,18 @@ async def run_experiment(
     manifest = load_manifest(experiment.manifest)
     if digest != manifest_hash(experiment.manifest):
         raise ValueError("manifest_changed_while_loading")
+    lease = (
+        {"worker_lease_seconds": experiment.worker_lease_seconds}
+        if experiment.worker_lease_seconds is not None
+        else {}
+    )
     fingerprint = hashlib.sha256(
         json.dumps(
             {
                 "provider": experiment.provider,
                 "model": experiment.model,
                 "configuration": dict(experiment.configuration),
+                **lease,
                 **({"specialize_three": True} if experiment.specialize_three else {}),
                 **({"rotate_specialists": True} if experiment.rotate_specialists else {}),
                 **({"isolated": True} if experiment.isolated else {}),
@@ -608,6 +624,7 @@ async def run_experiment(
         "repetitions": experiment.repetitions,
         "journeys": experiment.journeys,
         "conditions": [arm for arm, _, _ in experiment.arms.conditions()],
+        **lease,
         **({"specialize_three": True} if experiment.specialize_three else {}),
         **({"rotate_specialists": True} if experiment.rotate_specialists else {}),
         **({"isolated": True} if experiment.isolated else {}),
