@@ -40,7 +40,7 @@ The control plane holds all authority: scheduling, lifecycle, verification gates
 flowchart LR
   web["<b>Web app</b><br/>Solo, Swarm, Deep Scan<br/>sign-in, tenants, CSRF"]
   cp["<b>Control plane</b><br/>queue, leases, deadlines<br/>budget ledger, approvals<br/>start, cancel, resume"]
-  wk["<b>Agent worker</b><br/>team harness or Codex CLI<br/>browser only via gateway<br/>model via key broker (isolated paths)"]
+  wk["<b>Agent worker</b><br/>team harness or Codex CLI<br/>browser only via gateway<br/>model spend capped"]
   vf["<b>Independent verifier</b><br/>replays in a fresh browser<br/>runs oracles and assertions"]
   gate["<b>Signed gate</b><br/>publishes reproduced only<br/>rejected claims stay out"]
   rp["<b>Verified report</b><br/>expected vs observed<br/>screenshots, replay steps"]
@@ -91,7 +91,7 @@ for claim in result.findings:                 # each names one property and its 
         record_unresolved(claim, verdict.reason)
 ```
 
-Every model call goes through the broker, which reserves before it sends:
+Every model call is reserved in the ledger before it is sent:
 
 ```python
 hold = ledger.reserve(job, worst_case_cost(request))   # refused if a cap would be passed
