@@ -3780,6 +3780,20 @@ The changes:
 
 **Human review.** None yet.
 
+## Round 4 W3 — Report evidence window (2026-12-07)
+
+**Red.** The first run had three fixture errors from treating the test-plan string as a control list. Corrected the fixture before changing runtime code. `python -m pytest -q --basetemp=/tmp/q43red tests/harnesses/test_evidence_tools.py tests/control_plane/test_journey_broker.py -k 'cited_action_schema or no_model_call or each_journey_sends or assertion_credit_the_broker' --tb=no`, using the frozen project interpreter, then gave 19 expected failures. All 12 `test_cited_action_schema_matches_the_loop` cases, `test_no_model_call_is_sent_without_an_available_tool`, and each journey of `test_each_journey_sends_its_plan_and_offers_only_its_own_controls` and `test_on_assertion_credit_the_broker_offers_the_journeys_properties` failed because the old tool list exposed reports too early, including on a turn with no eligible action or report.
+
+**Decision.** The in-process harness and trusted attempt broker expose report tools only after a control activation has eligible evidence. The schema uses the first activation and latest observation as bounds and enumerates eligible evidence IDs, including discontinuous sets. Descriptions list those IDs. The runtime checks still reject a scripted or malformed call that bypasses the schema. When no action or report is allowed, the path returns the existing exhaustion code before reserving another model call. Codex CLI keeps the static MCP schema because its gateway does not advertise tool-list changes and builds the list once.
+
+**Green.** The first broad run found four browser-fixture assertions and one scripted assertion that assumed a report was visible immediately. Updated the owned tests to check the opening and later turns. `uv run --no-sync pytest -q --basetemp=/tmp/q43focus tests/harnesses/test_evidence_tools.py tests/harnesses/test_property_offers.py tests/harnesses/test_team_agent.py tests/harnesses/test_report_schema.py tests/harnesses/test_live_properties.py tests/control_plane/test_journey_broker.py tests/harnesses/test_codex_cli.py --tb=short` passed 213 tests. Ruff, formatting and mypy passed.
+
+**Mutation.** Advertising evidence-free observations in a disposable source copy failed all 12 `test_cited_action_schema_matches_the_loop` cases.
+
+**Shared integration check.** `uv run --no-sync pytest -q --basetemp=/tmp/q43int tests/integration/test_isolated_model_eval.py::test_a_sandboxed_cart_assertion_is_replayed_and_verified --tb=short -rs` reached a completed and verified Cart result before failing the last assertion. That assertion expects `report_assertion` on the first request, before any evidence exists. The handoff leaves integration tests with Elad. Ask Elad to check the assertion on the final request and check that the first request contains only browser tools.
+
+**Dependency and review.** W3 branches from `main`. Land W2 first, merge updated `main` into W3, and run the combined checks. Elad’s review is pending.
+
 ## Study 4: the pilot's reliability gate stopped the study (2026-12-06)
 
 **Commands.** The frozen pilot command, from a fresh clone of `a00579f`, with the host otherwise idle.

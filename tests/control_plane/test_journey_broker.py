@@ -158,7 +158,7 @@ async def test_each_journey_sends_its_plan_and_offers_only_its_own_controls(tmp_
     (payload,) = sent
     assert payload["input"][0] == {"role": "user", "content": TEST_PLANS[journey]}
     tools = {tool["name"]: tool for tool in payload["tools"]}
-    assert set(tools) == {"report", "observe", "activate"}  # no assertion tool in the study
+    assert set(tools) == {"observe", "activate"}  # no action with eligible evidence yet
     assert tools["activate"]["parameters"]["properties"]["control"]["enum"] == list(
         SHOP_CONTROLS[journey]
     )
@@ -428,14 +428,23 @@ def _assert(prop, evidence=1, **operands):
 
 @pytest.mark.parametrize("journey", ["login", "search", "cart"])
 async def test_on_assertion_credit_the_broker_offers_the_journeys_properties(tmp_path, journey):
+    control = next(iter(SHOP_CONTROLS[journey]))
     async with journey_broker(
-        tmp_path, journey, [("observe", {})], credit_basis="replay_assertion"
+        tmp_path,
+        journey,
+        [("activate", {"control": control}), ("observe", {})],
+        credit_basis="replay_assertion",
     ) as (endpoint, _, _, _, _, sent, _):
-        assert (await send(endpoint))["result"]["name"] == "observe"
-    (payload,) = sent
+        assert (await send(endpoint))["result"]["name"] == "activate"
+        assert "result" in await send(endpoint, seq=2, op="activate", control=control)
+        assert (await send(endpoint, seq=3))["result"]["name"] == "observe"
+    before, payload = sent
+    assert {tool["name"] for tool in before["tools"]} == {"observe", "activate"}
     tools = {tool["name"]: tool for tool in payload["tools"]}
     assert set(tools) == {"report", "report_assertion", "observe", "activate"}
     offered = tools["report_assertion"]["parameters"]["properties"]["property"]["enum"]
+    evidence = tools["report_assertion"]["parameters"]["properties"]["evidence_action"]
+    assert evidence == {"type": "integer", "minimum": 1, "maximum": 1, "enum": [1]}
     assert offered == [offer.name for offer in property_offers(journey)]
     for offer in property_offers(journey):
         assert offer.says in tools["report_assertion"]["description"]

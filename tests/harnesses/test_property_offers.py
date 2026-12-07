@@ -290,7 +290,7 @@ async def test_with_no_properties_offered_a_bug_still_goes_through_the_plain_rep
     assert harness.assertion_properties == ()
     result = await harness.run(assignment)
     assert (result.outcome, result.assertion) == ("bug_candidate", None)
-    assert [t["function"]["name"] for t in model.tools[0]] == ["report", "observe", "activate"]
+    assert [t["function"]["name"] for t in model.tools[0]] == ["observe", "activate"]
 
 
 @pytest.mark.parametrize(
