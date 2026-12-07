@@ -43,7 +43,14 @@ from src.control_plane.isolated_team import IsolatedEvaluationWorker
 from src.control_plane.models import Job, JobRequest, Journey, State
 from src.control_plane.process_worker import ProcessWorker
 from src.control_plane.store import Store
-from src.evaluation.runner import Executor, Prepare, WorkerAssignment, WorkerReceipt
+from src.evaluation.runner import (
+    DEFAULT_WORKER_LEASE_SECONDS,
+    Executor,
+    Prepare,
+    WorkerAssignment,
+    WorkerReceipt,
+    check_worker_lease_seconds,
+)
 from src.harnesses.live_openai import LiveOpenAIModel
 from src.harnesses.live_shop import TENANT
 from src.verification.gate import Gate
@@ -179,11 +186,13 @@ def model_shop(
     log: list[JourneyRecord],
     credit_basis: CreditBasis = "journey_oracle",
     watch: SpendCapWatch | None = None,
+    worker_lease_seconds: float = DEFAULT_WORKER_LEASE_SECONDS,
 ) -> Prepare:
     """`credit_basis` "replay_assertion" verifies each finding's own public assertion
     (`benchmark.shop.assertions`) instead of every oracle of its journey."""
     if run_cap_microusd <= 0:
         raise ValueError("invalid_run_cap")
+    check_worker_lease_seconds(worker_lease_seconds)
     # An isolated broker offering no properties could earn nothing on replay_assertion, and
     # one offering them would be scored on the other basis. Either way, refuse.
     if isinstance(worker, Isolated) and worker.credit_basis != credit_basis:
@@ -206,6 +215,7 @@ def model_shop(
                     log,
                     credit_basis,
                     watch if watch is not None else SpendCapWatch(),
+                    worker_lease_seconds=worker_lease_seconds,
                 )
 
         yield execute
@@ -223,6 +233,8 @@ async def _run(
     log: list[JourneyRecord],
     credit_basis: CreditBasis,
     watch: SpendCapWatch,
+    *,
+    worker_lease_seconds: float,
 ) -> WorkerReceipt:
     ledger = BudgetLedger(str(ledger_path))
     shop = create_shop(frozenset(scenario.defects))
@@ -263,7 +275,16 @@ async def _run(
             # With nothing left, a cap of one micro-USD lets the ledger refuse the first call.
             cap = max(1, min(left, run_cap))
             job = await _journey(
-                store, worker, journey, target, artifacts, str(ledger_path), cap, run_cap, reset
+                store,
+                worker,
+                journey,
+                target,
+                artifacts,
+                str(ledger_path),
+                cap,
+                run_cap,
+                reset,
+                worker_lease_seconds=worker_lease_seconds,
             )
             account = Account(TENANT, job.id, f"live-{run_cap}")
             usage = ledger.job_usage(account)
@@ -322,6 +343,8 @@ async def _run(
         cost_microusd=settled,
         uncertain_microusd=uncertain,
     )
+    if any(job.error_code == "lease_expired" for job in jobs):
+        return replace(receipt, outcome="infrastructure_failure")
     if completed:
         return receipt
     timed_out = any(job.state == State.TIMED_OUT for job in jobs)
@@ -338,12 +361,14 @@ async def _journey(
     cap: int,
     run_cap: int,
     reset: Callable[[], Awaitable[None]],
+    *,
+    worker_lease_seconds: float,
 ) -> Job:
     await reset()
     job = store.create(
         JobRequest(target_url=target, authorized=True, journey=journey, timeout_seconds=JOB_SECONDS)
     )
-    plane = ControlPlane(store)
+    plane = ControlPlane(store, lease_seconds=worker_lease_seconds)
     plane.register(
         worker.build(store, target, artifacts, ledger, cap, run_cap)
         if isinstance(worker, Isolated)

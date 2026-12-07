@@ -48,7 +48,8 @@ RUNS = {
 
 def script(controls: list[str], report: dict) -> list[tuple[str, dict]]:
     steps = [("activate", {"control": control}) for control in controls]
-    return [*steps, ("report_assertion", {"evidence_action": len(controls), **report})]
+    claim = {key: value for key, value in report.items() if value is not None}
+    return [*steps, ("report_assertion", {"evidence_action": len(controls), "claim": claim})]
 
 
 async def run_and_verify(tmp_path, journey, defects, calls, **factory):
@@ -100,8 +101,10 @@ async def test_a_scripted_run_commits_to_one_property_and_the_verifier_reproduce
     )
     assert completed.state == State.COMPLETED, completed
     # The model was offered this journey's properties, and only those.
-    tools = {tool["name"]: tool for tool in sent[0]["payload"]["tools"]}
-    offered = tools["report_assertion"]["parameters"]["properties"]["property"]["enum"]
+    assert {tool["name"] for tool in sent[0]["payload"]["tools"]} == {"observe", "activate"}
+    tools = {tool["name"]: tool for tool in sent[-1]["payload"]["tools"]}
+    variants = tools["report_assertion"]["parameters"]["properties"]["claim"]["anyOf"]
+    offered = [branch["properties"]["property"]["enum"][0] for branch in variants]
     assert offered == sorted(SHOP_ASSERTIONS.properties(journey))
     assert tools["report"]["parameters"]["properties"]["outcome"]["enum"] == ["passed"]
     assert all("demo-password" not in request["body"] for request in sent)

@@ -244,8 +244,21 @@ class AttemptBroker:
             raise HarnessError("cost_budget_exhausted")
         self.turn += 1
         tools = model_tools(
-            self.controls, self.journey.assertions, actions_open=self._actions_open()
+            self.controls,
+            self.journey.assertions,
+            actions_open=self._actions_open(),
+            observations=self.observations,
+            first_activation=next(
+                (index for index, step in enumerate(self.steps, 1) if step.startswith("Activate ")),
+                None,
+            ),
         )
+        if not tools:
+            raise HarnessError(
+                "action_budget_exhausted"
+                if len(self.steps) >= self.max_actions
+                else "model_turn_budget_exhausted"
+            )
         async with asyncio.timeout(self.call_timeout):
             reply = await self.model.call(SYSTEM, self.history, tools)
         self.spent += pricing.charge(reply.input_tokens, reply.output_tokens)
