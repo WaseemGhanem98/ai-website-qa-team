@@ -1460,7 +1460,12 @@ def _figures(job_id: str, number: int, finding: dict[str, Any]) -> str:
             else f"{who} screenshot"
         )
         src = f"/jobs/{escape(job_id)}/findings/{number}/evidence/{index}"
-        hint = '<p class="hint">Open the screenshot to inspect it at full size.</p>' if lead else ""
+        hint = (
+            '<p class="hint">Top left of the page, at full size. '
+            "Select it to open the whole screenshot.</p>"
+            if lead
+            else ""
+        )
         # The caption goes first, so it cannot read as the heading of the next screenshot.
         figures.append(
             f'<figure class="{"lead" if lead else "thumb"}">'

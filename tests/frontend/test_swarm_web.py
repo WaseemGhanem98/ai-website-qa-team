@@ -9,12 +9,12 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from frontend.web.app import create_web
+from frontend.web.app import _swarm_card, create_web
 from frontend.web.client import ControlPlaneClient
 from frontend.web.users import User, UserStore
 from src.api.app import create_app
 from tests.conftest import benchmark_server
-from tests.frontend.test_web import ALICE, BOB, csrf, login
+from tests.frontend.test_web import ALICE, BOB, _timed_job, csrf, login
 
 SHOP = "http://127.0.0.1:8011"
 ALL = ("login", "search", "cart")
@@ -306,3 +306,21 @@ def test_odd_ids_from_the_api_still_leave_the_real_jobs_visible(tmp_path, monkey
             assert "&lt;b&gt;not-a-batch&lt;/b&gt;" in response.text
             assert "<b>not-a-batch</b>" not in response.text
             assert "Jobs page" in response.text
+
+
+@pytest.mark.parametrize(
+    ("result", "shows_usage"),
+    [
+        ({"cost_microusd": 12_500, "input_tokens": 4200, "output_tokens": 150}, True),
+        ({"outcome": "passed"}, False),
+    ],
+)
+def test_swarm_card_shows_usage_only_when_the_result_records_it(result, shows_usage):
+    job = _timed_job("a" * 32, "COMPLETED") | {"result": result}
+    card = _swarm_card(job, {"verified": []}, "COMPLETED", 2.0).html
+    assert ('class="swarm-usage"' in card) is shows_usage
+    if shows_usage:
+        assert "<dt>Settled cost</dt><dd>$0.0125</dd>" in card
+        assert "<dt>Tokens in / out</dt><dd>4,200 / 150</dd>" in card
+    else:
+        assert "Settled cost" not in card and "Tokens in / out" not in card

@@ -3952,3 +3952,21 @@ capture used a seeded loopback shop. Deep Scan used mocked OpenAI transport and 
 Chromium. Ruff lint, Ruff formatting, mypy and the diff check passed.
 
 **Human review.** None yet for the redesign.
+
+**Elad's review on PR #149.** Preserve the natural-size, cropped evidence preview so that
+Cart values stay legible on a phone. Apply it to the new Deep Scan preview as well. Add a
+Swarm regression for metered results and legacy results without usage. Lead evidence now
+uses a bounded frame at the captured scale, with a link to the complete image. Thumbnails
+still fit their own frames.
+
+**Review red.** `uv run --no-sync pytest -q tests/frontend/test_web_layout.py::test_lead_screenshot_is_cropped_not_shrunk_and_dark_mode_applies
+tests/frontend/test_premium_ui.py tests/frontend/test_swarm_web.py::test_swarm_card_shows_usage_only_when_the_result_records_it
+--tb=short` reproduced two failures. The original 1280 px Solo evidence displayed at
+683 px. Deep Scan replay sizing failed at all three viewport widths. Both Swarm usage cases
+passed.
+
+**Review green.** `uv run --no-sync pytest -q tests/frontend/test_web_layout.py
+tests/frontend/test_premium_ui.py tests/frontend/test_swarm_web.py
+tests/frontend/test_web_outcome.py --tb=short` passed all 39 tests after the fix. Recaptured
+the screenshots with the readable evidence frames. Ruff, formatting, mypy and diff checks
+passed.

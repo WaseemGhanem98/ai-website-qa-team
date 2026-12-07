@@ -257,8 +257,10 @@ figure { min-width: 0; margin: 0; }
 figcaption { color: var(--muted); font-size: .81rem; font-weight: 610; margin-bottom: .3rem; }
 .lead { grid-column: 1 / -1; }
 .lead a, .thumb a, .scan-preview a { display: block; width: fit-content; max-width: 100%; border: 1px solid var(--line); border-radius: var(--r-control); background: #fff; }
-.lead img, .thumb img, .scan-preview img { border-radius: var(--r-control); width: auto; max-height: 24rem; object-fit: contain; }
-.thumb img { max-height: 10rem; }
+/* Keep top-left evidence legible at the captured scale. The link opens the whole image. */
+.lead a, .scan-preview a { width: auto; max-height: 22rem; overflow: hidden; }
+.lead img, .scan-preview img { max-width: none; }
+.thumb img { max-height: 10rem; border-radius: var(--r-control); }
 .hint, .aside { color: var(--muted); font-size: .82rem; margin: .45rem 0; }
 .claims li { margin: .65rem 0; }
 details { margin: var(--space-3) 0; padding: .65rem .85rem; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--paper); min-width: 0; }

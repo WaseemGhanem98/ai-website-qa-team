@@ -220,10 +220,24 @@ async def test_premium_workspace_at_three_viewports(tmp_path):
                                 problems.append(
                                     f"{viewport}: agent attribution does not link to finding"
                                 )
-                            if not await page.get_by_role(
-                                "img", name="Replay evidence", exact=False
-                            ).count():
+                            preview = page.get_by_role("img", name="Replay evidence", exact=False)
+                            if not await preview.count():
                                 problems.append(f"{viewport}: missing replay preview")
+                            else:
+                                await preview.evaluate("image => image.decode()")
+                                natural, shown, frame_width, overflow = await preview.evaluate(
+                                    """image => [image.naturalWidth, image.clientWidth,
+                                    image.parentElement.clientWidth,
+                                    getComputedStyle(image.parentElement).overflow]"""
+                                )
+                                if shown != natural or overflow != "hidden":
+                                    problems.append(
+                                        f"{viewport}: replay evidence is not cropped at native size"
+                                    )
+                                if viewport == "mobile" and frame_width >= natural:
+                                    problems.append(
+                                        "mobile replay: evidence frame is wider than the viewport"
+                                    )
                     await page.close()
                 await browser.close()
     assert not problems, problems

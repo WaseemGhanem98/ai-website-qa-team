@@ -98,7 +98,7 @@ async def test_pages_fit_a_phone_without_sideways_scrolling(tmp_path, path):
     assert width <= 375, f"{path} is {width}px wide on a 375px phone"
 
 
-async def test_lead_screenshot_fits_frame_and_dark_mode_applies(tmp_path):
+async def test_lead_screenshot_is_cropped_not_shrunk_and_dark_mode_applies(tmp_path):
     jobs, reports, users = _stack(tmp_path)
     with benchmark_server(app=_fake_jobs_api(jobs, reports)) as api_url:
         web = create_web(users=users, api_url=api_url, target_url=api_url, artifacts=tmp_path)
@@ -112,9 +112,7 @@ async def test_lead_screenshot_fits_frame_and_dark_mode_applies(tmp_path):
                     await light.goto(f"{address}/jobs/{JOB}")
                     lead = light.locator("figure.lead img")
                     await lead.wait_for()
-                    natural, shown, shown_height = await lead.evaluate(
-                        "i => [i.naturalWidth, i.clientWidth, i.clientHeight]"
-                    )
+                    natural, shown = await lead.evaluate("i => [i.naturalWidth, i.clientWidth]")
                     link = light.locator("figure.lead a")
                     box = await link.bounding_box()
                     assert await link.get_attribute("href") == await lead.get_attribute("src")
@@ -132,9 +130,8 @@ async def test_lead_screenshot_fits_frame_and_dark_mode_applies(tmp_path):
                     dark_ink = await dark.evaluate("getComputedStyle(document.body).color")
                 finally:
                     await browser.close()
-    assert natural == _PNG_SIZE[0] and 0 < shown < natural
-    assert abs(shown / shown_height - _PNG_SIZE[0] / _PNG_SIZE[1]) < 0.02
-    assert box is not None and box["width"] >= shown and box["height"] >= shown_height
+    assert natural == _PNG_SIZE[0] and shown == natural
+    assert box is not None and box["width"] < natural
     assert light_bg != dark_bg
     assert _luminance(dark_bg) < 0.1 < 0.8 < _luminance(dark_ink)
 

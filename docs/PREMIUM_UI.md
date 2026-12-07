@@ -14,8 +14,9 @@ passed before this branch started.
   order. The operator's configured capabilities determine which modes are available.
 - History keeps the data table at wider widths and stacks labeled cells on phones. Job links,
   the Deep Scan history, logout, and operator navigation retain their existing destinations.
-- Reports prioritize the outcome and independently verified evidence. Screenshot previews
-  fit their frames and link to the original image. Reproduction steps, raw detector output,
+- Reports prioritize the outcome and independently verified evidence. Lead screenshots show
+  the upper-left area at its original size so values stay legible. Each links to the full
+  image. Reproduction steps, raw detector output,
   rejected or unresolved claims, and run context open on demand.
 - Deep Scan agent cards associate verified findings with the reporting agent and link to the
   replay. Swarm cards show usage when its job records supply it. Solo comparisons retain the
@@ -59,3 +60,5 @@ QA_UI_SCREEN_DIR=/tmp/qa-ui-after uv run pytest -q tests/frontend/test_premium_u
 The final focused run passed **203 tests** across the frontend, browser startup, the documented
 Solo quickstart, Deep Scan and Swarm, and model-error diagnostics. Ruff lint, Ruff formatting,
 mypy, and the diff check also passed locally. Full repository CI runs on the review branch.
+Elad's review led to a further **39 passing tests** covering native-size evidence previews,
+Swarm usage and the responsive suite. The preview links continue to open the whole image.

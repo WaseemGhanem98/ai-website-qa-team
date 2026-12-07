@@ -179,7 +179,8 @@ def _findings(scan_id: str, summary: dict[str, Any]) -> str:
                 preview = (
                     '<figure class="scan-preview"><figcaption>Independent replay</figcaption>'
                     f'<a href="{ref}"><img src="{ref}" loading="lazy" '
-                    f'alt="Replay evidence for {escape(title)}"></a></figure>'
+                    f'alt="Replay evidence for {escape(title)}"></a>'
+                    '<p class="hint">Top left at full size. Open to see the whole replay.</p></figure>'
                 )
             steps = "".join(
                 f"<li>{escape(step)}</li>" for step in source["finding"].get("steps", [])
