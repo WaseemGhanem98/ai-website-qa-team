@@ -3970,3 +3970,13 @@ tests/frontend/test_premium_ui.py tests/frontend/test_swarm_web.py
 tests/frontend/test_web_outcome.py --tb=short` passed all 39 tests after the fix. Recaptured
 the screenshots with the readable evidence frames. Ruff, formatting, mypy and diff checks
 passed.
+
+## 2026-12-07 — Boundary-of-trust card brought up to date
+
+**Specification.** Elad asked to fix `docs/BOUNDARY_OF_TRUST.md` after closing issue #11. The card still called the live broker and restricted provider egress "pending", described the #35, #36 and #38 protections as unmerged, and said joint review was pending.
+
+**Change.** Documentation only. The card now separates the isolated live paths (evaluation per ADR-013, Codex CLI, Deep Scan: bubblewrap worker with no key or network, key and ledger in the supervisor's broker) from the local web app's AI mode, whose worker still reads the key with unrestricted egress. It cites the 2026-12-04 usage reconciliation and says the #35/#36/#38 protections reached `main` through #40, #42 and #44. Each claim was checked against `docs/DECISIONS.md` (ADR-013), `docs/CODEX_CLI_HARNESS.md`, `docs/ARCHITECTURE.md`, `docs/USAGE_RECONCILIATION.md`, `docs/REPOSITORY_CONSOLIDATION.md` and the code (`src/browser/gateway.py`, `scripts/run_web.py`, `frontend/web/app.py`).
+
+**Tests.** None: no behaviour changed.
+
+**Human review.** Elad requested the change; none yet of the text.
