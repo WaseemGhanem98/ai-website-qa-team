@@ -77,14 +77,14 @@ uv run python -m scripts.run_web --api http://127.0.0.1:8000 --operators /absolu
 
 ## Swarm
 
-When the runner offers Login, Search and Cart (shop mode), the New job form has a second submit,
-**Run all three (Swarm)**, that posts the same form, CSRF token and authorization box to
-`POST /swarm`. The web tier calls the API's `POST /batches`, which enqueues one non-retryable job
+On the benchmark shop, choose **Swarm** in the mode picker or use **Run all three (Swarm)**
+on the standard form. Both submit the authorization and CSRF token through the Swarm launch
+handler. The web tier calls the API's `POST /batches`, which enqueues one non-retryable job
 per journey under one batch id (`ControlPlane.submit_specialists`). It records the batch and its
 three jobs for the user's tenant in one transaction (`batches` table in the web database, created
 on startup, so an older `web.sqlite3` keeps loading), then redirects to `/swarm/{batch_id}`.
-That page shows three cards, Sentinel (Login), Scout (Search) and Mercury (Cart), each with the
-job's state, its verdict and a link to the job page. It refreshes every 2 seconds while any job is
+That page shows the Authentication Agent (Login), Search Agent (Search) and Commerce Agent
+(Cart). Each card links to the job, shows its state and displays the Independent Verifier's result. It refreshes every 2 seconds while any job is
 active or verifying. **Cancel all** posts to `/swarm/{batch_id}/cancel`, which cancels each active
 job through the API's job cancel. Another tenant's Swarm answers 404, as a job does, and a
 logged-out client is sent to the login page. The jobs run at the same time only if the API has
@@ -103,9 +103,8 @@ batch id it records the batch and shows its page with the jobs it could record. 
 id it answers 502, names that id (escaped), and points to the Jobs page, where each job can be
 opened and cancelled.
 
-What it is not: the specialists share no context (no Solo or Atlas), each job gets its own report
-with no combined or deduplicated one, there is no spend fence for a Swarm as a whole, and Cancel all
-is the existing per-job cancel with no new mid-call process cancellation. Those are the larger handoff in PR #136.
+The specialists use separate contexts and each job gets its own report. Swarm uses the existing
+per-job budgets and total AI run cap. Cancel all uses the existing per-job cancel route.
 
 ## Not done
 

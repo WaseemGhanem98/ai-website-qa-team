@@ -9,11 +9,12 @@ from uuid import uuid4
 
 from src.control_plane.attempts import Batch, TaskRecord
 from src.control_plane.budget import Account, BudgetLedger
+from src.control_plane.deep_scan_roles import LEGACY_PERSPECTIVES, PERSPECTIVES, Perspective
 from src.control_plane.models import JobRequest, State
 from src.control_plane.store import Store
 from src.reporting.report import REJECTED_REASONS, describe_action
 
-AGENTS = ("Atlas", "Orion", "Nova")
+_PERSPECTIVE_VERSIONS = {0: LEGACY_PERSPECTIVES, 1: PERSPECTIVES}
 
 
 class DeepScanStore(Store):
@@ -22,8 +23,15 @@ class DeepScanStore(Store):
     def __init__(self, path: str):
         super().__init__(path)
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("""CREATE TABLE IF NOT EXISTS deep_scans (
-                       id TEXT PRIMARY KEY, tenant TEXT NOT NULL, cap INTEGER NOT NULL)""")
+                       id TEXT PRIMARY KEY, tenant TEXT NOT NULL, cap INTEGER NOT NULL,
+                       perspective_version INTEGER NOT NULL DEFAULT 0)""")
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(deep_scans)")}
+            if "perspective_version" not in columns:
+                db.execute(
+                    "ALTER TABLE deep_scans ADD COLUMN perspective_version INTEGER NOT NULL DEFAULT 0"
+                )
 
     def launch(self, tenant: str, request: JobRequest, *, cap: int) -> Batch:
         batch_id = uuid4().hex
@@ -38,8 +46,8 @@ class DeepScanStore(Store):
             ).fetchone()
             if busy is not None:
                 raise ValueError("scan_already_active")
-            db.execute("INSERT INTO deep_scans VALUES (?,?,?)", (batch_id, tenant, cap))
-            for _ in AGENTS:
+            db.execute("INSERT INTO deep_scans VALUES (?,?,?,1)", (batch_id, tenant, cap))
+            for _ in PERSPECTIVES:
                 self._insert(db, request, False, batch_id)
         return self.collect(batch_id)
 
@@ -61,17 +69,26 @@ class DeepScanStore(Store):
             raise KeyError(scan_id)
         return self.collect(scan_id)
 
-    def agent_for(self, job_id: str) -> str:
+    def perspectives_for(self, scan_id: str) -> tuple[Perspective, ...]:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT perspective_version FROM deep_scans WHERE id=?", (scan_id,)
+            ).fetchone()
+        if row is None:
+            raise KeyError(scan_id)
+        return _PERSPECTIVE_VERSIONS[row["perspective_version"]]
+
+    def agent_for(self, job_id: str) -> Perspective:
         with self.connect() as db:
             row = db.execute(
                 """SELECT (SELECT COUNT(*) FROM jobs a WHERE a.batch_id=b.batch_id
-                                  AND a.rowid<b.rowid) AS position
+                                  AND a.rowid<b.rowid) AS position, s.perspective_version
                    FROM jobs b JOIN deep_scans s ON b.batch_id=s.id WHERE b.id=?""",
                 (job_id,),
             ).fetchone()
         if row is None:
             raise KeyError(job_id)
-        return AGENTS[row["position"]]
+        return _PERSPECTIVE_VERSIONS[row["perspective_version"]][row["position"]]
 
     def budget_for(self, job_id: str) -> tuple[Account, int]:
         with self.connect() as db:
@@ -168,7 +185,7 @@ def activity(root: Path, task: TaskRecord) -> list[dict[str, Any]]:
 
 
 def agent_record(
-    name: str, task: TaskRecord, ledger: BudgetLedger, account: Account, root: Path
+    perspective: Perspective, task: TaskRecord, ledger: BudgetLedger, account: Account, root: Path
 ) -> dict[str, Any]:
     attempt = task.attempts[-1] if task.attempts else None
     stopping = bool(
@@ -183,7 +200,7 @@ def agent_record(
             attempt.stopped_at if task.job.state == State.CANCELLED else attempt.finished_at
         )
     return {
-        "name": name,
+        **perspective.identity(),
         "id": task.job.id,
         "state": task.job.state,
         "error_code": task.job.error_code,

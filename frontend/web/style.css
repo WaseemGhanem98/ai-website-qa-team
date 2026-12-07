@@ -364,8 +364,8 @@ details ul { font: .85rem var(--mono); padding-left: 1.2rem; }
 .run-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; }
 .run-modes .mode-card { align-items: flex-start; margin: 0; }
 .run-modes .mode-card small { line-height: 1.4; }
-.run-fleet, .deep-limit, .swarm-limit { display: none; }
-.run-launch:has([value="deep-scan"]:checked) .run-fleet,
+.run-fleet, .run-swarm, .deep-limit, .swarm-limit { display: none; }
+.run-launch:has([value="deep-scan"]:checked) .run-fleet { display: block; }
 .run-launch:has([value="deep-scan"]:checked) .deep-limit,
 .run-launch:has([value="swarm"]:checked) .swarm-limit { display: inline; }
 .run-launch:has([value="swarm"]:checked) .run-journey,
@@ -387,7 +387,15 @@ details ul { font: .85rem var(--mono); padding-left: 1.2rem; }
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-.run-fleet p { display: inline; margin-inline-start: .65rem; }
+.run-roles {
+  list-style: none; display: flex; flex-wrap: wrap; gap: .45rem 1.25rem;
+  margin: .6rem 0 0; padding: 0;
+}
+.run-roles strong, .run-roles small { display: block; }
+.run-roles small { color: var(--muted); }
+.run-roles.run-swarm { display: none; }
+.run-launch:has([value="swarm"]:checked) .run-swarm { display: flex; }
+.scan-role { margin: .16rem 0 0; font-size: .83rem; }
 .scan-header { display: flex; align-items: flex-start; justify-content: space-between; gap: .8rem; }
 .scan-header h2, .scan-agent h3, .scan-finding h3 { margin: 0; }
 .scan-status { font-size: .84rem; margin-block: .25rem .75rem; color: var(--muted); }

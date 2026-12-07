@@ -15,7 +15,8 @@ from benchmark.shop.oracles import SHOP_ORACLES
 from src.browser.gateway import Scope
 from src.control_plane.attempts import Batch
 from src.control_plane.budget import BudgetLedger
-from src.control_plane.deep_scan import AGENTS, DeepScanStore, agent_record, consolidate
+from src.control_plane.deep_scan import DeepScanStore, agent_record, consolidate
+from src.control_plane.deep_scan_roles import PERSPECTIVES
 from src.control_plane.deep_scan_worker import DeepScanWorker
 from src.control_plane.engine import ControlPlane
 from src.control_plane.isolated_team import detector_sandbox_available
@@ -64,8 +65,8 @@ class DeepScans:
         self.ledger = BudgetLedger(self.store.path)
         self.ledger.configure_total_cap(config.total_cap)
         self.reports = ReportStore(self.store.path)
-        self.plane = ControlPlane(self.store, concurrency=len(AGENTS))
-        for lane in range(1, len(AGENTS) + 1):
+        self.plane = ControlPlane(self.store, concurrency=len(PERSPECTIVES))
+        for lane in range(1, len(PERSPECTIVES) + 1):
             self.plane.register(
                 DeepScanWorker(
                     f"deep-scan-{lane}",
@@ -107,7 +108,8 @@ class DeepScans:
         return {
             "model": self.config.model.label,
             "target": self.origin,
-            "fleet_size": len(AGENTS),
+            "fleet_size": len(PERSPECTIVES),
+            "agents": [perspective.identity() for perspective in PERSPECTIVES],
             "scan_cap": self.config.scan_cap,
             "total_cap": self.config.total_cap,
             "available": bool(
@@ -122,10 +124,12 @@ class DeepScans:
         agents = []
         reports = []
         verifying = False
-        for name, task in zip(AGENTS, scan.tasks, strict=True):
+        perspectives = self.store.perspectives_for(scan.id)
+        for perspective, task in zip(perspectives, scan.tasks, strict=True):
+            name = perspective.name
             job = task.job
             record = agent_record(
-                name, task, self.ledger, self.store.budget_for(job.id)[0], self.root
+                perspective, task, self.ledger, self.store.budget_for(job.id)[0], self.root
             )
             if job.state == State.COMPLETED:
                 report = self.reports.get(job.id, job.attempt)

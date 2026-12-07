@@ -32,9 +32,9 @@ for a parallel smoke run. Provision any account for that run using the same dire
 ./start.sh --seed-cart --concurrency 3
 ```
 
-On the New job page, tick the authorization box and press **Run all three (Swarm)**. It starts
-three separate jobs at once: Sentinel (Login), Scout (Search) and Mercury (Cart). The Swarm page
-shows one card per job with its state and verified result, refreshes itself while any job is
+On the launch page, confirm authorization and choose **Swarm**. The standard launch form
+offers **Run all three (Swarm)**. The Authentication Agent tests Login, the Search Agent tests
+Search, and the Commerce Agent tests Cart. The Swarm page shows one card per job with its state and verified result, refreshes itself while any job is
 running, and has a **Cancel all** button. `--concurrency` takes 1 to 3 and defaults to 1, which
 runs the three jobs one after another. The Swarm runs on the benchmark shop only. With
 `--ai-model`, a Swarm makes three paid checks, each under the per-check cap.
@@ -60,10 +60,12 @@ Oscar mode runs the Search and Cart journeys. Search types queries into the sear
 
 ## Deep Scan one journey with three agents
 
-Deep Scan uses Atlas, Orion and Nova to investigate the same Login, Search or Cart journey.
-Each runs with its own sandboxed detector, browser session and OpenAI conversation. Arbiter
-independently replays every candidate and consolidates verified duplicates while retaining each
-agent's evidence. Solo checks one journey with one agent. Swarm covers three different journeys.
+Deep Scan assigns the same Login, Search or Cart journey to three agents. **Explorer**
+prioritizes functional testing of the standard flow, **Challenger** tests edge cases and recovery,
+and **Inspector** checks consistency across equivalent inputs, navigation, or session changes.
+Each chooses its own actions with a separate sandboxed detector, browser session and OpenAI
+conversation. The **Independent Verifier** replays every candidate, and the report groups
+verified duplicates while retaining each agent's evidence.
 
 After approval for OpenAI gpt-5.4-mini and the intended spending limits, launch on a Linux host
 that supports the existing bubblewrap detector sandbox and sandboxed Chromium. Supply both

@@ -80,8 +80,10 @@ ownership on reads and cancellation. The legacy dispatcher and Swarm's distinct-
 continue on the original queue.
 
 A separate product database holds scan jobs, attempt leases, budget reservations and reports.
-The runtime admits one three-agent detection batch at a time. Atlas, Orion and Nova each run in
-a bubblewrap detector with a per-attempt broker socket. The trusted supervisor owns the
+The runtime admits one three-agent detection batch at a time. Explorer, Challenger and Inspector
+each run in a bubblewrap detector with a per-attempt broker socket. Their product-only objectives
+give them different priorities on the same journey. The supervisor stores the perspective version
+at launch, and earlier scans keep neutral labels in history. The trusted supervisor owns the
 OpenAI credential and creates a fresh model history and sandboxed Chromium session per attempt.
 The benchmark's sign-in and cart state are cookie-scoped. Verification also starts a fresh
 browser context and avoids the benchmark-wide admin reset. Five and seven require capacity,
@@ -93,7 +95,7 @@ all Deep Scans in that database. In-flight and uncertain charges consume budget 
 reconciled. Cancelling a scan fences all pending and running jobs in one transaction, then
 interrupts the active workers. Their earlier charges and uncertainty remain visible.
 
-Arbiter uses the existing replay-assertion verifier and signed gate on each candidate. The
+The Independent Verifier uses assertion replay and a signed gate on each candidate. The
 consolidation key uses the verified journey and oracle, assertion property and operands, and
 the expected and observed replay values. Every reporting agent retains its own detector and
 verifier evidence references. One replay-confirmed candidate is sufficient for a finding.

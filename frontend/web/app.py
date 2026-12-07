@@ -308,7 +308,14 @@ def create_web(
         if scan_config:
             return page(
                 "New check",
-                launch(_csrf(session), choices, scan_config, ai_job_cap, ai_total_cap),
+                launch(
+                    _csrf(session),
+                    choices,
+                    scan_config,
+                    ai_job_cap,
+                    ai_total_cap,
+                    tuple(_SPECIALISTS[journey] for journey in _SWARM),
+                ),
                 session,
             )
         body = (
@@ -1179,16 +1186,18 @@ _JOURNEYS = {
 }
 # A Swarm runs one specialist per journey, at once, each its own job.
 _SWARM = ("login", "search", "cart")
-_SPECIALISTS = {"login": "Sentinel", "search": "Scout", "cart": "Mercury"}
+_SPECIALISTS = {
+    "login": "Authentication Agent",
+    "search": "Search Agent",
+    "cart": "Commerce Agent",
+}
 _SWARM_BUTTON = (
     '<button type="submit" formaction="/swarm" formnovalidate>Run all three (Swarm)</button>'
-    '<p class="muted">The Swarm starts Sentinel (Login), Scout (Search) and Mercury (Cart) '
-    "at once, as three separate jobs.</p>"
+    '<p class="muted">Swarm covers '
+    + ", ".join(f"{_SPECIALISTS[journey]} ({journey.title()})" for journey in _SWARM)
+    + " in three separate jobs.</p>"
 )
-_SWARM_PURPOSE = (
-    "Three specialists, each running one journey as its own job. Each card is checked by the "
-    "independent verifier on its own; there is no combined report."
-)
+_SWARM_PURPOSE = "Three specialists each run one journey. The Independent Verifier checks each report separately."
 _SEVERITIES = ("critical", "high", "medium", "low")
 # The summary's outcome, named in words so colour is never the only signal.
 _OUTCOMES = {

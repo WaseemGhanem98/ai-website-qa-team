@@ -3887,3 +3887,34 @@ recorded AI Solo runs on the same target and journey. Product validation used th
 OpenAI Responses integration with mocked provider traffic and real browser operations.
 
 **Human review.** None yet.
+
+## Deep Scan responsibilities and product labels
+
+**Human direction.** Use Authentication Agent, Search Agent and Commerce Agent in Swarm.
+Use Independent Verifier for replay verification. Give Explorer, Challenger and Inspector
+substantive functional, edge-case and consistency objectives on the same selected journey.
+Keep the instructions in the Deep Scan product path and request joint review before merging.
+
+**Changes.** The product defines separate priorities for each role across Login, Search and
+Cart. Each agent keeps the same authorized controls and assertion offers for its assigned
+journey and decides its own actions. The scan database records the perspective version at
+launch. Reports from the earlier version use neutral tester labels. The launch screen and
+dashboard display the roles published by the control plane. Updated the Swarm labels in both
+launch forms and its results cards. The academic prompts, plans, results and evaluation code
+were outside the change.
+
+**Red and green.** `uv run --no-sync pytest -q tests/control_plane/test_deep_scan.py -k
+'historical or role_objectives'` initially failed the historical scan test and all three
+journey objective cases. The old runtime returned the previous names and generic prompts.
+`uv run --no-sync pytest -q tests/frontend/test_swarm_web.py -k
+'new_job_form or starts_three_owned'` initially failed both old-name assertions. The
+44-test targeted regression run passed after implementation, including the frozen
+test-plan checks, Swarm launch and result labels, and the Deep Scan comparison.
+
+**Browser evidence.** The Cart integration captured distinct objectives on the OpenAI
+wire format and exercised distinct tool paths with Chromium, bubblewrap and a mocked
+provider. All workers overlapped and used separate carts. Verification, attribution,
+failure reporting and cancellation passed. Inspected the Deep Scan and Swarm launches
+and the Deep Scan report at 390 and 1280 px. No paid API calls occurred.
+
+**Human review.** Joint review requested in PR #148. No review or merge occurred in this turn.

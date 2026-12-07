@@ -34,6 +34,7 @@ def test_deep_scan_compares_only_same_tenant_ai_solo_on_same_journey(tmp_path, m
             "agents": [
                 {
                     "name": name,
+                    "responsibility": responsibility,
                     "state": "COMPLETED",
                     "started_at": 5.0,
                     "finished_at": 8.0,
@@ -47,7 +48,11 @@ def test_deep_scan_compares_only_same_tenant_ai_solo_on_same_journey(tmp_path, m
                         "uncertain_microusd": 0,
                     },
                 }
-                for name in ("Atlas", "Orion", "Nova")
+                for name, responsibility in (
+                    ("Explorer", "Functional Testing"),
+                    ("Challenger", "Edge Case Testing"),
+                    ("Inspector", "Consistency Testing"),
+                )
             ],
             "pending": False,
             "model": "OpenAI gpt-5.4-mini",

@@ -26,7 +26,14 @@ def launch(
     config: dict[str, Any],
     solo_cap: int,
     solo_total_cap: int,
+    specialists: tuple[str, ...],
 ) -> str:
+    agents = "".join(
+        f"<li><strong>{escape(agent['name'])}</strong>"
+        f"<small>{escape(agent['responsibility'])}</small></li>"
+        for agent in config["agents"]
+    )
+    swarm = "".join(f"<li>{escape(name)}</li>" for name in specialists)
     return (
         '<form method="post" action="/jobs" class="card stack run-launch">'
         f'{csrf}<fieldset class="run-modes"><legend>Execution mode</legend>'
@@ -37,7 +44,8 @@ def launch(
         + f'<fieldset class="choices run-journey"><legend>Journey</legend>{choices}</fieldset>'
         + '<fieldset class="run-fleet"><legend>Fleet size</legend>'
         '<select name="fleet_size" aria-label="Fleet size"><option value="3">3 agents</option>'
-        '</select><p class="muted">Atlas, Orion and Nova</p></fieldset>'
+        f'</select><ul class="run-roles">{agents}</ul></fieldset>'
+        f'<ul class="run-roles run-swarm" aria-label="Swarm agents">{swarm}</ul>'
         '<section class="run-settings" aria-label="Run settings"><dl>'
         f"<div><dt>Model</dt><dd>{escape(config['model'])}</dd></div>"
         f"<div><dt>Authorized target</dt><dd><code>{escape(config['target'])}</code></dd></div>"
@@ -87,11 +95,14 @@ def _agent(agent: dict[str, Any]) -> str:
         if actions
         else ""
     )
+    responsibility = agent.get("responsibility")
+    role = f'<p class="scan-role muted">{escape(responsibility)}</p>' if responsibility else ""
     error = agent["error_code"]
     reason = f'<p class="muted">{escape(explain(error) or error)}</p>' if error else ""
     return (
         '<article class="card scan-agent">'
-        f'<h3>{escape(agent["name"])}</h3><p class="scan-status" data-state="{state.lower()}">{status}</p>'
+        f"<h3>{escape(agent['name'])}</h3>{role}"
+        f'<p class="scan-status" data-state="{state.lower()}">{status}</p>'
         f"{reason}<dl><div><dt>Detection time</dt><dd>"
         f"{_duration(agent['started_at'], agent['finished_at'])}</dd></div>"
         f"<div><dt>Tokens in / out</dt><dd>{usage['input_tokens']:,} / "
@@ -208,6 +219,7 @@ def dashboard(
         '<section class="scan-section"><h2>Agents</h2><div class="scan-agents">'
         + "".join(_agent(agent) for agent in agents)
         + '</div></section><section class="card scan-section"><h2>Verified findings</h2>'
+        '<p class="muted">The Independent Verifier replays each reported claim.</p>'
         + _findings(scan_id, summary)
         + _claims(summary["rejected"], "Rejected claims")
         + _claims(summary["unresolved"], "Unresolved claims")

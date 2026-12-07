@@ -64,6 +64,9 @@ def test_the_new_job_form_offers_the_swarm_with_the_same_token_and_consent(tmp_p
         assert form, page
         assert 'formaction="/swarm"' in form.group(0)
         assert "Run all three (Swarm)" in form.group(0)
+        assert "Authentication Agent" in form.group(0)
+        assert "Search Agent" in form.group(0)
+        assert "Commerce Agent" in form.group(0)
         assert form.group(0).count('name="csrf"') == 1
         assert form.group(0).count('name="authorized"') == 1
 
@@ -86,12 +89,16 @@ def test_a_swarm_starts_three_owned_jobs_and_shows_one_card_each(tmp_path):
         html = page.text
         assert '<meta http-equiv="refresh" content="2">' in html
         cards = re.findall(
-            r'<article class="card swarm-card">.*?<h2>(\w+)</h2>.*?'
+            r'<article class="card swarm-card">.*?<h2>([^<]+)</h2>.*?'
             r'href="/jobs/([0-9a-f]{32})"',
             html,
             re.S,
         )
-        assert [name for name, _ in cards] == ["Sentinel", "Scout", "Mercury"]
+        assert [name for name, _ in cards] == [
+            "Authentication Agent",
+            "Search Agent",
+            "Commerce Agent",
+        ]
         assert "Login" in html and "Search" in html and "Cart" in html
         jobs = {job for _, job in cards}
         assert jobs == set(api_jobs(db))

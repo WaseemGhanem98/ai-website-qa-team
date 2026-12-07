@@ -23,6 +23,12 @@ from tests.frontend.test_web import ALICE, BOB, csrf, login
 
 TOKEN = "test-web-authority-" + "z" * 40
 HEADERS = {"Authorization": f"Bearer {TOKEN}", "X-QA-Tenant": ALICE[2]}
+ROLES = {
+    "Explorer": ("Functional Testing", "add an item", ()),
+    "Challenger": ("Edge Case Testing", "empty cart and invalid quantities", ("open_cart",)),
+    "Inspector": ("Consistency Testing", "across navigation", ("find_notebook",)),
+}
+SWARM_AGENTS = ("Authentication Agent", "Search Agent", "Commerce Agent")
 
 
 @pytest.mark.parametrize("scenario", ["success", "failure", "cancel"])
@@ -34,17 +40,21 @@ def test_deep_scan_through_web_with_independent_cart_sessions(tmp_path, scenario
     failure = scenario == "failure"
     first_calls = set()
     inputs = {}
-    steps = ("find_ceramic_mug", "add_ceramic_mug", "set_mug_quantity_two")
+    common_steps = ("find_ceramic_mug", "add_ceramic_mug", "set_mug_quantity_two")
 
     async def respond(request):
         payload = json.loads(request.content)
         history = payload["input"]
-        name = next(name for name in ("Atlas", "Orion", "Nova") if name in history[0]["content"])
+        objective = history[0]["content"]
+        name = next(name for name in ROLES if name in objective)
+        responsibility, priority, prefix = ROLES[name]
+        assert responsibility in objective and priority in objective
+        assert "cart journey" in objective
+        assert all(other not in json.dumps(history) for other in set(ROLES) - {name})
+        assert all(other[1] not in objective for other in ROLES.values() if other[1] != priority)
         assert payload["store"] is False and "previous_response_id" not in payload
         assert request.url == "https://api.openai.com/v1/responses"
-        assert all(
-            other not in json.dumps(history) for other in {"Atlas", "Orion", "Nova"} - {name}
-        )
+        steps = prefix + common_steps
         index = (len(history) - 1) // 2
         if not index:
             first_calls.add(name)
@@ -57,7 +67,7 @@ def test_deep_scan_through_web_with_independent_cart_sessions(tmp_path, scenario
         else:
             observation = json.loads(history[-1]["output"])["untrusted_observation"]
             inputs[name].append(observation)
-            if failure and name == "Nova" and index == 2:
+            if failure and name == "Inspector" and index == 3:
                 return httpx.Response(503)
         if index < len(steps):
             tool, arguments = "activate", {"control": steps[index]}
@@ -68,7 +78,7 @@ def test_deep_scan_through_web_with_independent_cart_sessions(tmp_path, scenario
                     "property": "cart.line_quantity_total",
                     "item": "Ceramic Mug",
                     "quantity": 2,
-                    "evidence_action": 3,
+                    "evidence_action": len(steps),
                 },
             )
         return httpx.Response(
@@ -189,7 +199,9 @@ def test_deep_scan_through_web_with_independent_cart_sessions(tmp_path, scenario
                     assert time.monotonic() < with_timeout, scan
                     time.sleep(0.15)
                 agents = scan["agents"]
-                assert [agent["name"] for agent in agents] == ["Atlas", "Orion", "Nova"]
+                assert {a["name"]: a["responsibility"] for a in agents} == {
+                    name: role[0] for name, role in ROLES.items()
+                }
                 assert max(a["started_at"] for a in agents) < min(a["finished_at"] for a in agents)
                 assert scan["journey"] == "cart"
                 if cancel:
@@ -199,22 +211,31 @@ def test_deep_scan_through_web_with_independent_cart_sessions(tmp_path, scenario
                     batch = stored.read(ALICE[2], scan["id"])
                     assert all(task.attempts[0].stopped_at is not None for task in batch.tasks)
                     return
-                expected_nova = "FAILED" if failure else "COMPLETED"
-                assert [a["state"] for a in agents] == ["COMPLETED", "COMPLETED", expected_nova], (
-                    agents
-                )
+                expected_inspector = "FAILED" if failure else "COMPLETED"
+                assert [a["state"] for a in agents] == [
+                    "COMPLETED",
+                    "COMPLETED",
+                    expected_inspector,
+                ], agents
                 assert agents[2]["error_code"] == ("provider_unavailable" if failure else None)
                 assert all(
                     any("Items: 0" in seen for seen in history) for history in inputs.values()
                 ), inputs
-                assert all("Items: 1" in history[1] for history in inputs.values()), inputs
+                assert all(
+                    "Items: 1" in history[len(ROLES[name][2]) + 1]
+                    for name, history in inputs.items()
+                ), inputs
+                first_actions = {a["actions"][0]["description"] for a in agents}
+                assert len(first_actions) == 3
                 assert all(a["actions"] for a in agents), agents
                 assert sum(a["usage"]["settled_microusd"] for a in agents) > 0
                 assert scan["summary"]["duplicate_count"] == (1 if failure else 2), scan
                 (finding,) = scan["summary"]["verified"]
-                expected_sources = ["Atlas", "Orion"] if failure else ["Atlas", "Orion", "Nova"]
+                expected_sources = list(ROLES)[:2] if failure else list(ROLES)
                 assert [s["agent"] for s in finding["sources"]] == expected_sources
-                assert "Verified findings" in alice.get(location).text
+                report_html = alice.get(location).text
+                assert "Verified findings" in report_html
+                assert "Independent Verifier" in report_html
                 agent_job = finding["sources"][0]["job_id"]
                 evidence = f"{location}/evidence/{agent_job}/f1"
                 assert alice.get(evidence).headers["content-type"] == "image/png"
@@ -244,9 +265,15 @@ def capture(web, output, location=None):
                 assert not page.locator('[name="fleet_size"]').is_visible()
                 page.locator('[value="swarm"]').check()
                 assert not page.locator('[value="cart"]').is_visible()
+                for name in SWARM_AGENTS:
+                    assert page.get_by_text(name, exact=True).is_visible()
+                page.screenshot(path=f"{output}/swarm-{width}.png", full_page=True)
                 page.locator('[value="deep-scan"]').check()
                 page.locator('[value="cart"]').check()
                 assert page.locator('[name="fleet_size"]').is_visible()
+                for name, (responsibility, _, _) in ROLES.items():
+                    assert page.get_by_text(name, exact=True).is_visible()
+                    assert page.get_by_text(responsibility, exact=True).is_visible()
                 assert page.evaluate("document.documentElement.scrollWidth") == width
                 page.screenshot(path=f"{output}/launch-{width}.png", full_page=True)
                 if width == 390:

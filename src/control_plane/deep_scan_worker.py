@@ -19,12 +19,6 @@ from src.harnesses.budgeted_model import BudgetedModel
 from src.harnesses.live_openai import LiveOpenAIModel
 from src.harnesses.live_shop import property_offers
 
-_PERSPECTIVES = {
-    "Atlas": "Start with the journey's core functionality.",
-    "Orion": "Pay particular attention to whether state stays consistent across controls.",
-    "Nova": "Consider boundary cases available through the controls.",
-}
-
 
 class DeepScanWorker(_IsolatedWorker):
     detector_label: DetectorLabel | None = "AI model: OpenAI gpt-5.4-mini"
@@ -51,10 +45,7 @@ class DeepScanWorker(_IsolatedWorker):
         journey = task.request.journey
         return IsolatedJourney(
             journey,
-            f"You are {agent}, independently testing the {journey} journey. {_PERSPECTIVES[agent]} "
-            "Choose authorized controls and compare browser observations with the public "
-            "properties. If you observe a contradiction, report the exact assertion and cite "
-            "its evidence action. Use a pass only for behavior you actually checked.",
+            agent.objective(journey),
             tuple(SHOP_CONTROLS[journey]),
             property_offers(journey),
             max_turns=16,
