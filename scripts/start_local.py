@@ -5,6 +5,7 @@ import asyncio
 import fcntl
 import importlib.util
 import os
+import secrets
 import shutil
 import signal
 import socket
@@ -88,6 +89,16 @@ def _args(argv: Sequence[str]) -> argparse.Namespace:
     ai.add_argument("--ai-key-file", type=Path, default=Path("var/openai-api-key"))
     ai.add_argument("--ai-job-cap-usd", type=Decimal, default=Decimal("0.50"))
     ai.add_argument("--ai-total-cap-usd", type=Decimal, default=Decimal("5.00"))
+    ai.add_argument(
+        "--deep-scan-cap-usd",
+        type=Decimal,
+        help="explicit shared spending limit for one three-agent Deep Scan",
+    )
+    ai.add_argument(
+        "--deep-scan-total-cap-usd",
+        type=Decimal,
+        help="explicit spending limit across all Deep Scans in this state directory",
+    )
     args = parser.parse_args(argv)
     if args.site == "oscar" and args.seed_cart:
         parser.error("--seed-cart only applies to the benchmark shop; Oscar is run unchanged")
@@ -99,6 +110,23 @@ def _args(argv: Sequence[str]) -> argparse.Namespace:
             "AI spending caps must be between $0.01 and $20.00, and the per-check cap may "
             "not exceed the total"
         )
+    scan_cap, scan_total = args.deep_scan_cap_usd, args.deep_scan_total_cap_usd
+    if scan_cap is not None or scan_total is not None:
+        from src.harnesses.live_openai import LiveOpenAIModel
+
+        minimum = Decimal(3 * LiveOpenAIModel.pricing.reservation) / 1_000_000
+        if (
+            not args.ai_model
+            or scan_cap is None
+            or scan_total is None
+            or not scan_cap.is_finite()
+            or not scan_total.is_finite()
+            or not minimum <= scan_cap <= scan_total <= Decimal("20")
+        ):
+            parser.error(
+                "Deep Scan requires --ai-model and explicit shared and total caps, "
+                f"with ${minimum} <= shared cap <= total cap <= $20.00"
+            )
     ports = [getattr(args, f"{name}_port") for name in _PORTS]
     if len(set(ports)) != len(ports) or not all(1 <= port <= 65535 for port in ports):
         parser.error("API, shop, admin and web ports must be distinct and between 1 and 65535")
@@ -169,6 +197,11 @@ def _mode(args: argparse.Namespace) -> str:
             mode += (
                 f"; a Swarm run makes three paid checks, {args.concurrency} at a time, "
                 f"each under the ${args.ai_job_cap_usd:.2f} per-check cap"
+            )
+        if args.deep_scan_cap_usd is not None:
+            mode += (
+                f"; Deep Scan shares ${args.deep_scan_cap_usd:.6f} across three agents "
+                f"and has a separate ${args.deep_scan_total_cap_usd:.6f} total"
             )
         return mode
     mode = "scripted offline" if args.site == "shop" else "scripted, local Django Oscar shop"
@@ -317,6 +350,13 @@ def _supervise(args: argparse.Namespace, stopping: Callable[[], bool]) -> None:
     children: list[Child] = []
     ports = {name: getattr(args, f"{name}_port") for name in _PORTS}
     env = _service_env(args, state, ports)
+    deep_env = {}
+    if args.deep_scan_cap_usd is not None:
+        deep_env = {
+            "QA_DEEP_SCAN_TOKEN": secrets.token_urlsafe(32),
+            "QA_DEEP_SCAN_CAP_MICROUSD": _microusd(args.deep_scan_cap_usd),
+            "QA_DEEP_SCAN_TOTAL_CAP_MICROUSD": _microusd(args.deep_scan_total_cap_usd),
+        }
     logs = state / "logs"
     with ExitStack() as stack:
         lock = stack.enter_context((state / ".startup.lock").open("a"))
@@ -361,7 +401,8 @@ def _supervise(args: argparse.Namespace, stopping: Callable[[], bool]) -> None:
                     command.extend(
                         ["--api", _origin(ports["api"]), "--db", str(state / "web.sqlite3")]
                     )
-                children.append(_spawn(name, command, env, logs, sockets))
+                service_env = env | deep_env if name in {"api", "web"} else env
+                children.append(_spawn(name, command, service_env, logs, sockets))
         services = children[1:]
         pending = health
         deadline = time.monotonic() + 20

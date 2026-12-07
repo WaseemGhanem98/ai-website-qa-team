@@ -32,9 +32,9 @@ for a parallel smoke run. Provision any account for that run using the same dire
 ./start.sh --seed-cart --concurrency 3
 ```
 
-On the New job page, tick the authorization box and press **Run all three (Swarm)**. It starts
-three separate jobs at once: Sentinel (Login), Scout (Search) and Mercury (Cart). The Swarm page
-shows one card per job with its state and verified result, refreshes itself while any job is
+On the launch page, confirm authorization and choose **Swarm**. The standard launch form
+offers **Run all three (Swarm)**. The Authentication Agent tests Login, the Search Agent tests
+Search, and the Commerce Agent tests Cart. The Swarm page shows one card per job with its state and verified result, refreshes itself while any job is
 running, and has a **Cancel all** button. `--concurrency` takes 1 to 3 and defaults to 1, which
 runs the three jobs one after another. The Swarm runs on the benchmark shop only. With
 `--ai-model`, a Swarm makes three paid checks, each under the per-check cap.
@@ -57,6 +57,33 @@ uv run python -m scripts.setup_oscar
 ```
 
 Oscar mode runs the Search and Cart journeys. Search types queries into the search box in Oscar's page header. There is no Login journey for Oscar: it would need Oscar's `/accounts/` pages, which the scope denies. Its controls, checks and oracles in `benchmark/oscar/` were written for Oscar's pages, so this is still a scripted, site-specific run, not arbitrary-URL support. Nothing in Oscar is changed to plant a defect, so the expected result is "No problem confirmed". A finding here would be a real Oscar bug, or a false alarm by the tool.
+
+## Deep Scan one journey with three agents
+
+Deep Scan assigns the same Login, Search or Cart journey to three agents. **Explorer**
+prioritizes functional testing of the standard flow, **Challenger** tests edge cases and recovery,
+and **Inspector** checks consistency across equivalent inputs, navigation, or session changes.
+Each chooses its own actions with a separate sandboxed detector, browser session and OpenAI
+conversation. The **Independent Verifier** replays every candidate, and the report groups
+verified duplicates while retaining each agent's evidence.
+
+After approval for OpenAI gpt-5.4-mini and the intended spending limits, launch on a Linux host
+that supports the existing bubblewrap detector sandbox and sandboxed Chromium. Supply both
+Deep Scan limits explicitly alongside the normal [AI setup](#run-with-an-ai-model-paid-opt-in).
+
+```bash
+./start.sh --ai-model --concurrency 3 \
+  --deep-scan-cap-usd APPROVED_SCAN_CAP --deep-scan-total-cap-usd APPROVED_DEEP_SCAN_TOTAL
+```
+
+On **New check**, select **Deep Scan**, pick a journey and launch the three-agent fleet. The
+shared cap includes outstanding provider holds. The Deep Scan total persists across launches
+and restarts using the same state directory. Solo and Swarm use their existing AI limits.
+Results show settled costs and outstanding holds separately. The Jobs page links to past scans.
+
+The dashboard compares same-target, same-journey AI Solo runs launched through this version with
+Deep Scan. These are informal comparisons. A controlled comparison requires equivalent scenarios,
+model versions and verification rules, repeated trials, and equal total budgets.
 
 ## Run with an AI model (paid, opt-in)
 

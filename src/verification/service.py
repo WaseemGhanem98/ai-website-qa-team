@@ -69,13 +69,22 @@ class ReportStore:
 
 
 class VerificationService:
-    def __init__(self, *, reports: ReportStore, verifier: Verifier, gate: Gate, artifacts: Path):
+    def __init__(
+        self,
+        *,
+        reports: ReportStore,
+        verifier: Verifier,
+        gate: Gate,
+        artifacts: Path,
+        include_assertion_identity: bool = False,
+    ):
         if verifier.credit_basis != gate.credit_basis:
             raise ValueError("credit_basis_mismatch")
         self.reports = reports
         self.verifier = verifier
         self.gate = gate
         self.artifacts = artifacts.resolve()
+        self.include_assertion_identity = include_assertion_identity
 
     async def run_once(self) -> int:
         pending = self.reports.pending()
@@ -115,6 +124,10 @@ class VerificationService:
             report = build_report(outcome, detector_artifacts=self.artifacts).model_dump(
                 mode="json"
             )
+            if self.include_assertion_identity:
+                for row, verified in zip(report["verified"], outcome.verified, strict=True):
+                    assertion = verified.verdict.assertion
+                    row["assertion"] = assertion.model_dump(mode="json") if assertion else None
             report["attempt"] = attempt
             report["invalid_findings"] = invalid
             self.reports.save(job_id, attempt, report)

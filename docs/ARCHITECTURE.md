@@ -71,6 +71,36 @@ The shop verifier runs beside the dispatcher and independently checks candidates
 
 The isolated mock comparison has an additional Linux namespace boundary and a leased, mock-only broker. The fake executable is a separate demonstration fixture. Live runs so far: the two model studies on gpt-5.4-mini ([MODEL_EVALUATION.md](MODEL_EVALUATION.md), [MODEL_EVALUATION_WIDE.md](MODEL_EVALUATION_WIDE.md)) and ten Codex CLI runs ([CODEX_CLI_HARNESS.md](CODEX_CLI_HARNESS.md)), each on Elad's approval of provider, model and budget. See [boundary of trust](BOUNDARY_OF_TRUST.md) and [first-model readiness](FIRST_MODEL_LAUNCH_READINESS.md).
 
+## Deep Scan product runtime
+
+Deep Scan is a separately enabled loopback mode. The signed-in web tier uses a server-only bearer
+credential and sends the authenticated user's tenant. The API stores that tenant with the scan
+when it atomically queues the three copies of the selected journey. The scan's routes check that
+ownership on reads and cancellation. The legacy dispatcher and Swarm's distinct-journey policy
+continue on the original queue.
+
+A separate product database holds scan jobs, attempt leases, budget reservations and reports.
+The runtime admits one three-agent detection batch at a time. Explorer, Challenger and Inspector
+each run in a bubblewrap detector with a per-attempt broker socket. Their product-only objectives
+give them different priorities on the same journey. The supervisor stores the perspective version
+at launch, and earlier scans keep neutral labels in history. The trusted supervisor owns the
+OpenAI credential and creates a fresh model history and sandboxed Chromium session per attempt.
+The benchmark's sign-in and cart state are cookie-scoped. Verification also starts a fresh
+browser context and avoids the benchmark-wide admin reset. Five and seven require capacity,
+isolation and budget validation before they can be offered.
+
+The broker reserves before provider I/O in the same SQLite database as the attempt lease. The
+reservation transaction checks the shared scan cap and a separate operator-configured cap across
+all Deep Scans in that database. In-flight and uncertain charges consume budget until settled or
+reconciled. Cancelling a scan fences all pending and running jobs in one transaction, then
+interrupts the active workers. Their earlier charges and uncertainty remain visible.
+
+The Independent Verifier uses assertion replay and a signed gate on each candidate. The
+consolidation key uses the verified journey and oracle, assertion property and operands, and
+the expected and observed replay values. Every reporting agent retains its own detector and
+verifier evidence references. One replay-confirmed candidate is sufficient for a finding.
+The product database and artifacts belong in a separate state directory from any study run.
+
 ## Worker contract
 
 `src/harnesses/base.py` defines async `start(task: Job) -> Result`, `status(job_id) -> str`, `cancel(job_id) -> None`, `resume(job_id) -> None`, and stable `name`. Generic in-process workers remain supported with cooperative cancellation. The process adapter invokes the same contract inside a supervised child and escalates cancellation to OS signals. SQLite is authoritative for job/attempt status. Process-local status is advisory.

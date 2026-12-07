@@ -106,6 +106,37 @@ class BudgetLedger:
                 "WHERE provider_request_sha256 IS NOT NULL"
             )
 
+    def configure_total_cap(self, cap: int) -> None:
+        """Persist the operator ceiling for a dedicated ledger, across tenants and runs."""
+        nonnegative(cap)
+        with transaction(self.path) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS budget_total_cap (
+                       singleton INTEGER PRIMARY KEY CHECK(singleton=1), cap INTEGER NOT NULL)""")
+            db.execute(
+                "INSERT INTO budget_total_cap VALUES (1,?) "
+                "ON CONFLICT(singleton) DO UPDATE SET cap=excluded.cap",
+                (cap,),
+            )
+
+    @staticmethod
+    def _check_total_cap(db: sqlite3.Connection, amount: int) -> None:
+        if (
+            db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='budget_total_cap'"
+            ).fetchone()
+            is None
+        ):
+            return
+        cap = db.execute("SELECT cap FROM budget_total_cap WHERE singleton=1").fetchone()
+        rows = db.execute("SELECT actual,held FROM budget_reservations WHERE state!='released'")
+        used = 0
+        for actual, held in rows:
+            if actual is not None and actual > held:
+                raise BudgetError("budget_accounting_anomaly")
+            used += held if actual is None else actual
+        if cap is None or used + amount > cap[0]:
+            raise BudgetError("total_budget_insufficient")
+
     def configure(self, account: Account, *, job_cap: int, run_cap: int | None = None) -> None:
         nonnegative(job_cap)
         if (account.run is None) != (run_cap is None):
@@ -185,6 +216,7 @@ class BudgetLedger:
                 scope = approval.policy.scope(account, attempt, rates, max_input, max_output)
                 approval.authorize(db, scope, now)
             self._check_anomaly(db, account)
+            self._check_total_cap(db, amount)
             key = uuid4().hex
             db.execute(
                 """INSERT INTO budget_reservations(

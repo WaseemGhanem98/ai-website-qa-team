@@ -30,6 +30,7 @@ from starlette.responses import Response
 
 from benchmark.shop.controls import SHOP_CONTROLS, Control
 from frontend.web.client import ApiError, ControlPlaneClient
+from frontend.web.deep_scan import dashboard, launch, money
 from frontend.web.job_errors import explain
 from frontend.web.operators import valid_token
 from frontend.web.users import LoginLimits, Session, UserStore
@@ -81,11 +82,16 @@ def create_web(
     controls: Mapping[str, Mapping[str, Control]] = SHOP_CONTROLS,
     site_name: str = "Offline benchmark",
     detector: Detector = "scripted",
+    deep_scan_token: str | None = None,
+    ai_job_cap: int = 500_000,
+    ai_total_cap: int = 5_000_000,
 ) -> FastAPI:
     api = ControlPlaneClient(api_url)
     operators = _operator_tokens(operator_tokens or {})
     if operators and not api.loopback:
         raise ValueError("operator_api_not_loopback")
+    if deep_scan_token and (not valid_token(deep_scan_token) or not api.loopback):
+        raise ValueError("invalid_deep_scan_web_configuration")
     root = artifacts.resolve()
     # The API's shop verifier writes under <artifacts>/verification (src/api/app.py).
     verifier_root = (verification_artifacts or artifacts / "verification").resolve()
@@ -213,6 +219,15 @@ def create_web(
         report = await api.report(job_id) if job["state"] == "COMPLETED" else None
         return job, report
 
+    async def deep(
+        session: Session, path: str, method: str = "GET", body: dict[str, Any] | None = None
+    ) -> Any:
+        if deep_scan_token is None:
+            raise ApiError(404)
+        return await api.deep_scan(
+            method, path, tenant=session.user.tenant, token=deep_scan_token, body=body
+        )
+
     @app.get("/jobs")
     async def jobs(request: Request) -> Response:
         session = current(request)
@@ -245,22 +260,64 @@ def create_web(
             'operator\'s test site.</p><a class="button" href="/jobs/new">Start your first check</a>'
             "</div>"
         )
-        return page("Jobs", f'<p class="purpose">{_PURPOSE}</p>' + table, session)
+        history = ""
+        if deep_scan_token:
+            try:
+                scans = await deep(session, "")
+                links = "".join(
+                    f'<li><a href="/deep-scans/{escape(scan)}">Deep Scan {escape(scan[:12])}</a></li>'
+                    for scan in scans
+                )
+                if links:
+                    history = f'<section class="card scan-section"><h2>Deep Scans</h2><ul>{links}</ul></section>'
+            except ApiError:
+                history = '<p class="muted">Deep Scan history is unavailable.</p>'
+        return page("Jobs", f'<p class="purpose">{_PURPOSE}</p>' + table + history, session)
 
     swarm_offered = all(journey in journeys for journey in _SWARM)
 
     @app.get("/jobs/new")
-    def new_job(request: Request) -> Response:
+    async def new_job(request: Request) -> Response:
         session = current(request)
         if session is None:
             return to_login()
-        only = " checked" if len(journeys) == 1 else ""
+        scan_config = None
+        if deep_scan_token and swarm_offered:
+            try:
+                config = await deep(session, "/config")
+                if config["available"] and config["target"] == target_url:
+                    scan_config = config
+            except ApiError:
+                pass
+        descriptions = (
+            {
+                "login": "Sign-in and account access",
+                "search": "Catalogue and query behavior",
+                "cart": "Items, quantities and totals",
+            }
+            if scan_config
+            else _JOURNEYS
+        )
         choices = "".join(
-            f'<label class="choice"><input type="radio" name="journey" value="{escape(j)}"{only} '
+            f'<label class="choice"><input type="radio" name="journey" value="{escape(j)}"'
+            f"{' checked' if (scan_config or len(journeys) == 1) and j == journeys[0] else ''} "
             f"required><span><strong>{escape(j.title())}</strong>"
-            f"<small>{escape(_JOURNEYS.get(j, 'Runs the ' + j + ' journey.'))}</small></span></label>"
+            f"<small>{escape(descriptions.get(j, 'Runs the ' + j + ' journey.'))}</small></span></label>"
             for j in journeys
         )
+        if scan_config:
+            return page(
+                "New check",
+                launch(
+                    _csrf(session),
+                    choices,
+                    scan_config,
+                    ai_job_cap,
+                    ai_total_cap,
+                    tuple(_SPECIALISTS[journey] for journey in _SWARM),
+                ),
+                session,
+            )
         body = (
             '<form method="post" action="/jobs" class="card stack">'
             f"{_csrf(session)}"
@@ -285,10 +342,42 @@ def create_web(
             return page(
                 "Forbidden", "<p>Your form expired. Reload and try again.</p>", session, status=403
             )
+        mode = form.get("mode", "solo")
+        if mode == "swarm" and form.get("authorized") == "yes":
+            return await create_swarm(request)
         journey = form.get("journey", "")
         if form.get("authorized") != "yes" or journey not in journeys:
             body = '<p class="err" role="alert">Confirm authorization and pick a journey.</p>'
             return page("New job", body, session, status=422)
+        if mode == "deep-scan":
+            if form.get("fleet_size") != "3":
+                return page(
+                    "New check", "<p>Choose the three-agent fleet.</p>", session, status=422
+                )
+            try:
+                scan = await deep(
+                    session,
+                    "",
+                    "POST",
+                    {
+                        "target_url": target_url,
+                        "journey": journey,
+                        "authorized": True,
+                        "fleet_size": 3,
+                    },
+                )
+            except ApiError as error:
+                if error.status == 409:
+                    return page(
+                        "Deep Scan busy",
+                        "<p>Another Deep Scan is in progress.</p>",
+                        session,
+                        status=409,
+                    )
+                return unavailable(session, error)
+            return RedirectResponse(f"/deep-scans/{scan['id']}", status_code=303)
+        if mode != "solo":
+            return page("New check", "<p>Choose an execution mode.</p>", session, status=422)
         try:
             # The target never comes from the form. A model takes several seconds a turn.
             timeout = _AI_JOB_SECONDS if detector == "ai-model" else None
@@ -297,7 +386,7 @@ def create_web(
             return page(
                 "Unavailable", "<p>The control plane refused the job.</p>", session, status=502
             )
-        users.record_job(job["id"], session.user)
+        users.record_job(job["id"], session.user, ai_model=detector == "ai-model")
         return RedirectResponse(f"/jobs/{job['id']}", status_code=303)
 
     @app.post("/swarm")
@@ -414,6 +503,97 @@ def create_web(
         except ApiError as error:
             return unavailable(session, error)
         return RedirectResponse(f"/swarm/{batch_id}", status_code=303)
+
+    @app.get("/deep-scans/{scan_id}")
+    async def scan_page(request: Request, scan_id: str) -> Response:
+        session = current(request)
+        if session is None:
+            return to_login()
+        if not _JOB.fullmatch(scan_id):
+            return not_found(session)
+        try:
+            scan = await deep(session, f"/{scan_id}")
+        except ApiError as error:
+            return unavailable(session, error)
+        comparisons = []
+        solo = None
+        selected = request.query_params.get("solo", "")
+        candidates = users.ai_solo_jobs_for(session.user) if not scan["pending"] else []
+        for job_id in candidates:
+            try:
+                job = await api.get(job_id)
+                result = job.get("result") or {}
+                if (
+                    job["request"]["journey"] != scan["journey"]
+                    or job["request"]["target_url"] != scan["target"]
+                ):
+                    continue
+                comparisons.append(job_id)
+                selected = selected or job_id
+                if job_id == selected:
+                    report = await api.report(job_id) if job["state"] == "COMPLETED" else None
+                    elapsed = _detector_seconds(job)
+                    solo = {
+                        "Agents": 1,
+                        "Verified findings": len(report["verified"])
+                        if report and "verified" in report
+                        else "—",
+                        "Duplicate findings": 0 if report and "verified" in report else "—",
+                        "Detection time": f"{elapsed:.1f} s" if elapsed is not None else "—",
+                        "Settled cost": money(result["cost_microusd"])
+                        if "cost_microusd" in result
+                        else "—",
+                        "Completed": int(job["state"] == "COMPLETED"),
+                        "Failed": int(job["state"] in {"FAILED", "TIMED_OUT"}),
+                    }
+            except ApiError:
+                continue
+        return page(
+            "Deep Scan",
+            dashboard(scan, _csrf(session), solo, comparisons, selected=selected),
+            session,
+            refresh=scan["pending"],
+            eyebrow=f"Run {scan_id[:12]}",
+        )
+
+    @app.post("/deep-scans/{scan_id}/cancel")
+    async def scan_cancel(request: Request, scan_id: str) -> Response:
+        session = current(request)
+        if session is None:
+            return to_login()
+        if not _JOB.fullmatch(scan_id):
+            return not_found(session)
+        if not csrf_ok(session, await _form(request)):
+            return page("Forbidden", "<p>Your form expired.</p>", session, status=403)
+        try:
+            await deep(session, f"/{scan_id}/cancel", "POST")
+        except ApiError as error:
+            return unavailable(session, error)
+        return RedirectResponse(f"/deep-scans/{scan_id}", status_code=303)
+
+    @app.get("/deep-scans/{scan_id}/evidence/{job_id}/{finding_id}")
+    async def scan_evidence(
+        request: Request, scan_id: str, job_id: str, finding_id: str
+    ) -> Response:
+        session = current(request)
+        if session is None or not _JOB.fullmatch(scan_id) or not _JOB.fullmatch(job_id):
+            return not_found(session)
+        try:
+            scan = await deep(session, f"/{scan_id}")
+        except ApiError as error:
+            return unavailable(session, error)
+        for group in scan["summary"]["verified"]:
+            for source in group["sources"]:
+                finding = source["finding"]
+                if source["job_id"] == job_id and finding["finding_id"] == finding_id:
+                    for who, ref in _evidence(finding):
+                        if who == "Verifier":
+                            content = _read_evidence(
+                                ref, root / "deep-scan" / "verification", job_id, who
+                            )
+                            if content is not None:
+                                return Response(content, media_type="image/png")
+        return not_found(session)
 
     @app.get("/jobs/{job_id}")
     async def job_page(request: Request, job_id: str) -> Response:
@@ -1006,16 +1186,18 @@ _JOURNEYS = {
 }
 # A Swarm runs one specialist per journey, at once, each its own job.
 _SWARM = ("login", "search", "cart")
-_SPECIALISTS = {"login": "Sentinel", "search": "Scout", "cart": "Mercury"}
+_SPECIALISTS = {
+    "login": "Authentication Agent",
+    "search": "Search Agent",
+    "cart": "Commerce Agent",
+}
 _SWARM_BUTTON = (
     '<button type="submit" formaction="/swarm" formnovalidate>Run all three (Swarm)</button>'
-    '<p class="muted">The Swarm starts Sentinel (Login), Scout (Search) and Mercury (Cart) '
-    "at once, as three separate jobs.</p>"
+    '<p class="muted">Swarm covers '
+    + ", ".join(f"{_SPECIALISTS[journey]} ({journey.title()})" for journey in _SWARM)
+    + " in three separate jobs.</p>"
 )
-_SWARM_PURPOSE = (
-    "Three specialists, each running one journey as its own job. Each card is checked by the "
-    "independent verifier on its own; there is no combined report."
-)
+_SWARM_PURPOSE = "Three specialists each run one journey. The Independent Verifier checks each report separately."
 _SEVERITIES = ("critical", "high", "medium", "low")
 # The summary's outcome, named in words so colour is never the only signal.
 _OUTCOMES = {

@@ -71,6 +71,7 @@ class ControlPlaneClient:
         body: dict[str, Any] | None = None,
         *,
         bearer: str | None = None,
+        tenant: str | None = None,
     ) -> Any:
         data = json.dumps(body).encode() if body is not None else None
         headers = {"content-type": "application/json"} if data else {}
@@ -78,6 +79,8 @@ class ControlPlaneClient:
             if not self.loopback:
                 raise ValueError("operator_api_not_loopback")
             headers["authorization"] = f"Bearer {bearer}"
+        if tenant is not None:
+            headers["x-qa-tenant"] = tenant
         request = urllib.request.Request(
             self.base + path, data=data, method=method, headers=headers
         )
@@ -125,6 +128,19 @@ class ControlPlaneClient:
 
     async def cancel(self, job_id: str) -> dict[str, Any]:
         return await asyncio.to_thread(self._call, "POST", f"/jobs/{job_id}/cancel")
+
+    async def deep_scan(
+        self,
+        method: str,
+        path: str,
+        *,
+        token: str,
+        tenant: str,
+        body: dict[str, Any] | None = None,
+    ) -> Any:
+        return await asyncio.to_thread(
+            self._call, method, f"/deep-scans{path}", body, bearer=token, tenant=tenant
+        )
 
     # Operator approvals (#7). The bearer token is the operator's own, held server-side.
 

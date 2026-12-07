@@ -339,20 +339,21 @@ class Store:
         """Operator transition. Worker outcomes must use the lease-fenced finish method."""
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = self._job(db, identifier)
-            if state == State.PENDING:
-                self._check_resume(db, row)
-            elif state == State.CANCELLED and row["state"] in {State.PENDING, State.RUNNING}:
-                if row["state"] == State.RUNNING:
-                    now = time.time()
-                    Escalations.revoke_job_attempt(
-                        db, identifier, row["worker"], row["attempt"], now
-                    )
-                    db.execute(
-                        """UPDATE attempts SET state=?,finished_at=? WHERE job_id=?
-                           AND number=? AND state=?""",
-                        (State.CANCELLED, now, identifier, row["attempt"], State.RUNNING),
-                    )
-            else:
-                raise ValueError("invalid_state_transition")
-            return self._set_job(db, row, state)
+            return self._transition(db, identifier, state)
+
+    def _transition(self, db: sqlite3.Connection, identifier: str, state: State) -> Job:
+        row = self._job(db, identifier)
+        if state == State.PENDING:
+            self._check_resume(db, row)
+        elif state == State.CANCELLED and row["state"] in {State.PENDING, State.RUNNING}:
+            if row["state"] == State.RUNNING:
+                now = time.time()
+                Escalations.revoke_job_attempt(db, identifier, row["worker"], row["attempt"], now)
+                db.execute(
+                    """UPDATE attempts SET state=?,finished_at=? WHERE job_id=?
+                       AND number=? AND state=?""",
+                    (State.CANCELLED, now, identifier, row["attempt"], State.RUNNING),
+                )
+        else:
+            raise ValueError("invalid_state_transition")
+        return self._set_job(db, row, state)

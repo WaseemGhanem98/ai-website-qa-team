@@ -25,6 +25,7 @@ EXPLANATIONS: dict[str, str] = {
     "run_budget_insufficient": (
         "Too little of the whole run's spending cap was left for another model call."
     ),
+    "total_budget_insufficient": "The total Deep Scan spending limit cannot cover another call.",
     "cost_budget_exhausted": "The check reached its spending cap.",
     "broker_budget_failed": "The spending ledger failed while reserving the cost of a model call.",
     "model_request_too_large": (

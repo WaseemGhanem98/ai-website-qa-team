@@ -57,6 +57,7 @@ class UserStore:
                    CREATE TABLE IF NOT EXISTS jobs (
                        job_id TEXT PRIMARY KEY, tenant TEXT NOT NULL,
                        username TEXT NOT NULL, created REAL NOT NULL);
+                   CREATE TABLE IF NOT EXISTS ai_solo_jobs (job_id TEXT PRIMARY KEY);
                    CREATE TABLE IF NOT EXISTS batches (
                        batch_id TEXT PRIMARY KEY, tenant TEXT NOT NULL,
                        username TEXT NOT NULL, created REAL NOT NULL);
@@ -198,12 +199,25 @@ class UserStore:
             with self._db() as db:
                 db.execute("DELETE FROM sessions WHERE token_hash=?", (self._token_hash(token),))
 
-    def record_job(self, job_id: str, user: User) -> None:
+    def record_job(self, job_id: str, user: User, *, ai_model: bool = False) -> None:
         with self._db() as db:
             db.execute(
                 "INSERT INTO jobs VALUES (?,?,?,?)",
                 (job_id, user.tenant, user.username, time.time()),
             )
+            if ai_model:
+                db.execute("INSERT INTO ai_solo_jobs VALUES (?)", (job_id,))
+
+    def ai_solo_jobs_for(self, user: User) -> list[str]:
+        with self._db() as db:
+            return [
+                row["job_id"]
+                for row in db.execute(
+                    """SELECT j.job_id FROM jobs j JOIN ai_solo_jobs s USING(job_id)
+                       WHERE j.tenant=? ORDER BY j.created DESC""",
+                    (user.tenant,),
+                )
+            ]
 
     def owns(self, user: User, job_id: str) -> bool:
         with self._db() as db:
