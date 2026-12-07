@@ -30,7 +30,7 @@ PURPOSE = (
 
 
 def _about(page: str) -> str:
-    found = re.search(r'<section class="about" aria-label="About this check">(.*?)</section>', page)
+    found = re.search(r'<details class="about" aria-label="About this check">(.*?)</details>', page)
     assert found, "the job page has no 'About this check' section"
     return found.group(1)
 
@@ -53,7 +53,7 @@ def test_job_list_says_what_the_tool_is_for(tmp_path, with_jobs):
     assert found, "the job list does not say what the tool is for"
     assert found.group(1) == PURPOSE
     # It comes before the list or the first-check invitation, so it is read first.
-    later = "Start your first check" if not with_jobs else '<table class="jobs">'
+    later = "Start your first check" if not with_jobs else '<table class="jobs"'
     assert page.index('class="purpose"') < page.index(later)
 
 
@@ -94,7 +94,7 @@ def test_job_page_says_where_the_result_comes_from_at_every_stage(tmp_path, stat
     ) in about
 
 
-def test_about_this_check_sits_between_the_answer_and_the_evidence(tmp_path):
+def test_about_this_check_follows_the_answer_and_the_evidence(tmp_path):
     job_id = "a" * 32
     jobs = {job_id: _timed_job(job_id, "COMPLETED")}
     _, build = _web_with(tmp_path, jobs, {})
@@ -102,7 +102,7 @@ def test_about_this_check_sits_between_the_answer_and_the_evidence(tmp_path):
         with TestClient(build(api_url)) as client:
             login(client, ALICE)
             page = client.get(f"/jobs/{job_id}").text
-    order = ['class="verdict"', 'aria-label="About this check"', "Verified findings (1)"]
+    order = ['class="verdict"', "Verified findings (1)", 'aria-label="About this check"']
     positions = [page.index(marker) for marker in order]
     assert positions == sorted(positions)
     assert page.count("<h1") == 1

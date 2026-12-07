@@ -38,7 +38,7 @@ def _png(width: int, height: int) -> bytes:
     )
 
 
-def _stack(tmp_path: Path):
+def _stack(tmp_path: Path, *, ai_model: bool = False):
     shot = _png(*_PNG_SIZE)
     digest = hashlib.sha256(shot).hexdigest()
     (tmp_path / JOB / "1").mkdir(parents=True)
@@ -58,7 +58,7 @@ def _stack(tmp_path: Path):
     jobs = {JOB: _timed_job(JOB, "COMPLETED")}
     reports = {JOB: {"verified": [finding], "unresolved": []}}
     users = UserStore(str(tmp_path / "web.sqlite3"), iterations=1000)
-    users.record_job(JOB, users.add(*ALICE))
+    users.record_job(JOB, users.add(*ALICE), ai_model=ai_model)
     return jobs, reports, users
 
 
@@ -98,7 +98,7 @@ async def test_pages_fit_a_phone_without_sideways_scrolling(tmp_path, path):
     assert width <= 375, f"{path} is {width}px wide on a 375px phone"
 
 
-async def test_lead_screenshot_is_cropped_not_shrunk_and_dark_mode_applies(tmp_path):
+async def test_lead_screenshot_fits_frame_and_dark_mode_applies(tmp_path):
     jobs, reports, users = _stack(tmp_path)
     with benchmark_server(app=_fake_jobs_api(jobs, reports)) as api_url:
         web = create_web(users=users, api_url=api_url, target_url=api_url, artifacts=tmp_path)
@@ -112,8 +112,12 @@ async def test_lead_screenshot_is_cropped_not_shrunk_and_dark_mode_applies(tmp_p
                     await light.goto(f"{address}/jobs/{JOB}")
                     lead = light.locator("figure.lead img")
                     await lead.wait_for()
-                    natural, shown = await lead.evaluate("i => [i.naturalWidth, i.clientWidth]")
-                    box = await light.locator("figure.lead a").bounding_box()
+                    natural, shown, shown_height = await lead.evaluate(
+                        "i => [i.naturalWidth, i.clientWidth, i.clientHeight]"
+                    )
+                    link = light.locator("figure.lead a")
+                    box = await link.bounding_box()
+                    assert await link.get_attribute("href") == await lead.get_attribute("src")
                     light_bg = await light.evaluate(
                         "getComputedStyle(document.body).backgroundColor"
                     )
@@ -128,9 +132,9 @@ async def test_lead_screenshot_is_cropped_not_shrunk_and_dark_mode_applies(tmp_p
                     dark_ink = await dark.evaluate("getComputedStyle(document.body).color")
                 finally:
                     await browser.close()
-    # Shown at its natural size, and clipped by its frame rather than shrunk to fit.
-    assert natural == _PNG_SIZE[0] and shown == natural
-    assert box is not None and box["width"] < natural
+    assert natural == _PNG_SIZE[0] and 0 < shown < natural
+    assert abs(shown / shown_height - _PNG_SIZE[0] / _PNG_SIZE[1]) < 0.02
+    assert box is not None and box["width"] >= shown and box["height"] >= shown_height
     assert light_bg != dark_bg
     assert _luminance(dark_bg) < 0.1 < 0.8 < _luminance(dark_ink)
 

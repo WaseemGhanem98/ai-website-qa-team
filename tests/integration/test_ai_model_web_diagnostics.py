@@ -126,6 +126,9 @@ async def test_web_uses_process_worker_for_all_ai_journeys_and_shows_safe_failur
                             ).wait_for(timeout=40_000)
                             assert "Model spend for this check:" in await page.inner_text("main")
                             if journey == "Cart":
+                                await page.get_by_text(
+                                    "Steps the verifier replayed", exact=True
+                                ).click()
                                 assert "cart.total_reflects_quantity" in await page.inner_text(
                                     "main"
                                 )

@@ -110,3 +110,5 @@ per-job budgets and total AI run cap. Cancel all uses the existing per-job cance
 
 - **Outside-user trial:** `tests/integration/test_documented_quickstart.py` runs the commands above as written (only the ports changed) and drives a real browser to a verified Cart finding. No real outside user has tried the quickstart yet.
 - **Next.js:** later, per the issue.
+
+The shared presentation and visual checks are described in [Premium workspace presentation](PREMIUM_UI.md).

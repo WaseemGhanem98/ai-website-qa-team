@@ -180,6 +180,7 @@ async def test_documented_quickstart_reaches_a_verified_cart_finding(tmp_path):
                     arg=list(FINISHED),
                     timeout=150_000,
                 )
+                await page.get_by_text("Steps the verifier replayed", exact=True).click()
                 text = await page.inner_text("main")
                 assert await page.locator(
                     "figcaption", has_text="Detector screenshot"

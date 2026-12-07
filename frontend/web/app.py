@@ -126,15 +126,23 @@ def create_web(
         meta = '<meta http-equiv="refresh" content="2">' if refresh else ""
         nav = ""
         if session is not None:
+            current_runs = ' aria-current="page"' if title == "Jobs" else ""
+            on_launch = title in {"New job", "New check"}
+            launch_link = ' aria-current="page"' if on_launch else ' class="nav-primary"'
+            approval_current = ' aria-current="page"' if title.startswith("Approval") else ""
             approvals = (
-                '<a href="/approvals">Approvals</a> ' if session.user.username in operators else ""
+                f'<a href="/approvals"{approval_current}>Approvals</a>'
+                if session.user.username in operators
+                else ""
             )
             nav = (
+                '<nav class="workspace" aria-label="Workspace">'
+                f'<a href="/jobs"{current_runs}>Jobs</a>'
+                f'<a href="/jobs/new"{launch_link}>New job</a>{approvals}'
                 f'<span class="who">{escape(session.user.username)} · '
                 f"{escape(session.user.tenant)}</span>"
-                f' <a href="/jobs">Jobs</a> <a href="/jobs/new">New job</a> {approvals}'
                 f'<form class="inline" method="post" action="/logout">{_csrf(session)}'
-                '<button type="submit">Log out</button></form>'
+                '<button type="submit">Log out</button></form></nav>'
             )
         kicker = f'<p class="eyebrow">{escape(eyebrow)}</p>' if eyebrow else ""
         html = (
@@ -143,11 +151,12 @@ def create_web(
             '<meta name="color-scheme" content="light dark">'
             f"<title>{escape(title)} · QA Team</title><style>{_STYLE}</style></head><body>"
             '<a class="skip" href="#main">Skip to content</a>'
-            '<header class="top"><a class="brand" href="/jobs">'
+            '<header class="top"><div class="top-inner"><a class="brand" href="/jobs">'
             '<span class="mark" aria-hidden="true">QA</span>AI Website QA Team</a>'
-            f"<nav>{nav}</nav></header>"
-            f'<main id="main" class="{"narrow" if narrow else "wide"}">{kicker}'
-            f"<h1>{escape(heading or title)}</h1>{body}</main></body></html>"
+            f"{nav}</div></header>"
+            f'<main id="main" class="{"narrow" if narrow else "wide"}">'
+            f'<div class="page-heading">{kicker}<h1>{escape(heading or title)}</h1></div>'
+            f"{body}</main></body></html>"
         )
         return HTMLResponse(html, status_code=status)
 
@@ -245,14 +254,28 @@ def create_web(
                     found = str(len(report.get("verified", [])))
             except ApiError:
                 state = "UNAVAILABLE"
-            rows.append(
-                f'<tr><td><a href="/jobs/{job_id}">{job_id[:12]}</a></td>'
-                f"<td>{escape(journey)}</td><td>{escape(started)}</td>"
-                f"<td>{_badge(state)}</td><td>{escape(found)}</td></tr>"
+            cells = (
+                f'<a href="/jobs/{job_id}">{job_id[:12]}</a>',
+                escape(journey),
+                escape(started),
+                _badge(state),
+                escape(found),
             )
+            rows.append(
+                '<tr role="row">'
+                + "".join(
+                    f'<td role="cell"><span class="row-label" aria-hidden="true">{label}</span>{value}</td>'
+                    for label, value in zip(_HISTORY_COLUMNS, cells, strict=True)
+                )
+                + "</tr>"
+            )
+        headers = "".join(
+            f'<th role="columnheader" scope="col">{label}</th>' for label in _HISTORY_COLUMNS
+        )
         table = (
-            '<div class="table-wrap"><table class="jobs"><thead><tr><th>Job</th><th>Journey</th>'
-            "<th>Started</th><th>State</th><th>Verified findings</th></tr></thead><tbody>"
+            '<div class="table-wrap" role="region" tabindex="0" aria-label="Individual jobs">'
+            '<table class="jobs" role="table"><thead role="rowgroup">'
+            f'<tr role="row">{headers}</tr></thead><tbody role="rowgroup">'
             + "".join(rows)
             + "</tbody></table></div>"
             if rows
@@ -269,10 +292,18 @@ def create_web(
                     for scan in scans
                 )
                 if links:
-                    history = f'<section class="card scan-section"><h2>Deep Scans</h2><ul>{links}</ul></section>'
+                    history = (
+                        '<section class="card scan-section scan-history"><h2>Deep Scans</h2>'
+                        f'<ul class="history-links">{links}</ul></section>'
+                    )
             except ApiError:
                 history = '<p class="muted">Deep Scan history is unavailable.</p>'
-        return page("Jobs", f'<p class="purpose">{_PURPOSE}</p>' + table + history, session)
+        return page(
+            "Jobs",
+            f'<p class="purpose">{_PURPOSE}</p>'
+            f'<section class="run-history" aria-label="Job history">{table}</section>{history}',
+            session,
+        )
 
     swarm_offered = all(journey in journeys for journey in _SWARM)
 
@@ -613,8 +644,8 @@ def create_web(
             (f'<p class="note" role="status">{notice}</p>' if notice else "")
             + _job_summary(job, session, state, site_name, detector)
             + _verdict(job, report, state, limit=verification_timeout_seconds)
-            + _about(job, detector)
             + _report_body(job, report)
+            + _about(job, detector)
             + _detector_body(job, report, controls)
         )
         return page(
@@ -926,30 +957,31 @@ def _report_body(job: dict[str, Any], report: dict[str, Any] | None) -> str:
     for number, finding in enumerate(verified):
         steps = "".join(f"<li>{escape(step)}</li>" for step in finding["steps"])
         parts.append(
-            f'<section class="finding"><p class="eyebrow ok">Verified finding {number + 1}</p>'
+            '<section class="finding">'
             f"<h3>{_severity_badge(finding['severity'])} {escape(finding['title'])}</h3>"
-            f"<p>Reproduced by oracle <code>{escape(finding['oracle_id'])}</code> "
-            "in a fresh browser.</p>"
             f'<div class="compare"><p class="expected">Expected: {escape(finding["expected"])}</p>'
             f'<p class="observed">Observed: {escape(finding["observed"])}</p></div>'
-            f'<h4>Steps the verifier replayed</h4><ol class="replay">{steps}</ol>'
             f'<div class="shots">{_figures(str(job["id"]), number, finding)}</div>'
-            f'<p class="aside">{_detector_note(finding["claim"])}</p></section>'
+            f'<details><summary>Steps the verifier replayed</summary><ol class="replay">{steps}</ol>'
+            f"<p>Reproduced by oracle <code>{escape(finding['oracle_id'])}</code> in a fresh browser.</p>"
+            f'<p class="aside">{_detector_note(finding["claim"])}</p></details></section>'
         )
     unresolved = report.get("unresolved", [])
     rejected = [item for item in unresolved if item["reason"] in _REJECTED]
     undecided = [item for item in unresolved if item["reason"] not in _REJECTED]
     if rejected:
         parts.append(
-            f"<h2>Rejected by the verifier ({len(rejected)})</h2>"
+            f"<details><summary>Rejected by the verifier ({len(rejected)})</summary>"
             "<p>These claims failed reproduction or did not meet the evidence checks.</p>"
             + _claims(rejected, _REJECTED)
+            + "</details>"
         )
     if undecided:
         parts.append(
-            f"<h2>Not verified ({len(undecided)})</h2>"
+            f"<details><summary>Not verified ({len(undecided)})</summary>"
             "<p>These claims got no reproduced verdict, so they are not findings.</p>"
             + _claims(undecided, _UNDECIDED)
+            + "</details>"
         )
     return "".join(parts)
 
@@ -1121,7 +1153,8 @@ def _detector_body(
             parts.append(
                 f"<h2>Detector result: {outcome}</h2>"
                 '<p class="warn">Not independently verified. This is the detector\'s result, '
-                f"not a reproduced finding.</p>{details}"
+                "not a reproduced finding.</p>"
+                f"<details><summary>Detector details</summary>{details}</details>"
             )
     events = "".join(
         f"<li><code>{escape(e['utc'])}</code> {escape(e['event'])}</li>" for e in job["trace"]
@@ -1157,13 +1190,13 @@ def _about(job: dict[str, Any], detector: Detector = "scripted") -> str:
     does = _JOURNEYS.get(journey, f"Runs the {journey} journey.")
     target = escape(str(request.get("target_url", "")))
     return (
-        '<section class="about" aria-label="About this check"><dl>'
+        '<details class="about" aria-label="About this check"><summary>About this check</summary><dl>'
         f"<dt>What this check does</dt><dd>{escape(does)}</dd>"
         "<dt>Where the result comes from</dt>"
         f"<dd>{_explorer(detector, target)} An independent verifier replays anything it reports in a fresh "
         "browser. Only problems the verifier reproduces are listed as verified findings, with "
         "its expected and observed values and screenshots.</dd>"
-        "</dl></section>"
+        "</dl></details>"
     )
 
 
@@ -1179,6 +1212,7 @@ def _explorer(detector: Detector, target: str) -> str:
     )
 
 
+_HISTORY_COLUMNS = ("Job", "Journey", "Started", "State", "Verified findings")
 _JOURNEYS = {
     "login": "Tries the sign-in form with a wrong and then a right password.",
     "search": "Searches the catalogue with matching, mixed-case, blank and unmatched queries.",
@@ -1380,12 +1414,21 @@ def _swarm_card(
     journey = str(job["request"]["journey"])
     name = _SPECIALISTS.get(journey, journey.title())
     job_id = escape(str(job["id"]))
+    result = job.get("result") or {}
+    usage = (
+        '<dl class="swarm-usage"><div><dt>Settled cost</dt>'
+        f"<dd>{money(result['cost_microusd'])}</dd></div>"
+        f"<div><dt>Tokens in / out</dt><dd>{result.get('input_tokens', 0):,} / "
+        f"{result.get('output_tokens', 0):,}</dd></div></dl>"
+        if "cost_microusd" in result
+        else ""
+    )
     html = (
         '<article class="card swarm-card">'
         f'<p class="eyebrow">{escape(journey.title())}</p><h2>{escape(name)}</h2>'
         f'<p class="meta"><a href="/jobs/{job_id}">Job {job_id[:12]}</a>'
         f"<span>State: {_badge(state)}</span></p>"
-        f"{_verdict(job, report, state, limit=limit)}</article>"
+        f"{_verdict(job, report, state, limit=limit)}{usage}</article>"
     )
     return _Card(html, job["state"] in _ACTIVE)
 
@@ -1417,12 +1460,7 @@ def _figures(job_id: str, number: int, finding: dict[str, Any]) -> str:
             else f"{who} screenshot"
         )
         src = f"/jobs/{escape(job_id)}/findings/{number}/evidence/{index}"
-        hint = (
-            '<p class="hint">Top left of the page, at full size. '
-            "Select it to open the whole screenshot.</p>"
-            if lead
-            else ""
-        )
+        hint = '<p class="hint">Open the screenshot to inspect it at full size.</p>' if lead else ""
         # The caption goes first, so it cannot read as the heading of the next screenshot.
         figures.append(
             f'<figure class="{"lead" if lead else "thumb"}">'

@@ -785,12 +785,12 @@ def test_job_list_shows_the_journey_start_time_and_verified_findings(tmp_path):
         with TestClient(web) as client:
             login(client, ALICE)
             page = client.get("/jobs").text
-    header, *rows = re.findall(r"<tr>(.*?)</tr>", page)
+    header, *rows = re.findall(r"<tr[^>]*>(.*?)</tr>", page)
     assert all(name in header for name in ("Journey", "Started", "Verified findings"))
     cart = next(row for row in rows if done[:12] in row)
     search = next(row for row in rows if running[:12] in row)
-    assert "Cart" in cart and "15:48:03 UTC" in cart and "<td>1</td>" in cart
-    assert "Search" in search and "<td>—</td>" in search
+    assert "Cart" in cart and "15:48:03 UTC" in cart and ">1</td>" in cart
+    assert "Search" in search and ">—</td>" in search
 
 
 def test_cancelling_a_finished_job_says_it_had_already_finished(tmp_path):
