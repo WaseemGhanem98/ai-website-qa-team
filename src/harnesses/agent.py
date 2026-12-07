@@ -117,10 +117,12 @@ def _function(name: str, description: str, properties: JsonObject) -> JsonObject
     }
 
 
-def _assertion_tool(offers: tuple[PropertyOffer, ...]) -> JsonObject:
+def _assertion_tool(
+    offers: tuple[PropertyOffer, ...], evidence: JsonObject, evidence_hint: str
+) -> JsonObject:
     """One call that commits a finding to one offered property and that property's operands."""
     fields: JsonObject = {
-        "evidence_action": _EVIDENCE_ACTION,
+        "evidence_action": evidence,
         "property": {"type": "string", "enum": [offer.name for offer in offers]},
     }
     for operand, kind in _OPERAND_TYPES.items():
@@ -140,48 +142,77 @@ def _assertion_tool(offers: tuple[PropertyOffer, ...]) -> JsonObject:
         f"- {offer.name}: {offer.says} Operands: {', '.join(offer.operands) or 'none'}."
         for offer in offers
     ]
-    return _function("report_assertion", "\n".join([intro, *lines]), fields)
+    return _function("report_assertion", "\n".join([intro + evidence_hint, *lines]), fields)
 
 
 def model_tools(
-    controls: tuple[str, ...], assertion_properties: Offers, *, actions_open: bool
+    controls: tuple[str, ...],
+    assertion_properties: Offers,
+    *,
+    actions_open: bool,
+    observations: list[Observation] | None = None,
+    first_activation: int | None = None,
 ) -> list[JsonObject]:
+    """Build tools for a turn. No observations argument keeps the static MCP tool list."""
     offers = offered(assertion_properties)
+    action_tools = (
+        [
+            _function("observe", "Inspect the current benchmark screen.", {}),
+            _function(
+                "activate",
+                "Use one preauthorized benchmark control.",
+                {"control": {"type": "string", "enum": list(controls)}},
+            ),
+        ]
+        if actions_open
+        else []
+    )
+    evidence: JsonObject = _EVIDENCE_ACTION if offers else {"type": "integer"}
+    evidence_hint = ""
+    if observations is not None:
+        if first_activation is None:
+            return action_tools
+        eligible = [
+            index
+            for index in range(first_activation, len(observations) + 1)
+            if observations[index - 1].evidence_ref is not None
+        ]
+        if not eligible:
+            return action_tools
+        evidence = {
+            "type": "integer",
+            "minimum": first_activation,
+            "maximum": len(observations),
+            "enum": eligible,
+        }
+        evidence_hint = f" Actions with evidence: {', '.join(map(str, eligible))}."
     if offers:
         # Every bug is bound to one property, so the plain report can only say "passed".
         report_tools = [
             _function(
                 "report",
                 "Finish with a pass, citing the action number of a supporting observation that "
-                "has evidence. A bug is reported with report_assertion.",
+                "has evidence. A bug is reported with report_assertion." + evidence_hint,
                 {
                     "outcome": {"type": "string", "enum": ["passed"]},
-                    "evidence_action": _EVIDENCE_ACTION,
+                    "evidence_action": evidence,
                 },
             ),
-            _assertion_tool(offers),
+            _assertion_tool(offers, evidence, evidence_hint),
         ]
     else:
         report_tools = [
             _function(
                 "report",
-                "Finish with the action number of a supporting observation that has evidence.",
+                "Finish with the action number of a supporting observation that has evidence."
+                + evidence_hint,
                 {
                     "outcome": {"type": "string", "enum": ["passed", "bug_candidate"]},
-                    # Kept as Studies 1 and 2 ran it: no property is offered on this path.
-                    "evidence_action": {"type": "integer"},
+                    "evidence_action": evidence,
                 },
             )
         ]
-    action_tools = [
-        _function("observe", "Inspect the current benchmark screen.", {}),
-        _function(
-            "activate",
-            "Use one preauthorized benchmark control.",
-            {"control": {"type": "string", "enum": list(controls)}},
-        ),
-    ]
-    return [*report_tools, *action_tools] if actions_open else report_tools
+    return [*report_tools, *action_tools]
 
 
 def _event(trace: TextIO, event: str, **fields: str | int) -> None:
@@ -278,7 +309,19 @@ class AgentHarness:
             if spent + pricing.reservation > self.limits.cost_microusd:
                 raise HarnessError("cost_budget_exhausted")
             actions_open = len(steps) < self.limits.actions and turn < self.limits.turns
-            tools = model_tools(self.controls, self.assertion_properties, actions_open=actions_open)
+            tools = model_tools(
+                self.controls,
+                self.assertion_properties,
+                actions_open=actions_open,
+                observations=observations,
+                first_activation=activations[0] if activations else None,
+            )
+            if not tools:
+                raise HarnessError(
+                    "action_budget_exhausted"
+                    if len(steps) >= self.limits.actions
+                    else "model_turn_budget_exhausted"
+                )
             _event(trace, "model_reserved", turn=turn, microusd=pricing.reservation)
             response = await self.model.call(SYSTEM, history, tools)
             charge = pricing.charge(response.input_tokens, response.output_tokens)

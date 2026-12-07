@@ -100,7 +100,8 @@ async def test_a_scripted_run_commits_to_one_property_and_the_verifier_reproduce
     )
     assert completed.state == State.COMPLETED, completed
     # The model was offered this journey's properties, and only those.
-    tools = {tool["name"]: tool for tool in sent[0]["payload"]["tools"]}
+    assert {tool["name"] for tool in sent[0]["payload"]["tools"]} == {"observe", "activate"}
+    tools = {tool["name"]: tool for tool in sent[-1]["payload"]["tools"]}
     offered = tools["report_assertion"]["parameters"]["properties"]["property"]["enum"]
     assert offered == sorted(SHOP_ASSERTIONS.properties(journey))
     assert tools["report"]["parameters"]["properties"]["outcome"]["enum"] == ["passed"]
