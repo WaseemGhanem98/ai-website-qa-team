@@ -4056,3 +4056,17 @@ passed.
 **Checks.** Every relative link in the four files resolves. No test was written or needed. No paid call.
 
 **Human review.** None yet.
+
+## 2026-12-07 — Round 4 W1 to W5 integrated
+
+**Specification.** Elad asked to merge Waseem's five Round 4 PRs (#154 to #158) once green. Each must be up to date with `main`, and nobody pushes to the other person's branch, so one integration branch merges all five with their commits intact.
+
+**Change.** #157 (W4) conflicted with #156 (W3) in `src/harnesses/agent.py`, `tests/control_plane/test_journey_broker.py` and `tests/harnesses/test_live_properties.py`. The resolution keeps W3's per-turn `evidence_action` bounds and W4's nested `claim`. W3 stops offering the report tools before there is evidence, so `tests/integration/test_isolated_model_eval.py` now expects only browser tools in the first request and `report_assertion` in the last. Codex's review of #156 named the same outdated test.
+
+**Red.** On the Linux host with the five branches merged, `python -m pytest -q tests/integration/test_isolated_model_eval.py`: 1 failed, 7 passed. The failure was `test_a_sandboxed_cart_assertion_is_replayed_and_verified`, because the first request no longer offers `report_assertion`.
+
+**Green.** The same command after the test update: 8 passed. On macOS, `uv run pytest -q`: 1,568 passed, 77 skipped, 1 xfailed. Ruff, formatting and mypy passed.
+
+**Dry run.** Study 4's manifest on the Linux host from a fresh clone (seed 20261210, scripted model, no cost): 140 of 140 trials reliable, no halt, ledger equal to receipts, worker lease 30 s in `run.json`. It does not show that OpenAI accepts the new schemas.
+
+**Human review.** Elad asked for the merge; none yet of the code.
