@@ -81,7 +81,7 @@ Workers speak a versioned task and result contract. A task names the journey, ta
 The novel part is how a claim earns credit and reaches the report:
 
 ```python
-for claim in result.findings:                 # each names one property and its operands
+for claim in result.findings:  # each names one property and its operands
     state = replay(claim.steps, fresh_browser())
     holds = check(claim.property, claim.operands, state)
     verdict = sign(job, attempt, claim, reproduced=not holds)
@@ -94,12 +94,12 @@ for claim in result.findings:                 # each names one property and its 
 Every model call is reserved in the ledger before it is sent:
 
 ```python
-hold = ledger.reserve(job, worst_case_cost(request))   # refused if a cap would be passed
+hold = ledger.reserve(job, worst_case_cost(request))  # refused if a cap would be passed
 reply = provider.send(request)
 if reply.ok:
     ledger.settle(hold, reply.usage)
 else:
-    ledger.mark_uncertain(hold)                         # still counts against the cap
+    ledger.mark_uncertain(hold)  # still counts against the cap
 ```
 
 ## Alternatives considered
