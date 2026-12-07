@@ -7,12 +7,15 @@ only keywords OpenAI's strict mode supports, so a bound never turns into a refus
 """
 
 import re
+from itertools import product
 from typing import Any
 
 import pytest
 
-from src.harnesses.agent import model_tools
-from src.harnesses.contracts import AssertionReport, Report
+from benchmark.shop.assertions import SHOP_ASSERTIONS
+from benchmark.shop.oracles import DECOY_ORACLES
+from src.harnesses.agent import model_tools, parse_report
+from src.harnesses.contracts import AssertionReport, HarnessError, Report
 from src.harnesses.live_shop import property_offers
 
 # OpenAI's strict mode, "Supported schemas": no minLength or maxLength for strings.
@@ -22,6 +25,7 @@ STRICT_KEYWORDS = {
     "properties",
     "required",
     "additionalProperties",
+    "anyOf",
     "description",
     "minimum",
     "maximum",
@@ -72,7 +76,21 @@ def _keywords(schema: object) -> set[str]:
     for key in ("properties",):
         for child in schema.get(key, {}).values():
             found |= _keywords(child)
+    for child in schema.get("anyOf", []):
+        found |= _keywords(child)
     return found
+
+
+def _claim_variants(journey):
+    return _tools(journey)["report_assertion"]["properties"]["claim"]["anyOf"]
+
+
+def _cart_operands():
+    return next(
+        branch["properties"]
+        for branch in _claim_variants("cart")
+        if branch["properties"]["property"]["enum"] == ["cart.line_quantity_total"]
+    )
 
 
 @pytest.mark.parametrize("value", [-1, 0, 1, 2, 40])
@@ -90,9 +108,9 @@ def test_the_pass_report_refuses_the_cited_actions_the_contract_refuses(value: i
     )
 
 
-@pytest.mark.parametrize("value", [None, -3, 0, 1, 2, 99, 100, 1000])
-def test_the_assertion_tool_refuses_the_quantities_the_contract_refuses(value: int | None) -> None:
-    schema = _tools("cart")["report_assertion"]["properties"]["quantity"]
+@pytest.mark.parametrize("value", [-3, 0, 1, 2, 99, 100, 1000])
+def test_the_assertion_tool_refuses_the_quantities_the_contract_refuses(value: int) -> None:
+    schema = _cart_operands()["quantity"]
     args = {"property": "cart.line_quantity_total", "evidence_action": 1, "quantity": value}
     assert _accepts(schema, value) == _contract_accepts(AssertionReport, args)
 
@@ -100,7 +118,6 @@ def test_the_assertion_tool_refuses_the_quantities_the_contract_refuses(value: i
 @pytest.mark.parametrize(
     "value",
     [
-        None,
         "",
         "Ceramic Mug",
         "x" * 60,
@@ -115,10 +132,74 @@ def test_the_assertion_tool_refuses_the_quantities_the_contract_refuses(value: i
         " ",
     ],
 )
-def test_the_assertion_tool_refuses_the_items_the_contract_refuses(value: str | None) -> None:
-    schema = _tools("cart")["report_assertion"]["properties"]["item"]
+def test_the_assertion_tool_refuses_the_items_the_contract_refuses(value: str) -> None:
+    schema = _cart_operands()["item"]
     args = {"property": "cart.line_quantity_total", "evidence_action": 1, "item": value}
     assert _accepts(schema, value) == _contract_accepts(AssertionReport, args)
+
+
+@pytest.mark.parametrize("journey", ["login", "search", "cart"])
+def test_each_offered_property_schema_accepts_exactly_the_parser_operands(journey):
+    absent = object()
+    offers = property_offers(journey)
+    for offer, branch in zip(offers, _claim_variants(journey), strict=True):
+        fields = branch["properties"]
+        assert fields["property"]["enum"] == [offer.name]
+        for item, quantity in product((absent, None, "Ceramic Mug"), (absent, None, 2)):
+            claim = {"property": offer.name}
+            claim.update(
+                {k: v for k, v in {"item": item, "quantity": quantity}.items() if v is not absent}
+            )
+            schema_accepts = set(claim) == set(branch["required"]) and all(
+                _accepts(fields[field], value) for field, value in claim.items()
+            )
+            try:
+                report, assertion = parse_report(
+                    "report_assertion", {"evidence_action": 1, "claim": claim}, offers
+                )
+            except HarnessError:
+                parser_accepts = False
+            else:
+                assert report.evidence_action == 1 and assertion.property == offer.name
+                parser_accepts = True
+            assert (
+                schema_accepts
+                == parser_accepts
+                == (set(claim) == {"property", *offer.operands} and None not in claim.values())
+            )
+
+
+@pytest.mark.parametrize("journey", ["login", "search", "cart"])
+def test_decoys_and_real_properties_use_the_same_order_and_schema_shape(journey):
+    offers = property_offers(journey)
+    assert {SHOP_ASSERTIONS.oracle_for(offer.name) in DECOY_ORACLES for offer in offers} == {
+        True,
+        False,
+    }
+    root = _tools(journey)["report_assertion"]
+    assert root["type"] == "object" and "anyOf" not in root
+    assert root["required"] == ["evidence_action", "claim"]
+    assert root["additionalProperties"] is False
+    for offer, branch in zip(offers, _claim_variants(journey), strict=True):
+        fields = branch["properties"]
+        assert fields["property"] == {"type": "string", "enum": [offer.name]}
+        assert set(branch) == {"type", "additionalProperties", "required", "properties"}
+        assert branch["type"] == "object" and branch["additionalProperties"] is False
+        assert set(fields) == set(branch["required"]) == {"property", *offer.operands}
+
+
+def test_an_assertion_envelope_cannot_override_its_evidence_or_mix_shapes():
+    offers = property_offers("cart")
+    prop = "cart.discount_applied_once"
+    args = {"evidence_action": 2, "claim": {"property": prop}}
+    report, _ = parse_report("report_assertion", args, offers)
+    assert report.evidence_action == 2
+    for invalid in (
+        {**args, "property": prop},
+        {**args, "claim": {"property": prop, "evidence_action": 1}},
+    ):
+        with pytest.raises(HarnessError, match="^invalid_report$"):
+            parse_report("report_assertion", invalid, offers)
 
 
 @pytest.mark.parametrize("journey", ["login", "search", "cart"])

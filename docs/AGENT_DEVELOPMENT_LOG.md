@@ -3530,6 +3530,20 @@ The preregistration's budget section now says the caps are at the ledger's price
 
 **Human review.** None yet.
 
+## Round 4 W4 — Per-property report operands (2026-12-07)
+
+**Red.** `python -m pytest -q --basetemp=/tmp/q44red tests/harnesses/test_report_schema.py -k 'offered_property or same_order or override' --tb=short`, using the frozen project interpreter, gave seven expected failures. All three `test_each_offered_property_schema_accepts_exactly_the_parser_operands` cases and all three `test_decoys_and_real_properties_use_the_same_order_and_schema_shape` cases found the old flat schema. `test_an_assertion_envelope_cannot_override_its_evidence_or_mix_shapes` found that the parser refused a valid nested assertion.
+
+**Decision.** Keep one `report_assertion` tool and put an `anyOf` under the `claim` property. Each variant pins one catalog property and requires exactly its operands. The root remains an object and the existing Codex MCP tool names remain valid. Real and decoy offers are built through the same loop in public catalog order. The parser normalizes the new shape before existing checks, rejects mixed forms and nested evidence indices, and still accepts legacy flat reports with their prior semantics. This changes the offered tool schema, with no changes to the pinned plans, property catalog, verification or scoring.
+
+**Green.** `uv run --no-sync pytest -q --basetemp=/tmp/q44green tests/harnesses/test_report_schema.py tests/harnesses/test_property_offers.py tests/harnesses/test_live_properties.py tests/control_plane/test_journey_broker.py tests/harnesses/test_codex_cli.py --tb=short` passed 180 tests, including browser replay against a mocked provider. Ruff, formatting and mypy passed. The full offline `uv run --no-sync pytest -q --basetemp=/tmp/q44` run reported 1,589 passed, 15 skipped and 1 xfailed.
+
+**Mutation.** Discarding the presence of null operands in new nested claims failed all three `test_each_offered_property_schema_accepts_exactly_the_parser_operands` cases in a disposable source copy.
+
+**Combined check.** A disposable source copy kept W3's per-turn evidence field beside W4's `claim.anyOf` variants and retained both sets of assertions in the broker and browser tests. The combined selection passed 281 offline tests. The review branches stayed separate.
+
+**Dependency and review.** W4 branches from `main`. Land W2 then W3 first. Merge updated `main` into this branch and run the combined checks before merging W4. Elad’s review is pending.
+
 ## Study 3 run rules: stop rules at a repetition boundary, pins and precision counts (Round 3, 2026-12-05)
 
 **Specification.** From the coordinating agent: close gaps G12, G14 and G15 of `docs/STUDY_3_DRY_RUN.md`, test-first, on a branch from #133's head. G12: check stop rules R2, R4, R5 and R6 at each repetition boundary as the preregistration defines them, through a hook in the runner; a rule that fires halts like R1. G14: `run.json` records the commit, the hashes of the plans, controls and property catalog, an image digest when given, and the UTC start and end. G15: `analysis.json` carries the scorer's precision counts per arm as `runner_metrics`. No paid call, loopback only.

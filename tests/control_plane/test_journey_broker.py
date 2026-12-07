@@ -442,7 +442,8 @@ async def test_on_assertion_credit_the_broker_offers_the_journeys_properties(tmp
     assert {tool["name"] for tool in before["tools"]} == {"observe", "activate"}
     tools = {tool["name"]: tool for tool in payload["tools"]}
     assert set(tools) == {"report", "report_assertion", "observe", "activate"}
-    offered = tools["report_assertion"]["parameters"]["properties"]["property"]["enum"]
+    variants = tools["report_assertion"]["parameters"]["properties"]["claim"]["anyOf"]
+    offered = [branch["properties"]["property"]["enum"][0] for branch in variants]
     evidence = tools["report_assertion"]["parameters"]["properties"]["evidence_action"]
     assert evidence == {"type": "integer", "minimum": 1, "maximum": 1, "enum": [1]}
     assert offered == [offer.name for offer in property_offers(journey)]
