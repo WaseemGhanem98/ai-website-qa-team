@@ -145,10 +145,14 @@ class ControlPlane:
 
     async def cancel(self, identifier: str) -> Job:
         result = self.store.transition(identifier, State.CANCELLED)
+        self.signal_cancel(identifier)
+        return result
+
+    def signal_cancel(self, identifier: str) -> None:
+        """Interrupt a local worker after its cancellation is recorded in the store."""
         task = self.active.get(identifier)
         if task is not None and not task.done() and not task.cancelling():
             task.cancel()
-        return result
 
     async def resume(self, identifier: str) -> Job:
         if identifier in self.active:

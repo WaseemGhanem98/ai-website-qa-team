@@ -58,6 +58,31 @@ uv run python -m scripts.setup_oscar
 
 Oscar mode runs the Search and Cart journeys. Search types queries into the search box in Oscar's page header. There is no Login journey for Oscar: it would need Oscar's `/accounts/` pages, which the scope denies. Its controls, checks and oracles in `benchmark/oscar/` were written for Oscar's pages, so this is still a scripted, site-specific run, not arbitrary-URL support. Nothing in Oscar is changed to plant a defect, so the expected result is "No problem confirmed". A finding here would be a real Oscar bug, or a false alarm by the tool.
 
+## Deep Scan one journey with three agents
+
+Deep Scan uses Atlas, Orion and Nova to investigate the same Login, Search or Cart journey.
+Each runs with its own sandboxed detector, browser session and OpenAI conversation. Arbiter
+independently replays every candidate and consolidates verified duplicates while retaining each
+agent's evidence. Solo checks one journey with one agent. Swarm covers three different journeys.
+
+After approval for OpenAI gpt-5.4-mini and the intended spending limits, launch on a Linux host
+that supports the existing bubblewrap detector sandbox and sandboxed Chromium. Supply both
+Deep Scan limits explicitly alongside the normal [AI setup](#run-with-an-ai-model-paid-opt-in).
+
+```bash
+./start.sh --ai-model --concurrency 3 \
+  --deep-scan-cap-usd APPROVED_SCAN_CAP --deep-scan-total-cap-usd APPROVED_DEEP_SCAN_TOTAL
+```
+
+On **New check**, select **Deep Scan**, pick a journey and launch the three-agent fleet. The
+shared cap includes outstanding provider holds. The Deep Scan total persists across launches
+and restarts using the same state directory. Solo and Swarm use their existing AI limits.
+Results show settled costs and outstanding holds separately. The Jobs page links to past scans.
+
+The dashboard compares same-target, same-journey AI Solo runs launched through this version with
+Deep Scan. These are informal comparisons. A controlled comparison requires equivalent scenarios,
+model versions and verification rules, repeated trials, and equal total budgets.
+
 ## Run with an AI model (paid, opt-in)
 
 `--ai-model` replaces the scripted detector with OpenAI `gpt-5.4-mini-2026-03-17` on the benchmark shop. The model gets the journey's objective and the shop's named controls, chooses which to use, and reports a pass or a bug candidate. The independent verifier then replays any claim in a fresh browser, as it does for the scripted detectors ([ADR-012](docs/DECISIONS.md)).

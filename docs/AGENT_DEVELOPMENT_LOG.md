@@ -3822,3 +3822,61 @@ Every figure is taken from the two preregistrations' Results sections and their 
 Each task is drawn from Study 3's and Study 4's recorded failures and from Study 4's first dry run.
 
 **Human review.** None yet.
+
+## 2026-12-06 — Three-agent Deep Scan product mode
+
+**Specification.** The product mission asks for three independently acting agents on the
+same selected journey, alongside the existing individual and specialist workflows. Deep Scan
+runs Atlas, Orion and Nova with separate isolated detectors, browser sessions, evidence and
+model histories. Arbiter uses assertion replay and retains per-agent evidence. The cap is
+shared and includes unsettled reservations. The launcher requires explicit per-scan and
+total caps.
+
+**Branch and coordination.** Fetched GitHub main at `0841c29` and found no open PRs at
+kickoff. Reviewed the multi-agent handoff and the existing redesign. The product work uses its
+own queue, artifacts and ledger. Shared API integration, cancellation, ledger and report changes
+are additive and require Elad and Waseem's review. Study configurations, pinned plans, fixtures,
+study results and scoring were outside the change. The gstack skills were unavailable in the
+checkout and installed skill directories. Ran the equivalent checks directly.
+
+**Red.**
+
+- `uv run --no-sync pytest -q tests/control_plane/test_deep_scan.py`. The collection failed
+  as expected while `DeepScanStore` and consolidation were missing. The tests were
+  `test_three_fixed_members_and_atomic_cancel`,
+  `test_shared_cap_includes_concurrent_holds_and_total_includes_previous_scans`, and
+  `test_consolidation_uses_operands_and_verified_observation_with_full_attribution`.
+- `uv run --no-sync pytest -q tests/integration/test_deep_scan_web.py`. The new
+  `test_deep_scan_through_web_with_independent_cart_sessions` cases could not collect until
+  the authenticated API existed. During integration, the mock initially omitted OpenAI's
+  request ID and the ledger correctly refused to settle it. The fixture now sends a unique ID.
+- `uv run --no-sync pytest -q tests/control_plane/test_deep_scan.py -k launcher` failed
+  `test_launcher_requires_two_explicit_deep_scan_caps` because the flags did not exist.
+- `uv run --no-sync pytest -q tests/frontend/test_deep_scan_web.py` failed
+  `test_deep_scan_compares_only_same_tenant_ai_solo_on_same_journey` because AI Solo
+  provenance was absent. The file was renamed to `test_deep_scan_comparison.py` before
+  combined collection.
+
+**Green.** The targeted run passed 35 tests across the Deep Scan store, frontend comparison,
+Deep Scan browser integration, batch API, Swarm UI and Swarm browser integration. The seeded
+Cart cases used bubblewrap and sandboxed Chromium against loopback with `httpx.MockTransport`
+at the OpenAI boundary. All three model requests overlapped, and each browser observed its own
+empty cart and its own subsequent item count. Arbiter independently confirmed three claims
+in the successful case, producing one finding with three sources and two duplicates. The
+provider-failure case retained two sources and the failed agent's outstanding hold. The
+cancellation case retained three outstanding holds and recorded three stopped workers. The
+tests also exercised tenant isolation, CSRF, replay screenshot access and Swarm rejecting
+duplicate journeys. Inspected Playwright launch and dashboard screenshots at 1280 and 390 px
+and submitted the Cart scan through Chromium.
+
+**Mutation checks.** In a temporary copy, separately disabled the shared run-cap check, the
+product total-cap check and duplicate grouping. Each mutation caused its corresponding test
+to fail. The unmodified cap and consolidation tests passed. Ruff, Ruff format check, mypy
+and `git diff --check` passed.
+
+**Limits.** No paid provider calls. Three agents are enabled on supported Linux hosts.
+Five and seven require separate validation. The comparison is informal and uses newly
+recorded AI Solo runs on the same target and journey. Product validation used the existing
+OpenAI Responses integration with mocked provider traffic and real browser operations.
+
+**Human review.** None yet.

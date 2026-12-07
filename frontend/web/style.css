@@ -358,3 +358,80 @@ details ul { font: .85rem var(--mono); padding-left: 1.2rem; }
 .swarm { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; margin-top: 1.5rem; }
 .swarm-card h2 { margin: .2rem 0 .6rem; }
 .swarm-card .summary { margin-top: 1rem; }
+
+/* Local run console */
+.run-launch { max-width: 52rem; margin-inline: auto; }
+.run-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; }
+.run-modes .mode-card { align-items: flex-start; margin: 0; }
+.run-modes .mode-card small { line-height: 1.4; }
+.run-fleet, .deep-limit, .swarm-limit { display: none; }
+.run-launch:has([value="deep-scan"]:checked) .run-fleet,
+.run-launch:has([value="deep-scan"]:checked) .deep-limit,
+.run-launch:has([value="swarm"]:checked) .swarm-limit { display: inline; }
+.run-launch:has([value="swarm"]:checked) .run-journey,
+.run-launch:has([value="swarm"]:checked) .solo-limit,
+.run-launch:has([value="deep-scan"]:checked) .solo-limit { display: none; }
+.run-settings dt, .scan-agent dt, .scan-metrics dt, .scan-finding dt {
+  font-size: .79rem;
+  color: var(--muted);
+}
+.run-settings dl, .scan-metrics, .scan-agent dl, .scan-finding dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: .8rem;
+  margin: .6rem 0;
+}
+.run-settings dl { grid-template-columns: 1fr 1.25fr 1.5fr; }
+.run-settings dd, .scan-metrics dd, .scan-agent dd, .scan-finding dd {
+  margin: .15rem 0 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.run-fleet p { display: inline; margin-inline-start: .65rem; }
+.scan-header { display: flex; align-items: flex-start; justify-content: space-between; gap: .8rem; }
+.scan-header h2, .scan-agent h3, .scan-finding h3 { margin: 0; }
+.scan-status { font-size: .84rem; margin-block: .25rem .75rem; color: var(--muted); }
+.scan-status::before { content: ""; display: inline-block; width: .55rem; height: .55rem;
+  border: 1px solid currentColor; border-radius: 50%; margin-inline-end: .45rem; }
+.scan-status[data-state="RUNNING"]::before, .scan-status[data-state="COMPLETED"]::before {
+  background: currentColor;
+}
+.scan-section { margin-block: 1rem; }
+.scan-agents { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
+.scan-agent { margin: 0; min-width: 0; }
+.scan-agent dl { grid-template-columns: 1fr 1fr; }
+.scan-agent details, .scan-section details { margin-block: .75rem 0; }
+.scan-agent ol { padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
+.scan-finding { padding-block: .75rem; }
+.scan-finding ul { padding-inline-start: 1.25rem; }
+.scan-compare { display: flex; align-items: end; flex-wrap: wrap; gap: .75rem; margin-block: 1rem; }
+.run-launch select, .scan-compare select {
+  font: inherit; color: inherit; background: var(--paper); max-width: 100%;
+  border: 1px solid var(--line); border-radius: .4rem; padding: .35rem;
+}
+@media (max-width: 660px) {
+  .run-modes, .scan-agents { grid-template-columns: 1fr; }
+  .run-settings dl { grid-template-columns: 1fr; }
+}
+
+main:has(.run-launch), main:has(.scan-overview) { padding-top: clamp(1.5rem, 4vw, 3rem); }
+main:has(.run-launch) { max-width: 55rem; }
+main:has(.run-launch) > h1, main:has(.scan-overview) > h1 {
+  font-size: clamp(2rem, 4vw, 3.15rem); margin-bottom: 1rem;
+}
+.run-launch, .scan-overview, .scan-section.card, .scan-agent { padding: clamp(1rem, 2.2vw, 1.5rem); }
+.run-launch .choice { padding: .75rem .9rem; }
+.run-launch .choice strong { font-size: 1.05rem; }
+.run-launch .consent { background: var(--chip); border-color: var(--line); }
+.scan-section h2, .scan-overview h2 { font-size: clamp(1.3rem, 2vw, 1.65rem); }
+.scan-section > h2 { margin-top: 0; }
+.scan-agent details { padding: .55rem .7rem; }
+.scan-status[data-state="FAILED"]::before, .scan-status[data-state="TIMED_OUT"]::before {
+  color: var(--bad); background: var(--bad);
+}
+.scan-finding h3 { overflow-wrap: anywhere; }
+@media (max-width: 660px) {
+  .run-journey { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
+  .run-journey .choice { padding: .7rem .45rem; align-items: center; gap: .25rem; }
+  .run-journey .choice small { display: none; }
+}

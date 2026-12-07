@@ -71,7 +71,13 @@ def _parse(argv: Sequence[str] | None, environ: Mapping[str, str]) -> argparse.N
     )
     parser.add_argument("--secure-cookies", action="store_true")
     detector = "ai-model" if environ.get("QA_SHOP_DETECTOR") == "ai-model" else "scripted"
-    parser.set_defaults(kind=kind, detector=detector)
+    parser.set_defaults(
+        kind=kind,
+        detector=detector,
+        deep_scan_token=environ.get("QA_DEEP_SCAN_TOKEN"),
+        ai_job_cap=int(environ.get("QA_AI_JOB_CAP_MICROUSD", "500000")),
+        ai_total_cap=int(environ.get("QA_AI_RUN_CAP_MICROUSD", "5000000")),
+    )
     parser.add_argument("--operators", type=Path, help="JSON file: username -> API bearer token")
     return parser.parse_args(argv)
 
@@ -116,6 +122,9 @@ def _create(args: argparse.Namespace) -> FastAPI:
         controls=site_controls(args.kind),
         site_name=site_name(args.kind),
         detector=args.detector,
+        deep_scan_token=args.deep_scan_token,
+        ai_job_cap=args.ai_job_cap,
+        ai_total_cap=args.ai_total_cap,
     )
 
 

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastapi import FastAPI, HTTPException
 from pydantic import Field
 
+from src.api.deep_scan import DeepScanConfig, DeepScans
 from src.api.operator import OperatorIdentity, operator_routes
 from src.api.operator_config import load_operator_tokens
 from src.control_plane.attempts import Batch
@@ -52,6 +53,7 @@ def create_app(
     benchmark: Literal["login-fixture", "shop", "oscar"] | None = None,
     operator_tokens: Mapping[str, OperatorIdentity] | None = None,
     shop_detector: Literal["baseline", "scripted-team", "ai-model"] | None = None,
+    deep_scan: DeepScanConfig | None = None,
 ) -> FastAPI:
     if operator_tokens is None:
         operator_tokens = load_operator_tokens()
@@ -99,6 +101,21 @@ def create_app(
         if kind == "oscar"
         else None
     )
+    if deep_scan is None and (token := os.environ.get("QA_DEEP_SCAN_TOKEN")):
+        if detector != "ai-model":
+            raise ValueError("deep_scan_requires_ai_model")
+        from src.harnesses.live_openai import LiveOpenAIModel
+
+        deep_scan = DeepScanConfig(
+            token=token,
+            scan_cap=int(os.environ["QA_DEEP_SCAN_CAP_MICROUSD"]),
+            total_cap=int(os.environ["QA_DEEP_SCAN_TOTAL_CAP_MICROUSD"]),
+            model=LiveOpenAIModel(Path(config["key_file"])),
+        )
+    if deep_scan is not None and kind != "shop":
+        raise ValueError("deep_scan_requires_benchmark_shop")
+    scans = DeepScans(database, origin, root, deep_scan) if deep_scan else None
+
     dispatcher: asyncio.Task[None] | None = None
     verifier_task: asyncio.Task[None] | None = None
 
@@ -108,10 +125,16 @@ def create_app(
         dispatcher = asyncio.create_task(plane.run()) if auto_dispatch else None
         if auto_dispatch and verification is not None:
             verifier_task = asyncio.create_task(verification.run())
+        if auto_dispatch and scans is not None:
+            scans.dispatcher = asyncio.create_task(scans.plane.run())
+            scans.verifier = asyncio.create_task(scans.verification.run())
         try:
             yield
         finally:
-            for task in (verifier_task, dispatcher):
+            tasks: tuple[asyncio.Task[None] | None, ...] = (verifier_task, dispatcher)
+            if scans is not None:
+                tasks += (scans.verifier, scans.dispatcher)
+            for task in tasks:
                 if task:
                     task.cancel()
                     with suppress(asyncio.CancelledError, ExceptionGroup):
@@ -119,6 +142,8 @@ def create_app(
 
     app = FastAPI(title="AI Website QA Team — local foundation", lifespan=lifespan)
     app.state.plane = plane
+    if scans is not None:
+        app.include_router(scans.router())
 
     @app.get("/health")
     def health() -> dict[str, str]:
