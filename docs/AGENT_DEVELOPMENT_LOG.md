@@ -3980,3 +3980,13 @@ passed.
 **Tests.** None: no behaviour changed.
 
 **Human review.** Elad requested the change; none yet of the text.
+
+## 2026-12-07 — Spec and design doc in the repository, and updated write-ups
+
+**Specification.** Elad asked for the spec and design doc in the course's templates, then for repository copies, and for the final assessment and requirements map to cover the work merged since 2026-12-06.
+
+**Change.** Docs only. `docs/design/spec.md` and `docs/design/design.md` copy the team's shared document. Its first version said that every worker is sandboxed behind a key broker. That holds on the isolated paths, not in the local Solo and Swarm AI mode, so the shared document, the submission PDF and these copies were corrected. `FINAL_ASSESSMENT.md` and `COURSE_REQUIREMENTS.md` now cover Deep Scan (#148), the redesign (#149) and both reflections (#147, #150). They say that no study has measured Deep Scan and that P1's session predates the redesign.
+
+**Checks.** Every relative link in the four files resolves. No test was written or needed. No paid call.
+
+**Human review.** None yet.
