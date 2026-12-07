@@ -123,6 +123,11 @@ def test_invalid_caps_are_refused(cap, pilot):
     "code",
     [
         "invalid_report_evidence",
+        "invalid_report_evidence_action",
+        "invalid_report_quantity",
+        "invalid_report_item",
+        "invalid_report_property",
+        "invalid_report_outcome",
         "malformed_provider_response",
         "assertion_not_offered",
         "report_requires_assertion",

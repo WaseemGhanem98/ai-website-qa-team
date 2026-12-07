@@ -538,6 +538,13 @@ ASSERTION_PARITY = [
     pytest.param(
         "cart",
         ADD_MUG,
+        _assert("cart.line_quantity_total", item="Ceramic Mug", quantity="invalid quantity"),
+        "invalid_report_quantity",
+        id="invalid-quantity",
+    ),
+    pytest.param(
+        "cart",
+        ADD_MUG,
         _assert("cart.remove_removes_selected", item="Notebook"),
         "assertion_item_not_observed",
         id="item-not-on-page",
