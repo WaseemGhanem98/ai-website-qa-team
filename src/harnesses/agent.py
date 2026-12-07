@@ -91,6 +91,15 @@ def listed_items(text: str) -> frozenset[str]:
     return frozenset(match["name"] for match in _LISTED.finditer(text))
 
 
+def _parameters(properties: JsonObject) -> JsonObject:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
+
+
 def _function(name: str, description: str, properties: JsonObject) -> JsonObject:
     return {
         "type": "function",
@@ -98,34 +107,28 @@ def _function(name: str, description: str, properties: JsonObject) -> JsonObject
             "name": name,
             "description": description,
             "strict": True,
-            "parameters": {
-                "type": "object",
-                "properties": properties,
-                "required": list(properties),
-                "additionalProperties": False,
-            },
+            "parameters": _parameters(properties),
         },
     }
 
 
 def _assertion_tool(offers: tuple[PropertyOffer, ...]) -> JsonObject:
     """One call that commits a finding to one offered property and that property's operands."""
+    variants = []
+    for offer in offers:
+        properties: JsonObject = {"property": {"type": "string", "enum": [offer.name]}}
+        for operand in offer.operands:
+            properties[operand] = {"type": _OPERAND_TYPES[operand], **_OPERAND_BOUNDS[operand]}
+        variants.append(_parameters(properties))
     fields: JsonObject = {
         "evidence_action": _EVIDENCE_ACTION,
-        "property": {"type": "string", "enum": [offer.name for offer in offers]},
+        "claim": {"anyOf": variants},
     }
-    for operand, kind in _OPERAND_TYPES.items():
-        takers = sum(operand in offer.operands for offer in offers)
-        if takers:  # null is for a property that does not take this operand
-            fields[operand] = {
-                "type": kind if takers == len(offers) else [kind, "null"],
-                **_OPERAND_BOUNDS[operand],
-            }
     intro = (
         "Report a bug candidate by committing to exactly one property below: the one the cited "
-        "observation shows does not hold. Give the operands that property lists and no others."
+        "observation shows does not hold. In claim, give that property and only its operands."
     )
-    if "item" in fields:
+    if any("item" in offer.operands for offer in offers):
         intro += " An item is a product name exactly as the cited observation shows it."
     lines = [
         f"- {offer.name}: {offer.says} Operands: {', '.join(offer.operands) or 'none'}."
@@ -402,6 +405,16 @@ def parse_report(
             if offers and report.outcome != "passed":
                 raise HarnessError("report_requires_assertion")
             return report, None
+        nested = "claim" in args
+        if nested:
+            claim = args["claim"]
+            if (
+                not isinstance(claim, dict)
+                or set(args) - {"claim", "evidence_action"}
+                or "evidence_action" in claim
+            ):
+                raise HarnessError("invalid_report")
+            args = {**claim, **{key: value for key, value in args.items() if key != "claim"}}
         raw = AssertionReport.model_validate(args)
     except ValueError:
         raise HarnessError("invalid_report") from None
@@ -411,7 +424,9 @@ def parse_report(
     given = {operand for operand in _OPERAND_TYPES if getattr(raw, operand) is not None}
     if set(offer.operands) - given:
         raise HarnessError("assertion_operand_missing")
-    if given - set(offer.operands):
+    # Legacy flat reports may use null placeholders. New variants omit non-operands.
+    supplied = set(_OPERAND_TYPES) & args.keys() if nested else given
+    if supplied - set(offer.operands):
         raise HarnessError("assertion_operand_not_taken")
     assertion = Assertion(property=raw.property, item=raw.item, quantity=raw.quantity)
     return Report(outcome="bug_candidate", evidence_action=raw.evidence_action), assertion
