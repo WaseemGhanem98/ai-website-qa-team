@@ -12,11 +12,12 @@ def money(microusd: int) -> str:
     return f"${whole:,}.{fraction}"
 
 
-def _mode(value: str, title: str, detail: str, *, checked: bool = False) -> str:
+def _mode(value: str, title: str, scale: str, detail: str, *, checked: bool = False) -> str:
     return (
         '<label class="choice mode-card">'
         f'<input type="radio" name="mode" value="{value}"{" checked" if checked else ""}>'
-        f"<span><strong>{title}</strong><small>{detail}</small></span></label>"
+        f'<span><strong>{title}</strong><span class="mode-tag">{scale}</span>'
+        f"<small>{detail}</small></span></label>"
     )
 
 
@@ -33,20 +34,32 @@ def launch(
         f"<small>{escape(agent['responsibility'])}</small></li>"
         for agent in config["agents"]
     )
-    swarm = "".join(f"<li>{escape(name)}</li>" for name in specialists)
+    journeys = ("Login", "Search", "Cart")
+    swarm = "".join(
+        f"<li><strong>{escape(name)}</strong><small>{journey}</small></li>"
+        for name, journey in zip(specialists, journeys, strict=True)
+    )
     return (
-        '<form method="post" action="/jobs" class="card stack run-launch">'
-        f'{csrf}<fieldset class="run-modes"><legend>Execution mode</legend>'
-        + _mode("solo", "Solo", "One agent. One journey.", checked=True)
-        + _mode("deep-scan", "Deep Scan", "Multiple perspectives. One journey.")
-        + _mode("swarm", "Swarm", "Three specialists. Full coverage.")
+        '<form method="post" action="/jobs" class="run-launch">'
+        f'{csrf}<div class="run-config card stack"><fieldset class="run-modes">'
+        "<legend>Execution mode</legend>"
+        + _mode("solo", "Solo", "1 agent · 1 journey", "Check a single journey.", checked=True)
+        + _mode(
+            "deep-scan",
+            "Deep Scan",
+            "3 agents · same journey",
+            "Run independent checks in parallel.",
+        )
+        + _mode("swarm", "Swarm", "3 agents · 3 journeys", "Cover Login, Search and Cart.")
         + "</fieldset>"
         + f'<fieldset class="choices run-journey"><legend>Journey</legend>{choices}</fieldset>'
         + '<fieldset class="run-fleet"><legend>Fleet size</legend>'
         '<select name="fleet_size" aria-label="Fleet size"><option value="3">3 agents</option>'
         f'</select><ul class="run-roles">{agents}</ul></fieldset>'
-        f'<ul class="run-roles run-swarm" aria-label="Swarm agents">{swarm}</ul>'
-        '<section class="run-settings" aria-label="Run settings"><dl>'
+        f'<section class="run-swarm"><h3>Specialists</h3>'
+        f'<ul class="run-roles" aria-label="Swarm agents">{swarm}</ul></section></div>'
+        '<div class="run-context"><section class="run-settings card" aria-label="Run settings">'
+        "<h2>Run settings</h2><dl>"
         f"<div><dt>Model</dt><dd>{escape(config['model'])}</dd></div>"
         f"<div><dt>Authorized target</dt><dd><code>{escape(config['target'])}</code></dd></div>"
         "<div><dt>Spending limits</dt><dd>"
@@ -57,9 +70,10 @@ def launch(
         f'<span class="swarm-limit">{money(solo_cap)} per specialist · '
         f"{money(solo_total_cap)} total</span>"
         "</dd></div></dl></section>"
-        '<label class="consent"><input type="checkbox" name="authorized" value="yes" required>'
+        '<div class="card stack launch-actions"><label class="consent">'
+        '<input type="checkbox" name="authorized" value="yes" required>'
         " I am authorized to test this target.</label>"
-        '<button type="submit" class="primary">Launch check</button></form>'
+        '<button type="submit" class="primary">Launch check</button></div></div></form>'
     )
 
 
@@ -67,7 +81,7 @@ def _duration(start: float | None, end: float | None) -> str:
     return f"{max(0, end - start):.1f} s" if start is not None and end is not None else "—"
 
 
-def _agent(agent: dict[str, Any]) -> str:
+def _agent(agent: dict[str, Any], findings: list[tuple[int, dict[str, Any]]]) -> str:
     usage = agent["usage"]
     state = agent["state"]
     status = {
@@ -99,6 +113,16 @@ def _agent(agent: dict[str, Any]) -> str:
     role = f'<p class="scan-role muted">{escape(responsibility)}</p>' if responsibility else ""
     error = agent["error_code"]
     reason = f'<p class="muted">{escape(explain(error) or error)}</p>' if error else ""
+    verified = (
+        f"<div><dt>Verified findings</dt><dd>{len(findings)}</dd></div>"
+        if (findings or verification == "complete")
+        else ""
+    )
+    evidence = "".join(
+        f'<li><a href="#finding-{number}">Finding {number}</a> {_severity(finding)}</li>'
+        for number, finding in findings
+    )
+    evidence_links = f'<ul class="scan-sources">{evidence}</ul>' if evidence else ""
     return (
         '<article class="card scan-agent">'
         f"<h3>{escape(agent['name'])}</h3>{role}"
@@ -108,14 +132,36 @@ def _agent(agent: dict[str, Any]) -> str:
         f"<div><dt>Tokens in / out</dt><dd>{usage['input_tokens']:,} / "
         f"{usage['output_tokens']:,}</dd></div>"
         f"<div><dt>Settled cost</dt><dd>{money(usage['settled_microusd'])}</dd></div>"
-        f"<div><dt>Outstanding holds</dt><dd>{money(usage['uncertain_microusd'])}</dd></div></dl>"
-        f"{details}</article>"
+        f"<div><dt>Outstanding holds</dt><dd>{money(usage['uncertain_microusd'])}</dd></div>"
+        f"{verified}</dl>{evidence_links}{details}</article>"
     )
+
+
+def _severity(finding: dict[str, Any]) -> str:
+    severity = finding.get("severity")
+    if severity not in {"critical", "high", "medium", "low"}:
+        return ""
+    return f'<span class="sev sev-{severity}">{severity.title()}</span>'
+
+
+def _source_evidence(scan_id: str, source: dict[str, Any]) -> str | None:
+    finding = source["finding"]
+    if any(
+        ref.get("kind") == "screenshot"
+        and not ref.get("sensitive", True)
+        and str(ref.get("path", "")).endswith(".png")
+        for ref in finding.get("verifier_evidence", [])
+    ):
+        return (
+            f"/deep-scans/{escape(scan_id)}/evidence/{escape(source['job_id'])}/"
+            f"{escape(finding['finding_id'])}"
+        )
+    return None
 
 
 def _findings(scan_id: str, summary: dict[str, Any]) -> str:
     findings = []
-    for group in summary["verified"]:
+    for number, group in enumerate(summary["verified"], start=1):
         assertion = group["assertion"]
         title = assertion["property"].split(".")[-1].replace("_", " ").capitalize()
         if assertion.get("item"):
@@ -123,19 +169,38 @@ def _findings(scan_id: str, summary: dict[str, Any]) -> str:
         if assertion.get("quantity") is not None:
             title += f" × {assertion['quantity']}"
         sources = group["sources"]
-        evidence = "".join(
-            f'<li>{escape(source["agent"])} · <a href="/deep-scans/{scan_id}/evidence/'
-            f'{source["job_id"]}/{escape(source["finding"]["finding_id"])}">Replay screenshot</a></li>'
-            for source in sources
-        )
+        evidence = []
+        preview = ""
+        for source in sources:
+            agent = escape(source["agent"])
+            ref = _source_evidence(scan_id, source)
+            link = f'<a href="{ref}">Replay screenshot</a>' if ref else ""
+            if ref and not preview:
+                preview = (
+                    '<figure class="scan-preview"><figcaption>Independent replay</figcaption>'
+                    f'<a href="{ref}"><img src="{ref}" loading="lazy" '
+                    f'alt="Replay evidence for {escape(title)}"></a>'
+                    '<p class="hint">Top left at full size. Open to see the whole replay.</p></figure>'
+                )
+            steps = "".join(
+                f"<li>{escape(step)}</li>" for step in source["finding"].get("steps", [])
+            )
+            replay = (
+                f"<details><summary>{agent} reproduction steps</summary>"
+                f'<ol class="replay">{steps}</ol></details>'
+                if steps
+                else ""
+            )
+            evidence.append(f"<li><strong>{agent}</strong>{link}{replay}</li>")
         count = len({source["agent"] for source in sources})
         attribution = "One reporting agent" if count == 1 else f"{count} independent discoveries"
         findings.append(
-            f'<article class="scan-finding"><h3>{escape(title)}</h3>'
+            f'<article class="scan-finding" id="finding-{number}">'
+            f"<h3>{_severity(sources[0]['finding'])} {escape(title)}</h3>"
             f'<p class="muted">{attribution}</p>'
             f"<dl><div><dt>Expected</dt><dd>{escape(group['expected'])}</dd></div>"
             f"<div><dt>Observed on replay</dt><dd>{escape(group['observed'])}</dd></div></dl>"
-            f"<ul>{evidence}</ul></article>"
+            f'{preview}<ul class="scan-sources">{"".join(evidence)}</ul></article>'
         )
     return "".join(findings) or '<p class="muted">No verified findings recorded.</p>'
 
@@ -211,19 +276,23 @@ def dashboard(
         ("Shared limit", money(scan["scan_cap"])),
     )
     metrics = "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in counts)
+    per_agent: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+    for number, group in enumerate(summary["verified"], start=1):
+        for source in group["sources"]:
+            per_agent.setdefault(source["agent"], []).append((number, source["finding"]))
     return (
         '<section class="card scan-overview"><div class="scan-header"><div>'
         f"<h2>{escape(scan['journey'].title())} journey</h2>"
         f'<p class="scan-status" role="status">{status} · {escape(scan["model"])}</p></div>{cancel}</div>'
         f'<dl class="scan-metrics">{metrics}</dl></section>'
-        '<section class="scan-section"><h2>Agents</h2><div class="scan-agents">'
-        + "".join(_agent(agent) for agent in agents)
-        + '</div></section><section class="card scan-section"><h2>Verified findings</h2>'
+        '<section class="card scan-section"><h2>Verified findings</h2>'
         '<p class="muted">The Independent Verifier replays each reported claim.</p>'
         + _findings(scan_id, summary)
         + _claims(summary["rejected"], "Rejected claims")
         + _claims(summary["unresolved"], "Unresolved claims")
-        + "</section>"
+        + '</section><section class="scan-section"><h2>Agents</h2><div class="scan-agents">'
+        + "".join(_agent(agent, per_agent.get(agent["name"], [])) for agent in agents)
+        + "</div></section>"
         + _comparison(counts, solo, comparisons, selected)
     )
 
@@ -270,7 +339,8 @@ def _comparison(
     )
     return (
         base + form + '<p class="muted">Solo uses journey-level verification. Deep Scan uses '
-        'assertion replay.</p><div class="table-wrap"><table><thead><tr><th>Metric</th>'
+        'assertion replay.</p><div class="table-wrap scan-comparison" role="region" '
+        'tabindex="0" aria-label="Run comparison"><table><thead><tr><th>Metric</th>'
         "<th>Solo</th><th>Deep Scan</th></tr></thead>"
         f"<tbody>{rows}</tbody></table></div></section>"
     )

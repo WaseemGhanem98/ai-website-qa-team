@@ -3918,3 +3918,55 @@ failure reporting and cancellation passed. Inspected the Deep Scan and Swarm lau
 and the Deep Scan report at 390 and 1280 px. No paid API calls occurred.
 
 **Human review.** Joint review requested in PR #148. No review or merge occurred in this turn.
+
+## 2026-12-07 — Premium workspace presentation
+
+**Specification.** After Deep Scan merged and its post-merge checks passed, redesign the
+existing web interface on a separate branch. Keep execution, prompts, browser isolation,
+spending, verification, auth, and study behavior in their previous paths. No paid calls.
+
+**Baseline.** PR #148 merged as `2bbb6fb` with Elad's approval relayed by the user. The
+`main` check at run `47749247984` passed before `feat/premium-ui` was created. No other
+pull requests were open at branch creation. The gstack skills were unavailable locally, so
+the test-first, verification, review and publishing steps ran directly.
+
+**Red.** `QA_UI_SCREEN_DIR=/tmp/qa-premium/before uv run --no-sync pytest -q
+tests/frontend/test_premium_ui.py --tb=short` captured the original screens.
+`test_premium_workspace_at_three_viewports` failed on the missing workspace navigation label
+and grouped history region. The second red run of the same test caught unreadably wrapped
+mobile history cells. Early integration also found the documented quickstart still used the
+existing New job navigation label. The link retained that label and the browser tests now
+open the disclosure containing verifier details.
+
+**Change.** Shared design tokens and layout in the existing stylesheet, responsive history,
+a split launcher with existing budget fields, compact status indicators, restrained outcome
+panels, evidence previews, and clearer activity and attribution. The
+[visual handoff](PREMIUM_UI.md) contains before-and-after captures and limitations.
+
+**Green.** `uv run --no-sync pytest -q tests/frontend tests/integration/test_swarm_e2e.py
+tests/integration/test_deep_scan_web.py tests/integration/test_documented_quickstart.py
+tests/integration/test_ai_model_web_diagnostics.py tests/control_plane/test_offline_startup.py
+--tb=short` finished with 203 passed. The existing contrast tests passed in both color
+schemes, and the Chromium layout fixture passed at 1280, 820 and 390 px. The Cart evidence
+capture used a seeded loopback shop. Deep Scan used mocked OpenAI transport and real
+Chromium. Ruff lint, Ruff formatting, mypy and the diff check passed.
+
+**Human review.** None yet for the redesign.
+
+**Elad's review on PR #149.** Preserve the natural-size, cropped evidence preview so that
+Cart values stay legible on a phone. Apply it to the new Deep Scan preview as well. Add a
+Swarm regression for metered results and legacy results without usage. Lead evidence now
+uses a bounded frame at the captured scale, with a link to the complete image. Thumbnails
+still fit their own frames.
+
+**Review red.** `uv run --no-sync pytest -q tests/frontend/test_web_layout.py::test_lead_screenshot_is_cropped_not_shrunk_and_dark_mode_applies
+tests/frontend/test_premium_ui.py tests/frontend/test_swarm_web.py::test_swarm_card_shows_usage_only_when_the_result_records_it
+--tb=short` reproduced two failures. The original 1280 px Solo evidence displayed at
+683 px. Deep Scan replay sizing failed at all three viewport widths. Both Swarm usage cases
+passed.
+
+**Review green.** `uv run --no-sync pytest -q tests/frontend/test_web_layout.py
+tests/frontend/test_premium_ui.py tests/frontend/test_swarm_web.py
+tests/frontend/test_web_outcome.py --tb=short` passed all 39 tests after the fix. Recaptured
+the screenshots with the readable evidence frames. Ruff, formatting, mypy and diff checks
+passed.
