@@ -3792,6 +3792,8 @@ The changes:
 
 **Shared integration check.** `uv run --no-sync pytest -q --basetemp=/tmp/q43int tests/integration/test_isolated_model_eval.py::test_a_sandboxed_cart_assertion_is_replayed_and_verified --tb=short -rs` reached a completed and verified Cart result before failing the last assertion. That assertion expects `report_assertion` on the first request, before any evidence exists. The handoff leaves integration tests with Elad. Ask Elad to check the assertion on the final request and check that the first request contains only browser tools.
 
+**Combined check.** A disposable source copy with all five changes and the proposed integration-test expectation passed 281 offline checks, including sandboxed Cart replay, Deep Scan, Swarm, and the Premium UI. The published branch retains the original Elad-owned test. The full offline `uv run --no-sync pytest -q --basetemp=/tmp/q43` run reported 1,596 passed, 15 skipped, 1 xfailed and the single shared integration assertion failure described above.
+
 **Dependency and review.** W3 branches from `main`. Land W2 first, merge updated `main` into W3, and run the combined checks. Elad’s review is pending.
 
 ## Study 4: the pilot's reliability gate stopped the study (2026-12-06)
