@@ -3970,3 +3970,13 @@ tests/frontend/test_premium_ui.py tests/frontend/test_swarm_web.py
 tests/frontend/test_web_outcome.py --tb=short` passed all 39 tests after the fix. Recaptured
 the screenshots with the readable evidence frames. Ruff, formatting, mypy and diff checks
 passed.
+
+## 2026-12-07 — Study 5 preregistration drafted
+
+**Specification.** Elad asked for a Study 5 draft, so it is ready to freeze once Waseem's Round 4 fixes (W1 to W5) land. The draft is not frozen and not approved, and no paid call was made.
+
+**Change.** Added `docs/STUDY_5_PREREGISTRATION.md`. It reruns Study 4's grid and gates after W1 to W5: 140 trials, `agents-1` and `agents-3`, ten repetitions, `replay_assertion` credit, the isolated path and seed `20261210`. It adds H12 (no `invalid_report_evidence` or `assertion_operand_not_taken`) and H13 (no catch-all `malformed_provider_response`), and widens the pilot gate to those codes. It proposes a $11.00 run cap at $0.60 per trial, inside the $11.59 left under the $15 ceiling. The go rule at Study 4's pilot cost gives $10.90. The pins for the commit, the lease flag and the commands are left for the freeze.
+
+**Tests.** None: documentation only.
+
+**Human review.** None yet.
