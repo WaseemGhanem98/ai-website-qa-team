@@ -5,6 +5,7 @@ import json
 import httpx
 
 from src.control_plane.budget import RateCard
+from src.control_plane.worker_diagnostic import Diagnostic
 from src.harnesses.agent import _unique_keys
 from src.harnesses.budgeted_model import consume_reserved_call
 from src.harnesses.contracts import HarnessError, JsonObject, ModelCall, Pricing
@@ -112,18 +113,28 @@ def chat_payload(system: str, history: list[JsonObject], tools: list[JsonObject]
 def decode_model_reply(body: bytes | bytearray) -> ModelCall:
     try:
         data = json.loads(body, object_pairs_hook=_unique_keys)
-        choices = data["choices"]
-        if data["model"] != _MODEL or len(choices) != 1:
+        model, choices = data["model"], data["choices"]
+        if not isinstance(model, str) or not isinstance(choices, list) or len(choices) != 1:
             raise ValueError
+        if model != _MODEL:
+            raise HarnessError(Diagnostic.PROVIDER_MODEL_MISMATCH.value)
         choice = choices[0]
         message = choice["message"]
-        calls = message["tool_calls"]
-        if (
-            choice["finish_reason"] != "tool_calls"
-            or message.get("refusal")
-            or len(calls) != 1
-            or calls[0]["type"] != "function"
-        ):
+        reason = choice["finish_reason"]
+        if not isinstance(message, dict) or not isinstance(reason, str):
+            raise ValueError
+        if reason in {"length", "content_filter"}:
+            raise HarnessError(Diagnostic.PROVIDER_RESPONSE_INCOMPLETE.value)
+        calls = message.get("tool_calls")
+        if calls is None:
+            calls = []
+        if not isinstance(calls, list) or any(call["type"] != "function" for call in calls):
+            raise ValueError
+        if not calls:
+            raise HarnessError(Diagnostic.PROVIDER_NO_TOOL_CALL.value)
+        if len(calls) > 1:
+            raise HarnessError(Diagnostic.PROVIDER_MULTIPLE_TOOL_CALLS.value)
+        if reason != "tool_calls" or message.get("refusal"):
             raise ValueError
         function = calls[0]["function"]
         return ModelCall(
@@ -132,5 +143,5 @@ def decode_model_reply(body: bytes | bytearray) -> ModelCall:
             input_tokens=data["usage"]["prompt_tokens"],
             output_tokens=data["usage"]["completion_tokens"],
         )
-    except (AttributeError, KeyError, IndexError, TypeError, ValueError):
-        raise HarnessError("malformed_provider_response") from None
+    except (AttributeError, KeyError, IndexError, RecursionError, TypeError, ValueError):
+        raise HarnessError(Diagnostic.PROVIDER_RESPONSE_INVALID.value) from None

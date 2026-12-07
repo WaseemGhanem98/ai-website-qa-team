@@ -20,6 +20,10 @@ class Diagnostic(StrEnum):
     PROVIDER_UNAVAILABLE = "provider_unavailable"
     PROVIDER_TIMEOUT = "provider_timeout"
     PROVIDER_RESPONSE_INVALID = "malformed_provider_response"
+    PROVIDER_RESPONSE_INCOMPLETE = "provider_response_incomplete"
+    PROVIDER_NO_TOOL_CALL = "provider_no_tool_call"
+    PROVIDER_MULTIPLE_TOOL_CALLS = "provider_multiple_tool_calls"
+    PROVIDER_MODEL_MISMATCH = "provider_model_mismatch"
     PROVIDER_RESPONSE_TOO_LARGE = "provider_response_too_large"
     PROVIDER_REQUEST_ID_INVALID = "invalid_provider_request_id"
     INSUFFICIENT_BUDGET = "insufficient_budget"
@@ -31,6 +35,15 @@ class Diagnostic(StrEnum):
 
     @property
     def job_error(self) -> str:
+        if self in {
+            self.PROVIDER_RESPONSE_INCOMPLETE,
+            self.PROVIDER_NO_TOOL_CALL,
+            self.PROVIDER_MULTIPLE_TOOL_CALLS,
+            self.PROVIDER_MODEL_MISMATCH,
+        }:
+            # The attempt diagnostic and evaluation trace carry the specific reason.
+            # Existing product job pages keep their stable provider-reply category.
+            return self.PROVIDER_RESPONSE_INVALID.value
         if self in {
             self.PROCESS_FAILED,
             self.SETUP_FAILED,

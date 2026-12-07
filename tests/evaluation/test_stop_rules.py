@@ -124,6 +124,9 @@ def test_invalid_caps_are_refused(cap, pilot):
     [
         "invalid_report_evidence",
         "malformed_provider_response",
+        "provider_response_incomplete",
+        "provider_no_tool_call",
+        "provider_multiple_tool_calls",
         "assertion_not_offered",
         "report_requires_assertion",
         "model_turn_budget_exhausted",
@@ -144,6 +147,7 @@ def test_model_side_journey_failures_are_not_infrastructure(code):
         "provider_timeout",
         "rate_limit_exceeded",
         "provider_request_failed",
+        "provider_model_mismatch",
         "dependency_failed",
         "broker_send_not_authorized",
         "durable_budget_required",

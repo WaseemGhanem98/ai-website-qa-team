@@ -3823,6 +3823,18 @@ Each task is drawn from Study 3's and Study 4's recorded failures and from Study
 
 **Human review.** None yet.
 
+## Round 4 W1 — Provider reply diagnostics (2026-12-07)
+
+**Red.** `UV_OFFLINE=1 UV_CACHE_DIR=/tmp/r4-uv uv run --no-sync pytest -q --basetemp=/tmp/r4w1red tests/harnesses/test_live_model.py tests/control_plane/test_worker_diagnostics.py tests/evaluation/test_stop_rules.py -k 'responses_reply or chat_reply or provider_reply_diagnostic or model_side_journey or provider_model_mismatch' --tb=no` gave 17 expected failures. `test_any_other_responses_reply_is_refused` failed for model mismatch, incomplete, empty, text-only, refusal and multiple calls. `test_chat_reply_uses_the_same_failure_codes` failed for model mismatch, incomplete, text-only and multiple calls. All four `test_provider_reply_diagnostic_keeps_the_existing_product_category` cases and the three new `test_model_side_journey_failures_are_not_infrastructure` cases failed. The existing generic failure cases and infrastructure classification of an unknown model mismatch code passed.
+
+**Decision.** Both provider envelopes reject incomplete replies, zero or multiple calls, and a response naming a different model with a fixed diagnostic. Malformed envelope data still uses the generic diagnostic. The first three new codes are model-side; model mismatch remains infrastructure. The evaluation reads the specific code from the attempt trace. The worker allowlist recognizes the codes and maps their product job error to the existing generic reply category, so no shared UI change is needed. Rejected replies still cannot settle usage or return a tool call.
+
+**Green.** The red command passed all 31 selected tests. Ruff, the format check and mypy passed.
+
+**Mutation.** In a disposable source copy, mapping text-only replies back to the generic code failed both decoder `text-only` cases. Removing `provider_no_tool_call` from `MODEL_SIDE` separately failed its classification test.
+
+**Human review.** Pending Elad’s review.
+
 ## 2026-12-06 — Three-agent Deep Scan product mode
 
 **Specification.** The product mission asks for three independently acting agents on the

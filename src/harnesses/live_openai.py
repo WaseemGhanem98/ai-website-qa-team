@@ -177,12 +177,24 @@ class LiveOpenAIModel(OpenAIModel):
         """Exactly one function call from a completed response of the pinned model."""
         try:
             data = json.loads(body, object_pairs_hook=_unique_keys)
-            if data["model"] != _MODEL or data["status"] != "completed":
+            model, status, output = data["model"], data["status"], data["output"]
+            if not isinstance(model, str) or not isinstance(status, str):
                 raise ValueError
-            output = data["output"]
+            if model != _MODEL:
+                raise HarnessError(Diagnostic.PROVIDER_MODEL_MISMATCH.value)
+            if not isinstance(output, list):
+                raise ValueError
+            if status != "completed":
+                raise HarnessError(Diagnostic.PROVIDER_RESPONSE_INCOMPLETE.value)
             calls = [item for item in output if item["type"] == "function_call"]
-            others = {item["type"] for item in output} - {"function_call", "reasoning"}
-            if len(calls) != 1 or others:
+            types = {item["type"] for item in output}
+            if not types <= {"function_call", "reasoning", "message"}:
+                raise ValueError
+            if not calls:
+                raise HarnessError(Diagnostic.PROVIDER_NO_TOOL_CALL.value)
+            if len(calls) > 1:
+                raise HarnessError(Diagnostic.PROVIDER_MULTIPLE_TOOL_CALLS.value)
+            if "message" in types:
                 raise ValueError
             return ModelCall(
                 name=calls[0]["name"],
@@ -190,8 +202,8 @@ class LiveOpenAIModel(OpenAIModel):
                 input_tokens=data["usage"]["input_tokens"],
                 output_tokens=data["usage"]["output_tokens"],
             )
-        except (AttributeError, KeyError, IndexError, TypeError, ValueError):
-            raise HarnessError("malformed_provider_response") from None
+        except (AttributeError, KeyError, IndexError, RecursionError, TypeError, ValueError):
+            raise HarnessError(Diagnostic.PROVIDER_RESPONSE_INVALID.value) from None
 
     def check_request(
         self, system: str, history: list[JsonObject], tools: list[JsonObject]
