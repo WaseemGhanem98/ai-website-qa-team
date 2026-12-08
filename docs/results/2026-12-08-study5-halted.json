@@ -1,0 +1,194 @@
+{
+  "arms": {
+    "agents-1": {
+      "attempted_trials": 6,
+      "attribution_gap": {
+        "credited_trials": 3,
+        "rate": 0.2,
+        "seeded_trials": 5,
+        "with_finding_on_seeded_journey": 4
+      },
+      "clean_trials": 1,
+      "clean_with_verified_false_positive": 0,
+      "cost_microusd": 317964,
+      "detected": 3,
+      "duplicate_verified_findings": 0,
+      "eligible": 5,
+      "flake_rate_upper_95": 0.7287,
+      "journey_failures": {
+        "malformed_provider_response": 2
+      },
+      "not_run_trials": 54,
+      "p50_seconds": 34.59782328650181,
+      "p95_seconds": 45.472518478985876,
+      "per_defect": {
+        "cart.discount_applied_twice": {
+          "detected": 0,
+          "trials": 1
+        },
+        "cart.remove_wrong_item": {
+          "detected": 1,
+          "trials": 1
+        },
+        "login.logout_keeps_session": {
+          "detected": 1,
+          "trials": 1
+        },
+        "search.case_sensitive": {
+          "detected": 0,
+          "trials": 1
+        },
+        "search.drops_last_result": {
+          "detected": 1,
+          "trials": 1
+        }
+      },
+      "published_without_defect": {
+        "journeys": 13,
+        "rate": 0.0,
+        "with_published": 0
+      },
+      "reliable_trials": 4,
+      "requests": 149,
+      "runner_metrics": {
+        "candidates": 7,
+        "correct_unique": 3,
+        "post_gate_precision": 1.0,
+        "reproduced": 3,
+        "reproduction_rate": 0.42857142857142855,
+        "unique_reported": 3
+      },
+      "seeded_journeys": {
+        "journeys": 4,
+        "with_candidate": 4
+      },
+      "uncertain_microusd": 84480,
+      "unseeded_journeys": {
+        "journeys": 12,
+        "with_candidate": 3
+      },
+      "voided_trials": 0
+    },
+    "agents-3": {
+      "attempted_trials": 6,
+      "attribution_gap": {
+        "credited_trials": 2,
+        "rate": 0.4,
+        "seeded_trials": 5,
+        "with_finding_on_seeded_journey": 4
+      },
+      "clean_trials": 1,
+      "clean_with_verified_false_positive": 0,
+      "cost_microusd": 268377,
+      "detected": 2,
+      "duplicate_verified_findings": 0,
+      "eligible": 5,
+      "flake_rate_upper_95": 0.5818,
+      "journey_failures": {
+        "malformed_provider_response": 1
+      },
+      "not_run_trials": 54,
+      "p50_seconds": 12.808905214507831,
+      "p95_seconds": 23.699667678010883,
+      "per_defect": {
+        "cart.discount_applied_twice": {
+          "detected": 0,
+          "trials": 1
+        },
+        "cart.remove_wrong_item": {
+          "detected": 0,
+          "trials": 1
+        },
+        "login.logout_keeps_session": {
+          "detected": 1,
+          "trials": 1
+        },
+        "search.case_sensitive": {
+          "detected": 0,
+          "trials": 1
+        },
+        "search.drops_last_result": {
+          "detected": 1,
+          "trials": 1
+        }
+      },
+      "published_without_defect": {
+        "journeys": 13,
+        "rate": 0.0,
+        "with_published": 0
+      },
+      "reliable_trials": 5,
+      "requests": 139,
+      "runner_metrics": {
+        "candidates": 12,
+        "correct_unique": 2,
+        "post_gate_precision": 1.0,
+        "reproduced": 2,
+        "reproduction_rate": 0.16666666666666666,
+        "unique_reported": 2
+      },
+      "seeded_journeys": {
+        "journeys": 5,
+        "with_candidate": 4
+      },
+      "uncertain_microusd": 42240,
+      "unseeded_journeys": {
+        "journeys": 12,
+        "with_candidate": 8
+      },
+      "voided_trials": 0
+    }
+  },
+  "configuration_sha256": "c282f38ba2830ebedcee15b1733d7d0b76b5a5754a960debb27d1c38313011fc",
+  "credit_basis": "replay_assertion",
+  "finished_utc": "2026-12-08T14:46:46+00:00",
+  "halted": {
+    "detail": {
+      "spend_microusd": 713061,
+      "uncertain_microusd": 126720
+    },
+    "reason": "stop_rule",
+    "repetition": 1,
+    "rule": "R6"
+  },
+  "isolated": true,
+  "label": "HALTED by stop rule R6 after repetition 1; partial result. AI model detector, matched widths 1 and 3, assertion-level credit",
+  "ledger": {
+    "matches_receipts": true,
+    "receipts_microusd": 713061,
+    "settled_microusd": 586341,
+    "uncertain_microusd": 126720
+  },
+  "manifest_sha256": "79d848acc6de4cda05c360701ac9576e5eaa4de9a0398ba233929490a28791b8",
+  "mode": "live_model",
+  "model": "gpt-5.4-mini-2026-03-17",
+  "paired_mcnemar_exact_p": 1.0,
+  "paired_seeded": {
+    "both": 2,
+    "neither": 2,
+    "only_agents_1": 1,
+    "only_agents_3": 0
+  },
+  "pins": {
+    "assertions_sha256": "d8885ae8edbd2ae39e7e646dc832b1eb2bf6339bfdccb018edbdab550d0dc809",
+    "controls_sha256": "b02ba29880202254d04b85765b8a8e2e88834291771f7017c2de9acf56932299",
+    "git_commit": "f7dc572aa1d935f93140aa32b3397cb771454d32",
+    "git_dirty": false,
+    "image_digest": "sha256:7e088e5c6af44ca24d3dbb956d490f57314702676464f6d24c3694154919e2f9",
+    "oracles_sha256": "918faadb72d725d79279b3b4bfd97ea7d2f40edafe2ad52f4bf11efd350c1c9e",
+    "plans_sha256": "c18ba7ea6940691f5184790c12294caa6670d7e754da73f0caa8f7641d832831",
+    "properties_sha256": "bce76c78137db1972aa8eb04631f26aa68355b088812a4f5983a7c7288308296"
+  },
+  "provider": "openai",
+  "repetitions": 10,
+  "run_id": "afa61fde999b4777a50d9afb81a9dc99",
+  "seed": 20261210,
+  "started_utc": "2026-12-08T14:42:06+00:00",
+  "trial_budget": {
+    "actions": 192,
+    "cost_microusd": 600000,
+    "input_tokens": 1536000,
+    "output_tokens": 98304,
+    "seconds": 600.0
+  }
+}

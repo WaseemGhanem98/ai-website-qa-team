@@ -152,4 +152,71 @@ The threats of Studies 3 and 4 carry over. New here:
 
 ## Results
 
-*Empty until the run.*
+**The study halted on stop rule R6 after repetition 1 of 10. It is a partial study.** Uncertain spend was 17.8% of the study's spend, above R6's 15%. The minimum of 10 repetitions was not met, so every number below is descriptive and no preregistered test can be read. The study is not rerun or continued.
+
+Run on 2026-12-08, from a fresh clone of freeze commit `f7dc572` (`git_dirty: false`), on the pinned host image, with OpenAI `gpt-5.4-mini-2026-03-17`. Pilot 14:39:06 to 14:41:46 UTC, study 14:42:06 to 14:46:46 UTC. Receipts: [pilot](results/2026-12-08-study5-pilot.json) and [study](results/2026-12-08-study5-halted.json), each run's `analysis.json`. They name no scenario. The trial receipts, `claims.json` and the ledger stay outside the repository.
+
+### Before the paid run
+
+The dry run at the freeze commit: 140 of 140 trials reliable, no halt, every pin as in section 3, lease 30 s.
+
+### The two gates
+
+| Gate | Rule | Pilot | Result |
+|---|---|---|---|
+| 1, reliability | No named report code, at most 1 of 6 unreliable | 6 of 6 reliable, no journey failure | **Passes** |
+| 2, go rule, 140 trials | 1.10 × *c* × 140 + pilot ≤ $11.00 | *c* = $0.0704; $11.26 | Fails |
+| 2, go rule, 120 trials | the same, after the first cut | $9.71 | **Passes** |
+
+As section 2 orders, `login.wrong_password_accepted` was cut: 5 seeded scenarios and the clean one (manifest sha256 `79d848acc6de4cda05c360701ac9576e5eaa4de9a0398ba233929490a28791b8`), 50 planned seeded pairs. The study command mounted that manifest in place of the pinned one; nothing else differed. OpenAI accepted the W3 and W4 schemas.
+
+### The halt
+
+12 trials ran, 6 per arm; 108 were `not_run`. Three journeys ended on `malformed_provider_response`, two in `agents-1` and one in `agents-3`. The decoder refuses such a reply without reading its usage, so each keeps its whole $0.042240 reservation as uncertain: $0.126720 of $0.713061. R6 has no minimum number of trials, so three such replies in the first repetition were enough.
+
+**What is known about the cause.** W1 rules out an incomplete response, a reply with no tool call, several tool calls, and another model: each has its own code now. What is left for the catch-all includes a tool call with text beside it, an output item of an unknown type, and a body or field that does not validate. The receipts keep no model output, so which one is unconfirmed.
+
+### Spend
+
+| | Settled | Uncertain | Total |
+|---|---|---|---|
+| Pilot | $0.422215 | $0 | $0.422215 |
+| Study, `agents-1` | $0.317964 | $0.084480 | $0.402444 |
+| Study, `agents-3` | $0.268377 | $0.042240 | $0.310617 |
+| **Study 5 in all** | **$1.008556** | **$0.126720** | **$1.135276** |
+
+Rate-card prices; the ledger matches the receipts. Of the $15 ceiling, $4.545685 is spent and $10.454315 is left. S12 waits on OpenAI's usage export for 2026-12-08.
+
+### What the one repetition shows
+
+| Measure | `agents-1` | `agents-3` |
+|---|---|---|
+| P1, attributed recall | 3 of 5 | 2 of 5 |
+| S2, clean trials with a published finding | 0 of 1 | 0 of 1 |
+| S3, wrong publications | 0 of 3 | 0 of 2 |
+| S4, decoy claims | 0 of 7 findings | 0 of 12 |
+| S5, inconclusive | 2 of 7 | 3 of 12 |
+| S6, not reproduced | 2 of 7 | 7 of 12 |
+| S10, reliable trials | 4 of 6 | 5 of 6 |
+| S11, median seconds | 34.6 | 12.8 |
+| S13, publications where there is no defect | 0 of 13 journey runs | 0 of 13 |
+
+On the 5 matched pairs: both found 2, neither 2, only `agents-1` 1. Exact McNemar p = 1.0.
+
+### The hypotheses
+
+None is tested. What the partial data say:
+
+| # | Reading |
+|---|---|
+| H1 | Not distinguishable. |
+| H8 | Points against: 2 of 6 and 1 of 6 unreliable, above 15% in both arms, at a very small sample. |
+| H11 | No `invalid_report` code in 12 trials. |
+| H12 | No `invalid_report_evidence` or `assertion_operand_not_taken` in 12 trials. |
+| H13 | **Counted against:** 3 journeys ended on the catch-all `malformed_provider_response`. |
+
+### What follows
+
+- The report failures W3 and W4 target did not appear in the 18 paid trials, pilot included. That is consistent with the fixes working and too few to show it.
+- The remaining failure is `malformed_provider_response`. It needs a code for each remaining cause, and the decoder could settle a refused reply whose usage is readable instead of holding the full reservation.
+- A rerun is a new study with its own preregistration and Elad's approval.
