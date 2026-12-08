@@ -1,6 +1,6 @@
 # Study 5 preregistration: Study 4 again, after the Round 4 reliability fixes
 
-**Status on 2026-12-07: draft, not frozen, not approved. No paid call has been made for this study.** It cannot be frozen until the Round 4 fixes W1 to W5 are merged (section 8).
+**Status on 2026-12-08: frozen and approved; W1 to W5 are merged (#159). No paid call had been made for this study at the freeze.**
 
 Study 3 halted on stop rule R5 after 2 of 10 repetitions ([STUDY_3_PREREGISTRATION.md](STUDY_3_PREREGISTRATION.md#results)). Study 4's pilot reliability gate stopped it before the study began ([STUDY_4_PREREGISTRATION.md](STUDY_4_PREREGISTRATION.md#results)). Neither is rerun or continued. This file is a new study with its own preregistration, as both studies' rules require, and all three results are reported.
 
@@ -65,14 +65,14 @@ Study 4's grid, unchanged, so the two can be read side by side:
 
 | Pin | Value |
 |---|---|
-| Commit the study runs at | *At the freeze:* `main` after W1 to W5 are merged. Run from a fresh clone of the freeze commit; `run.json` records `pins.git_commit` and `pins.git_dirty`. |
+| Commit the study runs at | `f72e670b9a683357e732dcf6b22a7230744488aa`, `main` after #159. The run is from a fresh clone at the freeze commit, whose only change from `f72e670` is this file and the development log; `run.json` records it as `pins.git_commit`, with `pins.git_dirty`. |
 | Study manifest sha256 | `5d823c5ba067ceff9699943e6574c478aefd2f7cbcd58c30b32f2416ab9bc022`, Study 4's (`~/qa-private/study4-manifest.json`) |
 | Pilot manifest sha256 | `b5856a126db88af3868e9b2af9d19ce033d20a9ac5ce0303097e6f3a6354f111`, Study 3's and Study 4's |
-| Blind plans, controls, properties, assertions, oracles | *At the freeze:* recorded by the dry run at the freeze commit. Plans, controls, properties and oracles are expected to equal Study 4's; any difference is listed here. |
-| Worker lease (W5) | *At the freeze:* the flag name and value W5 adds, at its evaluation default. |
-| Linux host image digest | `sha256:7e088e5c6af44ca24d3dbb956d490f57314702676464f6d24c3694154919e2f9` (`qa-codex-host:0.153.0`), unless W1 to W5 need a new image. |
+| Blind plans, controls, properties, assertions, oracles | All equal Study 4's pins: plans `c18ba7ea6940691f5184790c12294caa6670d7e754da73f0caa8f7641d832831`, controls `b02ba29880202254d04b85765b8a8e2e88834291771f7017c2de9acf56932299`, properties `bce76c78137db1972aa8eb04631f26aa68355b088812a4f5983a7c7288308296`, assertions `d8885ae8edbd2ae39e7e646dc832b1eb2bf6339bfdccb018edbdab550d0dc809`, oracles `918faadb72d725d79279b3b4bfd97ea7d2f40edafe2ad52f4bf11efd350c1c9e`, as recorded by the dry run of #159's code. The dry run at the freeze commit must record the same before the pilot. |
+| Worker lease (W5) | `--worker-lease-seconds 30`, the evaluation default. `run.json` records it as `worker_lease_seconds`. |
+| Linux host image digest | `sha256:7e088e5c6af44ca24d3dbb956d490f57314702676464f6d24c3694154919e2f9` (`qa-codex-host:0.153.0`), Study 4's. |
 | Seed | `20261210` |
-| Exact run commands | *At the freeze:* Study 4's two commands, with the output directory `~/qa-private/study5`, the run cap of section 6, the seed above, and the W5 lease flag. |
+| Exact run commands | From a fresh clone of the freeze commit at `$CLONE`, run from the main checkout so `var/openai-api-key` is the key file. The key reaches the container on stdin and is written to `/tmp/key` (owner-only); the detector sandbox mounts its own `/tmp`. Pilot: `docker run --rm -i --security-opt seccomp=unconfined --security-opt systempaths=unconfined --init --cpus 4 --memory 4g --pids-limit 2048 --read-only --tmpfs /tmp:rw,exec,size=1g --tmpfs /home/qa:rw,size=64m -v "$CLONE:/work:ro" -v "$HOME/qa-private/model-eval/pilot-manifest.json:/manifest/pilot.json:ro" -v "$HOME/qa-private/study4-manifest.json:/manifest/study.json:ro" -v "$HOME/qa-private/study5:/out" qa-codex-host:0.153.0 sh -c 'umask 077 && cat > /tmp/key && exec python -m scripts.run_model_eval /manifest/pilot.json /out/pilot --repetitions 1 --isolated --credit-basis replay_assertion --widths 1,3 --seed 20261210 --worker-lease-seconds 30 --key-file /tmp/key --ledger /out/ledger.sqlite3 --run-cap-usd 11.00 --image-digest sha256:7e088e5c6af44ca24d3dbb956d490f57314702676464f6d24c3694154919e2f9' < var/openai-api-key`. Study, with `$PILOT_USD` the pilot's spend from its `analysis.json` `ledger`: `docker run --rm -i --security-opt seccomp=unconfined --security-opt systempaths=unconfined --init --cpus 4 --memory 4g --pids-limit 2048 --read-only --tmpfs /tmp:rw,exec,size=1g --tmpfs /home/qa:rw,size=64m -v "$CLONE:/work:ro" -v "$HOME/qa-private/model-eval/pilot-manifest.json:/manifest/pilot.json:ro" -v "$HOME/qa-private/study4-manifest.json:/manifest/study.json:ro" -v "$HOME/qa-private/study5:/out" qa-codex-host:0.153.0 sh -c 'umask 077 && cat > /tmp/key && exec python -m scripts.run_model_eval /manifest/study.json /out/study --repetitions 10 --pilot-spend-usd $PILOT_USD --isolated --credit-basis replay_assertion --widths 1,3 --seed 20261210 --worker-lease-seconds 30 --key-file /tmp/key --ledger /out/ledger.sqlite3 --run-cap-usd 11.00 --image-digest sha256:7e088e5c6af44ca24d3dbb956d490f57314702676464f6d24c3694154919e2f9' < var/openai-api-key`. |
 
 ## 4. Analysis
 
@@ -126,7 +126,7 @@ No paid call for this study happens until Elad names all four values: provider, 
 
 | Arms | Provider | Model | Per-trial cap | Run cap | Named by Elad on |
 |---|---|---|---|---|---|
-| `agents-1` and `agents-3` | OpenAI | `gpt-5.4-mini` | $0.60 | $11.00, pilot and study together | *At the freeze, in his words* |
+| `agents-1` and `agents-3` | OpenAI | `gpt-5.4-mini` | $0.60 | $11.00, pilot and study together | 2026-12-08, in Elad's words: "Yes, run Study 5", answering "Approve paid Study 5: OpenAI gpt-5.4-mini, $0.60 per trial, $11.00 total cap?" |
 
 ### S12
 

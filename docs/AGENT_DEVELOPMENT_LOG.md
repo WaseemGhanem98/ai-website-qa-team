@@ -4080,3 +4080,11 @@ passed.
 **Dry run.** Study 4's manifest on the Linux host from a fresh clone (seed 20261210, scripted model, no cost): 140 of 140 trials reliable, no halt, ledger equal to receipts, worker lease 30 s in `run.json`. It does not show that OpenAI accepts the new schemas.
 
 **Human review.** Elad asked for the merge; none yet of the code.
+
+## 2026-12-08 — Study 5 frozen
+
+**Specification.** Elad approved Study 5 with "Yes, run Study 5", answering "Approve paid Study 5: OpenAI gpt-5.4-mini, $0.60 per trial, $11.00 total cap?".
+
+**Change.** Documentation only. The pins, the run commands, the approval and the status line of `docs/STUDY_5_PREREGISTRATION.md` are filled, on `main` at `f72e670` (after #159). No hypothesis, gate or grid changed. No paid call had been made at this point.
+
+**Human review.** Elad approved the four values; none yet of the text.
