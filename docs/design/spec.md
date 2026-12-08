@@ -42,7 +42,7 @@ A user signs in to a local web app, picks a journey (Login, Search or Cart) on a
 | A hostile page cannot make an obedient agent leave scope or leak a secret | Met | Security suite, after three fixes |
 | The production harness is controlled as a finished worker | Met | Codex CLI 0.153.0: 10 sandboxed runs, 4 of 5 seeded verified, 0 of 5 clean published |
 | Single vs multi-agent comparison under equal budgets, every denominator reported | Met | Widths 1, 3, 5 and 7 at three repetitions |
-| Ten repetitions per condition per scenario, with attributed credit | Not met | Studies 3 and 4 stopped on unreliable trials; fixes W1–W5 due Dec 9 |
+| Ten repetitions per condition per scenario, with attributed credit | Not met | Studies 3 and 4 stopped on unreliable trials; Study 5, after fixes W1–W5, halted after 1 of 10 repetitions |
 | Codex CLI as an arm on the hidden manifest | Not met | Cart runs only |
 | Human review of ADR-012 and Studies 3 and 4 | Open | Elad, by Dec 10 |
 

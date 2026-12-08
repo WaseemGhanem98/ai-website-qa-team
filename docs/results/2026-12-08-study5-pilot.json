@@ -1,0 +1,150 @@
+{
+  "arms": {
+    "agents-1": {
+      "attempted_trials": 3,
+      "attribution_gap": {
+        "credited_trials": 1,
+        "rate": 0.0,
+        "seeded_trials": 1,
+        "with_finding_on_seeded_journey": 1
+      },
+      "clean_trials": 2,
+      "clean_with_verified_false_positive": 0,
+      "cost_microusd": 212519,
+      "detected": 1,
+      "duplicate_verified_findings": 0,
+      "eligible": 1,
+      "flake_rate_upper_95": 0.6316,
+      "journey_failures": {},
+      "not_run_trials": 0,
+      "p50_seconds": 40.56274747700081,
+      "p95_seconds": 41.165096726996126,
+      "per_defect": {
+        "cart.total_ignores_quantity": {
+          "detected": 1,
+          "trials": 1
+        }
+      },
+      "published_without_defect": {
+        "journeys": 8,
+        "rate": 0.0,
+        "with_published": 0
+      },
+      "reliable_trials": 3,
+      "requests": 90,
+      "runner_metrics": {
+        "candidates": 2,
+        "correct_unique": 1,
+        "post_gate_precision": 1.0,
+        "reproduced": 1,
+        "reproduction_rate": 0.5,
+        "unique_reported": 1
+      },
+      "seeded_journeys": {
+        "journeys": 1,
+        "with_candidate": 1
+      },
+      "uncertain_microusd": 0,
+      "unseeded_journeys": {
+        "journeys": 8,
+        "with_candidate": 1
+      },
+      "voided_trials": 0
+    },
+    "agents-3": {
+      "attempted_trials": 3,
+      "attribution_gap": {
+        "credited_trials": 1,
+        "rate": 0.0,
+        "seeded_trials": 1,
+        "with_finding_on_seeded_journey": 1
+      },
+      "clean_trials": 2,
+      "clean_with_verified_false_positive": 0,
+      "cost_microusd": 209696,
+      "detected": 1,
+      "duplicate_verified_findings": 0,
+      "eligible": 1,
+      "flake_rate_upper_95": 0.6316,
+      "journey_failures": {},
+      "not_run_trials": 0,
+      "p50_seconds": 16.495240008021938,
+      "p95_seconds": 18.03584855000372,
+      "per_defect": {
+        "cart.total_ignores_quantity": {
+          "detected": 1,
+          "trials": 1
+        }
+      },
+      "published_without_defect": {
+        "journeys": 8,
+        "rate": 0.0,
+        "with_published": 0
+      },
+      "reliable_trials": 3,
+      "requests": 93,
+      "runner_metrics": {
+        "candidates": 3,
+        "correct_unique": 1,
+        "post_gate_precision": 1.0,
+        "reproduced": 1,
+        "reproduction_rate": 0.3333333333333333,
+        "unique_reported": 1
+      },
+      "seeded_journeys": {
+        "journeys": 1,
+        "with_candidate": 1
+      },
+      "uncertain_microusd": 0,
+      "unseeded_journeys": {
+        "journeys": 8,
+        "with_candidate": 2
+      },
+      "voided_trials": 0
+    }
+  },
+  "configuration_sha256": "c282f38ba2830ebedcee15b1733d7d0b76b5a5754a960debb27d1c38313011fc",
+  "credit_basis": "replay_assertion",
+  "finished_utc": "2026-12-08T14:41:46+00:00",
+  "halted": null,
+  "isolated": true,
+  "label": "AI model detector, matched widths 1 and 3, assertion-level credit",
+  "ledger": {
+    "matches_receipts": true,
+    "receipts_microusd": 422215,
+    "settled_microusd": 422215,
+    "uncertain_microusd": 0
+  },
+  "manifest_sha256": "b5856a126db88af3868e9b2af9d19ce033d20a9ac5ce0303097e6f3a6354f111",
+  "mode": "live_model",
+  "model": "gpt-5.4-mini-2026-03-17",
+  "paired_mcnemar_exact_p": 1.0,
+  "paired_seeded": {
+    "both": 1,
+    "neither": 0,
+    "only_agents_1": 0,
+    "only_agents_3": 0
+  },
+  "pins": {
+    "assertions_sha256": "d8885ae8edbd2ae39e7e646dc832b1eb2bf6339bfdccb018edbdab550d0dc809",
+    "controls_sha256": "b02ba29880202254d04b85765b8a8e2e88834291771f7017c2de9acf56932299",
+    "git_commit": "f7dc572aa1d935f93140aa32b3397cb771454d32",
+    "git_dirty": false,
+    "image_digest": "sha256:7e088e5c6af44ca24d3dbb956d490f57314702676464f6d24c3694154919e2f9",
+    "oracles_sha256": "918faadb72d725d79279b3b4bfd97ea7d2f40edafe2ad52f4bf11efd350c1c9e",
+    "plans_sha256": "c18ba7ea6940691f5184790c12294caa6670d7e754da73f0caa8f7641d832831",
+    "properties_sha256": "bce76c78137db1972aa8eb04631f26aa68355b088812a4f5983a7c7288308296"
+  },
+  "provider": "openai",
+  "repetitions": 1,
+  "run_id": "a7a4ae51ae5140e9ab82e52cefb07635",
+  "seed": 20261210,
+  "started_utc": "2026-12-08T14:39:06+00:00",
+  "trial_budget": {
+    "actions": 192,
+    "cost_microusd": 600000,
+    "input_tokens": 1536000,
+    "output_tokens": 98304,
+    "seconds": 600.0
+  }
+}

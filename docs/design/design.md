@@ -120,4 +120,4 @@ else:
 - **Privacy.** Only a synthetic shop and synthetic test credentials. Agents name a credential and the gateway fills it in, masked in screenshots. The outside participant is recorded only as P1. Keys and sessions are never committed.
 - **Cost.** Reserve before send, per-check and total caps, and uncertain replies held. Live-model work cost $17.56 up to Dec 4 and $3.41 since Dec 5, of a $15 ceiling. The Dec 4 ledger matched OpenAI's records request for request.
 - **Observability.** Per-attempt trace events, fixed failure codes split into model-side and infrastructure, per-finding receipts, `run.json` with pinned hashes, and a development log of every agent-assisted change.
-- **Reliability.** Worker leases of 5 s renewed every 1.7 s; stop rules checked at each repetition boundary. 18 of the 48 most recent paid trials failed on the model's output; fixes W1–W5 are due Dec 9.
+- **Reliability.** Worker leases of 5 s renewed every 1.7 s (30 s in evaluation runs); stop rules checked at each repetition boundary. 18 of the 48 paid trials of Studies 3 and 4 failed on the model's output; after fixes W1–W5, 3 of Study 5's 18 did.

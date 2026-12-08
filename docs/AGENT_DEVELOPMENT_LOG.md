@@ -4088,3 +4088,13 @@ passed.
 **Change.** Documentation only. The pins, the run commands, the approval and the status line of `docs/STUDY_5_PREREGISTRATION.md` are filled, on `main` at `f72e670` (after #159). No hypothesis, gate or grid changed. No paid call had been made at this point.
 
 **Human review.** Elad approved the four values; none yet of the text.
+
+## 2026-12-08 — Study 5 run: halted on R6
+
+**Specification.** Elad's approval of Study 5, as recorded at the freeze.
+
+**Result.** Dry run at the freeze commit clean (140 of 140). Pilot: 6 of 6 reliable, $0.422215. The go rule failed at 140 trials ($11.26) and held at 120 ($9.71), so the first cut was applied. The study halted on R6 after 1 of 10 repetitions: three `malformed_provider_response` journeys left 17.8% of its spend uncertain. Study 5 cost $1.135276 in all. It was not rerun.
+
+**Change.** Documentation and two receipts: the Results of `docs/STUDY_5_PREREGISTRATION.md`, `docs/results/2026-12-08-study5-pilot.json` and `-halted.json`, and the final assessment, requirements map, spec and design copies.
+
+**Human review.** None yet.
