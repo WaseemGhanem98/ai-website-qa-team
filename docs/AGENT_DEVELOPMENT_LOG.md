@@ -4037,6 +4037,16 @@ tests/frontend/test_web_outcome.py --tb=short` passed all 39 tests after the fix
 the screenshots with the readable evidence frames. Ruff, formatting, mypy and diff checks
 passed.
 
+## 2026-12-07 — Study 5 preregistration drafted
+
+**Specification.** Elad asked for a Study 5 draft, so it is ready to freeze once Waseem's Round 4 fixes (W1 to W5) land. The draft is not frozen and not approved, and no paid call was made.
+
+**Change.** Added `docs/STUDY_5_PREREGISTRATION.md`. It reruns Study 4's grid and gates after W1 to W5: 140 trials, `agents-1` and `agents-3`, ten repetitions, `replay_assertion` credit, the isolated path and seed `20261210`. It adds H12 (no `invalid_report_evidence` or `assertion_operand_not_taken`) and H13 (no catch-all `malformed_provider_response`), and widens the pilot gate to those codes. It proposes a $11.00 run cap at $0.60 per trial, inside the $11.59 left under the $15 ceiling. The go rule at Study 4's pilot cost gives $10.90. The pins for the commit, the lease flag and the commands are left for the freeze.
+
+**Tests.** None: documentation only.
+
+**Human review.** None yet.
+
 ## 2026-12-07 — Boundary-of-trust card brought up to date
 
 **Specification.** Elad asked to fix `docs/BOUNDARY_OF_TRUST.md` after closing issue #11. The card still called the live broker and restricted provider egress "pending", described the #35, #36 and #38 protections as unmerged, and said joint review was pending.
@@ -4070,3 +4080,11 @@ passed.
 **Dry run.** Study 4's manifest on the Linux host from a fresh clone (seed 20261210, scripted model, no cost): 140 of 140 trials reliable, no halt, ledger equal to receipts, worker lease 30 s in `run.json`. It does not show that OpenAI accepts the new schemas.
 
 **Human review.** Elad asked for the merge; none yet of the code.
+
+## 2026-12-08 — Study 5 frozen
+
+**Specification.** Elad approved Study 5 with "Yes, run Study 5", answering "Approve paid Study 5: OpenAI gpt-5.4-mini, $0.60 per trial, $11.00 total cap?".
+
+**Change.** Documentation only. The pins, the run commands, the approval and the status line of `docs/STUDY_5_PREREGISTRATION.md` are filled, on `main` at `f72e670` (after #159). No hypothesis, gate or grid changed. No paid call had been made at this point.
+
+**Human review.** Elad approved the four values; none yet of the text.
