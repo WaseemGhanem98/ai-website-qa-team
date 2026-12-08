@@ -3530,6 +3530,20 @@ The preregistration's budget section now says the caps are at the ledger's price
 
 **Human review.** None yet.
 
+## Round 4 W4 — Per-property report operands (2026-12-07)
+
+**Red.** `python -m pytest -q --basetemp=/tmp/q44red tests/harnesses/test_report_schema.py -k 'offered_property or same_order or override' --tb=short`, using the frozen project interpreter, gave seven expected failures. All three `test_each_offered_property_schema_accepts_exactly_the_parser_operands` cases and all three `test_decoys_and_real_properties_use_the_same_order_and_schema_shape` cases found the old flat schema. `test_an_assertion_envelope_cannot_override_its_evidence_or_mix_shapes` found that the parser refused a valid nested assertion.
+
+**Decision.** Keep one `report_assertion` tool and put an `anyOf` under the `claim` property. Each variant pins one catalog property and requires exactly its operands. The root remains an object and the existing Codex MCP tool names remain valid. Real and decoy offers are built through the same loop in public catalog order. The parser normalizes the new shape before existing checks, rejects mixed forms and nested evidence indices, and still accepts legacy flat reports with their prior semantics. This changes the offered tool schema, with no changes to the pinned plans, property catalog, verification or scoring.
+
+**Green.** `uv run --no-sync pytest -q --basetemp=/tmp/q44green tests/harnesses/test_report_schema.py tests/harnesses/test_property_offers.py tests/harnesses/test_live_properties.py tests/control_plane/test_journey_broker.py tests/harnesses/test_codex_cli.py --tb=short` passed 180 tests, including browser replay against a mocked provider. Ruff, formatting and mypy passed. The full offline `uv run --no-sync pytest -q --basetemp=/tmp/q44` run reported 1,589 passed, 15 skipped and 1 xfailed.
+
+**Mutation.** Discarding the presence of null operands in new nested claims failed all three `test_each_offered_property_schema_accepts_exactly_the_parser_operands` cases in a disposable source copy.
+
+**Combined check.** A disposable source copy kept W3's per-turn evidence field beside W4's `claim.anyOf` variants and retained both sets of assertions in the broker and browser tests. The combined selection passed 281 offline tests. The review branches stayed separate.
+
+**Dependency and review.** W4 branches from `main`. Land W2 then W3 first. Merge updated `main` into this branch and run the combined checks before merging W4. Elad’s review is pending.
+
 ## Study 3 run rules: stop rules at a repetition boundary, pins and precision counts (Round 3, 2026-12-05)
 
 **Specification.** From the coordinating agent: close gaps G12, G14 and G15 of `docs/STUDY_3_DRY_RUN.md`, test-first, on a branch from #133's head. G12: check stop rules R2, R4, R5 and R6 at each repetition boundary as the preregistration defines them, through a hook in the runner; a rule that fires halts like R1. G14: `run.json` records the commit, the hashes of the plans, controls and property catalog, an image digest when given, and the UTC start and end. G15: `analysis.json` carries the scorer's precision counts per arm as `runner_metrics`. No paid call, loopback only.
@@ -3764,6 +3778,18 @@ The changes:
 
 **Human review.** None yet.
 
+## Round 4 W2 — Invalid report field diagnostics (2026-12-07)
+
+**Red.** `python -m pytest -q --basetemp=/tmp/q42red tests/harnesses/test_property_offers.py tests/harnesses/test_team_agent.py tests/control_plane/test_journey_broker.py tests/evaluation/test_stop_rules.py -k 'does_not_allow or first_field or rejections_do_not_reach or invalid-quantity or model_side_journey' --tb=no`, using the frozen project interpreter, gave 16 expected failures. `test_a_report_the_offer_does_not_allow_fails_closed_with_its_reason` failed for four invalid items, an extra outcome, and invalid quantity, evidence action and property. `test_report_diagnostic_uses_the_first_field_and_never_the_value`, `test_rejections_do_not_reach_browser[replies8-limits8-invalid_report_outcome-actions8]`, `test_a_refused_assertion_gets_the_in_process_harness_code[invalid-quantity]` and all five new `test_model_side_journey_failures_are_not_infrastructure` cases failed. The unknown-field case stayed green.
+
+**Decision.** `parse_report` maps only the first Pydantic error location using an explicit five-field table. It excludes submitted inputs and validation context. Unmapped locations still use `invalid_report`. The isolated broker already delegates field validation to `parse_report`. Its own generic `invalid_report` remains for a missing or non-report pending call.
+
+**Green.** `uv run --no-sync pytest -q --basetemp=/tmp/q42green tests/harnesses/test_property_offers.py tests/harnesses/test_team_agent.py tests/harnesses/test_report_schema.py tests/control_plane/test_journey_broker.py tests/evaluation/test_stop_rules.py --tb=short` passed 209 tests. Ruff, the format check and mypy passed. The full offline `uv run --no-sync pytest -q --basetemp=/tmp/q42` run reported 1,592 passed, 15 skipped and 1 xfailed.
+
+**Mutation.** Selecting the last validation error instead of the first failed `test_report_diagnostic_uses_the_first_field_and_never_the_value` in a disposable source copy.
+
+**Human review.** Pending Elad’s review.
+
 ## Study 4: approval, dry run and freeze (2026-12-06)
 
 **Approval.** Elad, answering "Approve Study 4 at OpenAI gpt-5.4-mini, $0.60 per trial, $11.50 run cap?": "Yes, approve". Recorded in the approval row of `docs/STUDY_4_PREREGISTRATION.md`.
@@ -3779,6 +3805,22 @@ The changes:
 **Risk carried into the paid run.** `lease_expired` under host load is counted as infrastructure by R4 (over 10% halts). The paid run is started with the host otherwise idle.
 
 **Human review.** None yet.
+
+## Round 4 W3 — Report evidence window (2026-12-07)
+
+**Red.** The first run had three fixture errors from treating the test-plan string as a control list. Corrected the fixture before changing runtime code. `python -m pytest -q --basetemp=/tmp/q43red tests/harnesses/test_evidence_tools.py tests/control_plane/test_journey_broker.py -k 'cited_action_schema or no_model_call or each_journey_sends or assertion_credit_the_broker' --tb=no`, using the frozen project interpreter, then gave 19 expected failures. All 12 `test_cited_action_schema_matches_the_loop` cases, `test_no_model_call_is_sent_without_an_available_tool`, and each journey of `test_each_journey_sends_its_plan_and_offers_only_its_own_controls` and `test_on_assertion_credit_the_broker_offers_the_journeys_properties` failed because the old tool list exposed reports too early, including on a turn with no eligible action or report.
+
+**Decision.** The in-process harness and trusted attempt broker expose report tools only after a control activation has eligible evidence. The schema uses the first activation and latest observation as bounds and enumerates eligible evidence IDs, including discontinuous sets. Descriptions list those IDs. The runtime checks still reject a scripted or malformed call that bypasses the schema. When no action or report is allowed, the path returns the existing exhaustion code before reserving another model call. Codex CLI keeps the static MCP schema because its gateway does not advertise tool-list changes and builds the list once.
+
+**Green.** The first broad run found four browser-fixture assertions and one scripted assertion that assumed a report was visible immediately. Updated the owned tests to check the opening and later turns. `uv run --no-sync pytest -q --basetemp=/tmp/q43focus tests/harnesses/test_evidence_tools.py tests/harnesses/test_property_offers.py tests/harnesses/test_team_agent.py tests/harnesses/test_report_schema.py tests/harnesses/test_live_properties.py tests/control_plane/test_journey_broker.py tests/harnesses/test_codex_cli.py --tb=short` passed 213 tests. Ruff, formatting and mypy passed.
+
+**Mutation.** Advertising evidence-free observations in a disposable source copy failed all 12 `test_cited_action_schema_matches_the_loop` cases.
+
+**Shared integration check.** `uv run --no-sync pytest -q --basetemp=/tmp/q43int tests/integration/test_isolated_model_eval.py::test_a_sandboxed_cart_assertion_is_replayed_and_verified --tb=short -rs` reached a completed and verified Cart result before failing the last assertion. That assertion expects `report_assertion` on the first request, before any evidence exists. The handoff leaves integration tests with Elad. Ask Elad to check the assertion on the final request and check that the first request contains only browser tools.
+
+**Combined check.** A disposable source copy with all five changes and the proposed integration-test expectation passed 281 offline checks, including sandboxed Cart replay, Deep Scan, Swarm, and the Premium UI. The published branch retains the original Elad-owned test. The full offline `uv run --no-sync pytest -q --basetemp=/tmp/q43` run reported 1,596 passed, 15 skipped, 1 xfailed and the single shared integration assertion failure described above.
+
+**Dependency and review.** W3 branches from `main`. Land W2 first, merge updated `main` into W3, and run the combined checks. Elad’s review is pending.
 
 ## Study 4: the pilot's reliability gate stopped the study (2026-12-06)
 
@@ -3808,6 +3850,18 @@ Every figure is taken from the two preregistrations' Results sections and their 
 
 **Human review.** None yet.
 
+## Round 4 W5 — Evaluation worker lease (2026-12-07)
+
+**Red.** `python -m pytest -q --basetemp=/tmp/q45red tests/evaluation/test_worker_lease.py --tb=short`, using the frozen project interpreter, gave five failures. `test_a_renewal_delayed_beyond_five_seconds_survives_the_default_evaluation_lease` confirmed the 5 s lease expired before a 6 s renewal. `test_an_expired_evaluation_lease_still_fails_the_trial_as_infrastructure` reclaimed the attempts but found zero infrastructure trials in the runner receipts. `test_lease_cli_reaches_the_worker_and_run_receipt` failed for both the missing default and the missing override. `test_the_trial_deadline_still_bounds_a_worker_with_a_longer_lease` could not set the lease on the experiment.
+
+**Decision.** `--worker-lease-seconds` defaults to 30 seconds for model evaluation, including the dry-run path. The runner records the effective value in `run.json` and includes it in the configuration fingerprint. It passes through the model session to `ControlPlane`. The product engine default stays at five seconds. An abandoned evaluation attempt becomes eligible for reclaim 30 seconds after the last successful renewal, 25 seconds later than before. The trial deadline and attempt fencing stay independent. An authoritative `lease_expired` job failure is reported as infrastructure even if a sibling journey finished.
+
+**Green.** `uv run --no-sync pytest -q --basetemp=/tmp/q45green tests/evaluation/test_worker_lease.py tests/evaluation/test_runner.py tests/control_plane/test_lifecycle.py --tb=short` passed 55 tests. Ruff, formatting and mypy passed. Lease and expiry tests advance the store clock with a scripted worker. The deadline test uses the real trial timeout. The full offline `uv run --no-sync pytest -q --basetemp=/tmp/q45` run reported 1,589 passed, 15 skipped and 1 xfailed.
+
+**Mutation.** Setting the evaluation default back to five seconds in a disposable source copy failed `test_a_renewal_delayed_beyond_five_seconds_survives_the_default_evaluation_lease`.
+
+**Human review.** Pending Elad’s review.
+
 ## Round 4 handoff: model-side reliability tasks for Waseem (2026-12-06)
 
 **Specification.** From Elad: "Give waseem things to fix".
@@ -3822,6 +3876,18 @@ Every figure is taken from the two preregistrations' Results sections and their 
 Each task is drawn from Study 3's and Study 4's recorded failures and from Study 4's first dry run.
 
 **Human review.** None yet.
+
+## Round 4 W1 — Provider reply diagnostics (2026-12-07)
+
+**Red.** `UV_OFFLINE=1 UV_CACHE_DIR=/tmp/r4-uv uv run --no-sync pytest -q --basetemp=/tmp/r4w1red tests/harnesses/test_live_model.py tests/control_plane/test_worker_diagnostics.py tests/evaluation/test_stop_rules.py -k 'responses_reply or chat_reply or provider_reply_diagnostic or model_side_journey or provider_model_mismatch' --tb=no` gave 17 expected failures. `test_any_other_responses_reply_is_refused` failed for model mismatch, incomplete, empty, text-only, refusal and multiple calls. `test_chat_reply_uses_the_same_failure_codes` failed for model mismatch, incomplete, text-only and multiple calls. All four `test_provider_reply_diagnostic_keeps_the_existing_product_category` cases and the three new `test_model_side_journey_failures_are_not_infrastructure` cases failed. The existing generic failure cases and infrastructure classification of an unknown model mismatch code passed.
+
+**Decision.** Both provider envelopes reject incomplete replies, zero or multiple calls, and a response naming a different model with a fixed diagnostic. Malformed envelope data still uses the generic diagnostic. The first three new codes are model-side. A model mismatch remains infrastructure. The evaluation reads the specific code from the attempt trace. The worker allowlist recognizes the codes and maps their product job error to the existing generic reply category, so no shared UI change is needed. Rejected replies still cannot settle usage or return a tool call.
+
+**Green.** The red command passed all 31 selected tests. Ruff, the format check and mypy passed. The full offline `uv run --no-sync pytest -q --basetemp=/tmp/q41` run passed with 1,608 passed, 6 skipped and 1 xfailed.
+
+**Mutation.** In a disposable source copy, mapping text-only replies back to the generic code failed both decoder `text-only` cases. Removing `provider_no_tool_call` from `MODEL_SIDE` separately failed its classification test.
+
+**Human review.** Pending Elad’s review.
 
 ## 2026-12-06 — Three-agent Deep Scan product mode
 
@@ -3980,3 +4046,37 @@ passed.
 **Tests.** None: documentation only.
 
 **Human review.** None yet.
+
+## 2026-12-07 — Boundary-of-trust card brought up to date
+
+**Specification.** Elad asked to fix `docs/BOUNDARY_OF_TRUST.md` after closing issue #11. The card still called the live broker and restricted provider egress "pending", described the #35, #36 and #38 protections as unmerged, and said joint review was pending.
+
+**Change.** Documentation only. The card now separates the isolated live paths (evaluation per ADR-013, Codex CLI, Deep Scan: bubblewrap worker with no key or network, key and ledger in the supervisor's broker) from the local web app's AI mode, whose worker still reads the key with unrestricted egress. It cites the 2026-12-04 usage reconciliation and says the #35/#36/#38 protections reached `main` through #40, #42 and #44. Each claim was checked against `docs/DECISIONS.md` (ADR-013), `docs/CODEX_CLI_HARNESS.md`, `docs/ARCHITECTURE.md`, `docs/USAGE_RECONCILIATION.md`, `docs/REPOSITORY_CONSOLIDATION.md` and the code (`src/browser/gateway.py`, `scripts/run_web.py`, `frontend/web/app.py`).
+
+**Tests.** None: no behaviour changed.
+
+**Human review.** Elad requested the change; none yet of the text.
+
+## 2026-12-07 — Spec and design doc in the repository, and updated write-ups
+
+**Specification.** Elad asked for the spec and design doc in the course's templates, then for repository copies, and for the final assessment and requirements map to cover the work merged since 2026-12-06.
+
+**Change.** Docs only. `docs/design/spec.md` and `docs/design/design.md` copy the team's shared document. Its first version said that every worker is sandboxed behind a key broker. That holds on the isolated paths, not in the local Solo and Swarm AI mode, so the shared document, the submission PDF and these copies were corrected. `FINAL_ASSESSMENT.md` and `COURSE_REQUIREMENTS.md` now cover Deep Scan (#148), the redesign (#149) and both reflections (#147, #150). They say that no study has measured Deep Scan and that P1's session predates the redesign.
+
+**Checks.** Every relative link in the four files resolves. No test was written or needed. No paid call.
+
+**Human review.** None yet.
+
+## 2026-12-07 — Round 4 W1 to W5 integrated
+
+**Specification.** Elad asked to merge Waseem's five Round 4 PRs (#154 to #158) once green. Each must be up to date with `main`, and nobody pushes to the other person's branch, so one integration branch merges all five with their commits intact.
+
+**Change.** #157 (W4) conflicted with #156 (W3) in `src/harnesses/agent.py`, `tests/control_plane/test_journey_broker.py` and `tests/harnesses/test_live_properties.py`. The resolution keeps W3's per-turn `evidence_action` bounds and W4's nested `claim`. W3 stops offering the report tools before there is evidence, so `tests/integration/test_isolated_model_eval.py` now expects only browser tools in the first request and `report_assertion` in the last. Codex's review of #156 named the same outdated test.
+
+**Red.** On the Linux host with the five branches merged, `python -m pytest -q tests/integration/test_isolated_model_eval.py`: 1 failed, 7 passed. The failure was `test_a_sandboxed_cart_assertion_is_replayed_and_verified`, because the first request no longer offers `report_assertion`.
+
+**Green.** The same command after the test update: 8 passed. On macOS, `uv run pytest -q`: 1,568 passed, 77 skipped, 1 xfailed. Ruff, formatting and mypy passed.
+
+**Dry run.** Study 4's manifest on the Linux host from a fresh clone (seed 20261210, scripted model, no cost): 140 of 140 trials reliable, no halt, ledger equal to receipts, worker lease 30 s in `run.json`. It does not show that OpenAI accepts the new schemas.
+
+**Human review.** Elad asked for the merge; none yet of the code.

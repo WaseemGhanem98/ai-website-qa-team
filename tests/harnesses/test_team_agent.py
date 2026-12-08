@@ -190,7 +190,7 @@ async def test_model_chooses_actions_and_reports_evidence(tmp_path):
         (
             [call("report", '{"outcome":"verified","evidence_action":1}')],
             Limits(),
-            "invalid_report",
+            "invalid_report_outcome",
             [],
         ),
         ([RuntimeError("raw provider data")], Limits(), "dependency_failed", []),

@@ -339,6 +339,6 @@ async def test_a_sandboxed_cart_assertion_is_replayed_and_verified(namespace, tm
     (record,) = log
     assert (record.state, record.failure, record.candidates) == ("COMPLETED", None, 1)
     assert len(record.verified) == 1
-    # The detector was told the offers: the tool it was given lists the Cart properties.
-    tools = {tool["name"]: tool for tool in sent[0]["payload"]["tools"]}
-    assert "report_assertion" in tools
+    # No evidence yet, so no report tool. Once there is, the offers are the Cart properties.
+    assert {tool["name"] for tool in sent[0]["payload"]["tools"]} == {"observe", "activate"}
+    assert "report_assertion" in {tool["name"] for tool in sent[-1]["payload"]["tools"]}

@@ -24,6 +24,7 @@ from src.harnesses.budgeted_model import BudgetedModel
 from src.harnesses.contracts import HarnessError
 from src.harnesses.live_openai import LiveOpenAIModel
 from src.harnesses.live_shop import TEST_PLANS, live_factory
+from src.harnesses.openai_model import decode_model_reply
 from src.verification.gate import Gate
 from src.verification.service import ReportStore, VerificationService
 from src.verification.verifier import VerdictSigner
@@ -167,31 +168,116 @@ def test_a_well_formed_responses_reply_is_one_function_call(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "changes",
+    ("changes", "code"),
     [
-        {"model": "gpt-5.4-2026-03-05"},
-        {"status": "incomplete"},
-        {"output": []},
-        {"output": [{"type": "message", "content": [{"type": "refusal", "refusal": "no"}]}]},
-        {
-            "output": [
-                {"type": "function_call", "call_id": "a", "name": "observe", "arguments": "{}"},
-                {"type": "function_call", "call_id": "b", "name": "observe", "arguments": "{}"},
-            ]
-        },
-        {
-            "output": [
-                {"type": "function_call", "call_id": "a", "name": "observe", "arguments": "{}"},
-                {"type": "message", "content": [{"type": "output_text", "text": "done"}]},
-            ]
-        },
-        {"usage": {}},
+        pytest.param({"model": "other-model"}, "provider_model_mismatch", id="model-mismatch"),
+        pytest.param(
+            {"status": "incomplete", "output": []}, "provider_response_incomplete", id="incomplete"
+        ),
+        pytest.param({"output": []}, "provider_no_tool_call", id="empty"),
+        pytest.param(
+            {"output": [{"type": "message", "content": [{"type": "output_text", "text": "done"}]}]},
+            "provider_no_tool_call",
+            id="text-only",
+        ),
+        pytest.param(
+            {"output": [{"type": "message", "content": [{"type": "refusal", "refusal": "no"}]}]},
+            "provider_no_tool_call",
+            id="refusal",
+        ),
+        pytest.param(
+            {
+                "output": [
+                    {"type": "function_call", "call_id": "a", "name": "observe", "arguments": "{}"},
+                    {"type": "function_call", "call_id": "b", "name": "observe", "arguments": "{}"},
+                ]
+            },
+            "provider_multiple_tool_calls",
+            id="multiple-calls",
+        ),
+        pytest.param(
+            {
+                "output": [
+                    {"type": "function_call", "call_id": "a", "name": "observe", "arguments": "{}"},
+                    {"type": "message", "content": [{"type": "output_text", "text": "done"}]},
+                ]
+            },
+            "malformed_provider_response",
+            id="mixed-output",
+        ),
+        pytest.param({"usage": {}}, "malformed_provider_response", id="invalid-usage"),
+        pytest.param({"output": {}}, "malformed_provider_response", id="invalid-output"),
     ],
 )
-def test_any_other_responses_reply_is_refused(tmp_path, changes):
+def test_any_other_responses_reply_is_refused(tmp_path, changes, code):
     model = LiveOpenAIModel(key_file(tmp_path))
-    with pytest.raises(HarnessError, match="malformed_provider_response"):
+    with pytest.raises(HarnessError, match=f"^{code}$"):
         model.decode(_reply(**changes))
+
+
+_CHAT_CALL = {
+    "id": "call_a",
+    "type": "function",
+    "function": {"name": "observe", "arguments": "{}"},
+}
+
+
+@pytest.mark.parametrize(
+    ("model", "finish_reason", "message", "code"),
+    [
+        pytest.param(
+            "other-model",
+            "tool_calls",
+            {"tool_calls": [_CHAT_CALL]},
+            "provider_model_mismatch",
+            id="model-mismatch",
+        ),
+        pytest.param(
+            "gpt-5.4-mini-2026-03-17",
+            "length",
+            {"content": "partial"},
+            "provider_response_incomplete",
+            id="incomplete",
+        ),
+        pytest.param(
+            "gpt-5.4-mini-2026-03-17",
+            "stop",
+            {"content": "done"},
+            "provider_no_tool_call",
+            id="text-only",
+        ),
+        pytest.param(
+            "gpt-5.4-mini-2026-03-17",
+            "tool_calls",
+            {"tool_calls": [_CHAT_CALL, {**_CHAT_CALL, "id": "call_b"}]},
+            "provider_multiple_tool_calls",
+            id="multiple-calls",
+        ),
+        pytest.param(
+            "gpt-5.4-mini-2026-03-17",
+            "tool_calls",
+            {"tool_calls": {}},
+            "malformed_provider_response",
+            id="invalid-calls",
+        ),
+    ],
+)
+def test_chat_reply_uses_the_same_failure_codes(model, finish_reason, message, code):
+    body = json.dumps(
+        {
+            "model": model,
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": finish_reason,
+                    "message": {"role": "assistant", **message},
+                }
+            ],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 7},
+        }
+    ).encode()
+    with pytest.raises(HarnessError, match=f"^{code}$"):
+        decode_model_reply(body)
 
 
 async def test_a_request_larger_than_the_reservation_is_refused_before_sending(tmp_path):

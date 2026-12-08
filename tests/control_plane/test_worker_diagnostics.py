@@ -39,3 +39,22 @@ def test_child_diagnostic_rejects_unbounded_content_and_symlinks(tmp_path):
     private.write_text("provider_authentication_failed")
     path.symlink_to(private)
     assert _child_diagnostic(path) is Diagnostic.PROCESS_FAILED
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "provider_response_incomplete",
+        "provider_no_tool_call",
+        "provider_multiple_tool_calls",
+        "provider_model_mismatch",
+    ],
+)
+def test_provider_reply_diagnostic_keeps_the_existing_product_category(tmp_path, code):
+    from src.control_plane.process_worker import _child_diagnostic
+
+    path = tmp_path / "diagnostic"
+    path.write_text(code, encoding="ascii")
+    diagnostic = _child_diagnostic(path)
+    assert diagnostic.value == code
+    assert diagnostic.job_error == "malformed_provider_response"

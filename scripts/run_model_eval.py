@@ -86,12 +86,14 @@ from src.evaluation.model_session import (
 )
 from src.evaluation.pins import image_digest, study_pins
 from src.evaluation.runner import (
+    DEFAULT_WORKER_LEASE_SECONDS,
     Arms,
     Boundary,
     Budget,
     Experiment,
     Halt,
     TrialVerdict,
+    check_worker_lease_seconds,
     run_experiment,
 )
 from src.evaluation.stop_rules import (
@@ -678,6 +680,7 @@ def experiment(
     live: bool,
     isolated: bool = False,
     credit_basis: CreditBasis = "journey_oracle",
+    worker_lease_seconds: float = DEFAULT_WORKER_LEASE_SECONDS,
 ) -> Experiment:
     """Widths one and three keep the original layout; five and seven rotate specialists."""
     return Experiment(
@@ -695,6 +698,7 @@ def experiment(
         mode="live_model" if live else "offline_fixture",
         isolated=isolated,
         credit_basis=credit_basis,
+        worker_lease_seconds=worker_lease_seconds,
     )
 
 
@@ -729,6 +733,7 @@ async def evaluate(
     credit_basis: CreditBasis = "journey_oracle",
     pilot_spend_microusd: int = 0,
     image: str | None = None,
+    worker_lease_seconds: float = DEFAULT_WORKER_LEASE_SECONDS,
 ) -> dict[str, object]:
     digest = manifest_hash(manifest)
     pins = study_pins(image)
@@ -758,6 +763,7 @@ async def evaluate(
         live=live,
         isolated=isolated,
         credit_basis=credit_basis,
+        worker_lease_seconds=worker_lease_seconds,
     )
     _outside_repository(Path(tempfile.gettempdir()), "scratch_inside_repository")
     with tempfile.TemporaryDirectory(prefix="qa-model-eval-") as directory:
@@ -770,6 +776,7 @@ async def evaluate(
             log=records,
             credit_basis=credit_basis,
             watch=watch,
+            worker_lease_seconds=worker_lease_seconds,
         )
         result = await run_experiment(
             plan,
@@ -801,6 +808,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--key-file", type=Path)
     parser.add_argument("--ledger", type=Path)
     parser.add_argument("--run-cap-usd", default="1.00")
+    parser.add_argument(
+        "--worker-lease-seconds",
+        type=float,
+        default=DEFAULT_WORKER_LEASE_SECONDS,
+        help="evaluation worker lease after each renewal (default: %(default)s seconds)",
+    )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--widths", choices=list(WIDTH_PAIRS), default="1,3")
     parser.add_argument(
@@ -822,6 +835,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="the Linux host image's digest (sha256:...), recorded in run.json",
     )
     args = parser.parse_args(argv)
+    try:
+        check_worker_lease_seconds(args.worker_lease_seconds)
+    except ValueError:
+        parser.error("--worker-lease-seconds must be a finite positive number")
     if args.plant_cases and not args.dry_run:
         raise SystemExit("plant_cases_requires_dry_run")
     if args.plant_cases and args.credit_basis != "replay_assertion":
@@ -888,6 +905,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     credit_basis=args.credit_basis,
                     pilot_spend_microusd=pilot,
                     image=image,
+                    worker_lease_seconds=args.worker_lease_seconds,
                 )
             )
         except Exception as error:

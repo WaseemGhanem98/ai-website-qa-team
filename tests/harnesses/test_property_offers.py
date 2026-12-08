@@ -116,7 +116,10 @@ def test_a_journeys_report_tool_lists_exactly_that_journeys_properties(journey):
     offers = property_offers(journey)
     report = tool(model_tools(CONTROLS, offers, actions_open=True), "report_assertion")
     names = sorted(SHOP_ASSERTIONS.properties(journey))
-    assert report["parameters"]["properties"]["property"] == {"type": "string", "enum": names}
+    variants = report["parameters"]["properties"]["claim"]["anyOf"]
+    assert [variant["properties"]["property"]["enum"] for variant in variants] == [
+        [name] for name in names
+    ]
     # Each offered property comes with its sentence and the operands it takes.
     for entry in for_journey(journey):
         operands = ", ".join(entry.operands) or "none"
@@ -127,32 +130,17 @@ def test_a_journeys_report_tool_lists_exactly_that_journeys_properties(journey):
             assert other.name not in json.dumps(report)
 
 
-@pytest.mark.parametrize(
-    ("journey", "operands"),
-    [
-        ("login", {}),
-        ("search", {}),
-        (
-            "cart",
-            {
-                "item": {"type": ["string", "null"], "pattern": ITEM_PATTERN},
-                "quantity": {"type": ["integer", "null"], "minimum": 1, "maximum": 99},
-            },
-        ),
-    ],
-)
-def test_the_report_tool_takes_a_property_its_operands_and_nothing_else(journey, operands):
-    # No field can carry an expected value, a defect name or free text about the bug.
-    report = tool(
-        model_tools(CONTROLS, property_offers(journey), actions_open=True), "report_assertion"
-    )
+@pytest.mark.parametrize("journey", JOURNEYS)
+def test_the_report_tool_takes_a_property_its_operands_and_nothing_else(journey):
+    offers = property_offers(journey)
+    report = tool(model_tools(CONTROLS, offers, actions_open=True), "report_assertion")
     fields = report["parameters"]["properties"]
-    assert {
-        name: fields[name] for name in fields if name not in {"property", "evidence_action"}
-    } == operands
+    assert set(fields) == {"claim", "evidence_action"}
     assert fields["evidence_action"] == {"type": "integer", "minimum": 1}
     assert report["parameters"]["required"] == list(fields)
     assert report["parameters"]["additionalProperties"] is False
+    for variant, offer in zip(fields["claim"]["anyOf"], offers, strict=True):
+        assert set(variant["properties"]) == {"property", *offer.operands}
 
 
 def test_with_properties_offered_the_plain_report_tool_offers_only_a_pass():
@@ -228,18 +216,19 @@ TOTAL = {"property": "cart.line_quantity_total", "item": "Ceramic Mug", "quantit
         # Text typed into a field is not a listed product.
         ("cart", {**TOTAL, "item": "Desk Lamp"}, "assertion_item_not_observed"),
         # A control character is refused outright, so no fragment can span lines.
-        ("cart", {**TOTAL, "item": "Ceramic Mug\n"}, "invalid_report"),
-        ("cart", {**TOTAL, "item": 'Mug"\n- cell "$12.00'}, "invalid_report"),
-        ("cart", {**TOTAL, "item": "Ceramic\tMug"}, "invalid_report"),
-        ("cart", {**TOTAL, "item": "Ceramic Mug\x7f"}, "invalid_report"),
+        ("cart", {**TOTAL, "item": "Ceramic Mug\n"}, "invalid_report_item"),
+        ("cart", {**TOTAL, "item": 'Mug"\n- cell "$12.00'}, "invalid_report_item"),
+        ("cart", {**TOTAL, "item": "Ceramic\tMug"}, "invalid_report_item"),
+        ("cart", {**TOTAL, "item": "Ceramic Mug\x7f"}, "invalid_report_item"),
         # Anything beyond the property and its operands.
         ("cart", {**TOTAL, "expected": "Total: $24.00"}, "invalid_report"),
-        ("cart", {**TOTAL, "outcome": "bug_candidate"}, "invalid_report"),
-        ("cart", {**TOTAL, "quantity": "2"}, "invalid_report"),
+        ("cart", {**TOTAL, "outcome": "bug_candidate"}, "invalid_report_outcome"),
+        ("cart", {**TOTAL, "quantity": "2"}, "invalid_report_quantity"),
+        ("cart", {**TOTAL, "evidence_action": 0}, "invalid_report_evidence_action"),
         (
             "cart",
             {"property": "Cart Total!", "item": "Ceramic Mug", "quantity": 2},
-            "invalid_report",
+            "invalid_report_property",
         ),
     ],
     ids=lambda value: value if isinstance(value, str) else None,
@@ -261,6 +250,18 @@ async def test_a_report_the_offer_does_not_allow_fails_closed_with_its_reason(
     events = receipt(harness, assignment)
     assert (events[-1]["event"], events[-1]["code"]) == ("failed", code)
     assert not any(event["event"] == "completed" for event in events)
+
+
+async def test_report_diagnostic_uses_the_first_field_and_never_the_value(tmp_path):
+    marker = "private-submitted-outcome"
+    report = call("report", json.dumps({"outcome": marker, "evidence_action": 0}))
+    harness, _, assignment, _ = offered_run(tmp_path, "cart", report)
+    with pytest.raises(HarnessError, match="^invalid_report_outcome$") as error:
+        await harness.run(assignment)
+    events = receipt(harness, assignment)
+    assert events[-1]["code"] == "invalid_report_outcome"
+    assert marker not in str(error.value)
+    assert marker not in json.dumps(events)
 
 
 @pytest.mark.parametrize("journey", JOURNEYS)
@@ -290,7 +291,7 @@ async def test_with_no_properties_offered_a_bug_still_goes_through_the_plain_rep
     assert harness.assertion_properties == ()
     result = await harness.run(assignment)
     assert (result.outcome, result.assertion) == ("bug_candidate", None)
-    assert [t["function"]["name"] for t in model.tools[0]] == ["report", "observe", "activate"]
+    assert [t["function"]["name"] for t in model.tools[0]] == ["observe", "activate"]
 
 
 @pytest.mark.parametrize(
@@ -408,8 +409,9 @@ def test_offers_are_plain_data_copied_from_the_public_catalog():
 def test_a_bare_property_name_still_means_the_cart_total_with_both_operands():
     # The brokered path still passes this one name. It keeps its two required operands.
     report = tool(model_tools(CONTROLS, BARE, actions_open=True), "report_assertion")
-    assert report["parameters"]["properties"] == {
-        "evidence_action": {"type": "integer", "minimum": 1},
+    fields = report["parameters"]["properties"]
+    (variant,) = fields["claim"]["anyOf"]
+    assert variant["properties"] == {
         "property": {"type": "string", "enum": list(BARE)},
         "item": {"type": "string", "pattern": ITEM_PATTERN},
         "quantity": {"type": "integer", "minimum": 1, "maximum": 99},
