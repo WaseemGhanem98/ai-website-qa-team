@@ -4098,3 +4098,11 @@ passed.
 **Change.** Documentation and two receipts: the Results of `docs/STUDY_5_PREREGISTRATION.md`, `docs/results/2026-12-08-study5-pilot.json` and `-halted.json`, and the final assessment, requirements map, spec and design copies.
 
 **Human review.** None yet.
+
+## 2026-12-09 — Round 4 marked complete
+
+**Specification.** Elad's correction: W1 to W5 "were complete by waseem".
+
+**Change.** `docs/FINAL_ASSESSMENT.md` no longer lists Round 4 as next work, and `docs/handoffs/README.md` no longer gives it a due date. Both credit Waseem and point to #159. Documentation only; no tests apply.
+
+**Human review.** Elad gave the correction; none yet of the text.

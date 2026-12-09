@@ -104,7 +104,7 @@ Two people worked with coding agents test-first. Behaviour changes are recorded 
 
 ## What we would do next
 
-- Finish Round 4 ([W1 to W5](handoffs/round-4-reliability.md), due 2026-12-09), which targets the remaining model-side failures (`invalid_report_evidence`, `malformed_provider_response`, `assertion_operand_not_taken`). Keep each refused report's failing field as a fixed code so a failure can be explained from its receipt.
+- Explain the provider replies the decoder still refuses. Waseem completed Round 4 ([W1 to W5](handoffs/round-4-reliability.md), merged in #159), which gave most refusals their own fixed codes. Study 5's three refused replies still fell under the catch-all `malformed_provider_response`, so its remaining causes need their own codes too.
 - Then run the ten-repetition study with attributed credit, which Studies 3 to 5 set up but did not finish. The refused provider replies come first. It needs its own preregistration and Elad's approval of its budget.
 - Add the Codex CLI harness as an arm on the hidden manifest, and grow the evidence: a held-out set of new defects and more outside participants.
 - Measure Deep Scan against Solo on matched trials.
