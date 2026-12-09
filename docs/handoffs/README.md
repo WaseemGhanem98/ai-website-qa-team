@@ -2,7 +2,7 @@
 
 **Product implementation:** [Multi-agent product and UI handoff for Elad](multi-agent-product/HANDOFF.md).
 
-**Current: [Round 4 (2026-12-06), model-side reliability](round-4-reliability.md).** Five test-first tasks for Waseem (W1 to W5), PRs by 2026-12-09.
+**Latest: [Round 4 (2026-12-06), model-side reliability](round-4-reliability.md).** Five test-first tasks (W1 to W5). Waseem completed all five; they were merged in #159 on 2026-12-08.
 
 **Before it: [Round 3 (2026-12-04), close the evaluation's weak spots](round-3-evaluation-gaps.md).** Elad's side did about 90%; Waseem had three small tasks.
 
