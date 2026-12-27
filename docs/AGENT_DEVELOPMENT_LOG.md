@@ -4132,3 +4132,15 @@ passed.
 **Comparison script.** `scripts/compare_models.py` pairs finished runs on match group and arm, and refuses runs whose manifest, seed, plans or credit basis differ. Red: `tests/evaluation/test_compare_models.py` failed at import. Green: 9 passed.
 
 **Human review.** Elad chose the models and the cap; none yet of the code or the design.
+
+## 2026-12-27 — Three-model comparison run
+
+**Specification.** The design in [MODEL_COMPARISON.md](MODEL_COMPARISON.md), pushed at `3867608` before the pilots. Elad approved the models and the $15 cap.
+
+**Result.** `gpt-6-luna` and `gpt-5.4-nano` completed 126 trials each. The `gpt-5.4-mini` baseline ran out of OpenAI quota and stop rule R4 halted it at 84 of 126. The planned test then favours Luna (Holm p = 0.009), which is an effect of the quota failure, and the write-up says so. Settled usage was $4.97 at list price.
+
+**Change.** Results in `MODEL_COMPARISON.md`, the aggregate receipt, and pointers in the final assessment and requirements map. No code changed after the preregistration.
+
+**Checks.** Before the pilots, the full suite in five parallel parts on macOS: 1,585 passed, 77 skipped, 1 xfailed. Ledger totals equal the receipts on all three runs.
+
+**Human review.** None yet.

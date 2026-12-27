@@ -70,3 +70,78 @@ Per model and arm, as in [MODEL_EVALUATION.md](MODEL_EVALUATION.md): defects det
 - Trial times are not matched across models: two run side by side and one alone.
 - `gpt-6-luna` is an alias, so OpenAI could change what it serves.
 - The coding agent that wrote this file has read the earlier studies' results on the same manifest.
+
+## Results
+
+Run on 2026-12-27, after the deadline, at `3867608` with a clean tree. The pilots allowed three repetitions for every model. Aggregates: [results/2026-12-27-model-comparison.json](results/2026-12-27-model-comparison.json). Trial receipts and claims stay private.
+
+**`gpt-6-luna` and `gpt-5.4-nano` completed all 126 trials. The `gpt-5.4-mini` baseline did not.** From 07:51 UTC OpenAI refused its calls for lack of quota (`provider_quota_exhausted`, 63 journeys). Stop rule R4 halted it after repetition 2, at 84 of 126 trials. Every journey of trials 64 to 84 was lost to it. **The planned comparison with the baseline is therefore not valid**, and no claim that one model beats another is made here.
+
+### The two completed models
+
+| Measure | Luna, 1 agent | Luna, 3 agents | nano, 1 agent | nano, 3 agents |
+|---|---|---|---|---|
+| Seeded defects detected (journey-level) | 28/36 | 29/36 | 28/36 | 28/36 |
+| Defects found in all three repetitions | 8/12 | 7/12 | 8/12 | 8/12 |
+| Clean trials with a published finding | 0/27 | 0/27 | 0/27 | 0/27 |
+| Candidate raised on journeys with the seeded defect | 31/36 | 32/36 | 29/36 | 30/36 |
+| Candidate raised on journeys with no seeded defect | 90/153 (59%) | 87/153 (57%) | 56/153 (37%) | 50/153 (33%) |
+| Published findings with the right oracle | 28/31 | 29/32 | 28/29 | 28/30 |
+| Reliable trials | 63/63 | 63/63 | 63/63 | 63/63 |
+| Median / 95th percentile trial time | 27.4 / 34.9 s | 11.7 / 17.9 s | 37.3 / 51.2 s | 14.5 / 20.1 s |
+| Cost at list price | $0.18 | $0.19 | $0.59 | $0.58 |
+
+One agent against three, matched pairs: Luna 3 and 4 discordant (p = 1.0), nano 2 and 2 (p = 1.0). Neither model ever found `search.drops_last_result`.
+
+### Read detection together with the false alarms
+
+**Both models raise candidates on many healthy journeys**: 57 to 59% for Luna and 33 to 37% for nano. In the first study `gpt-5.4-mini` did so on 1 to 2%, but with other test plans, so the difference is not the model's alone: in this study's partial baseline it was 21/75 and 19/71. Under journey-level credit, a detector that reports often is credited often, so the detection rows above are inflated.
+
+A check made after seeing the results, not planned: how many credited detections cite a page identical to one that some model also cited on a journey with no seeded defect? Such a page does not show the defect by itself.
+
+| | Credited | Cited page also cited on a healthy journey | Cited page seen only with a defect |
+|---|---|---|---|
+| Luna, 1 / 3 agents | 28 / 29 | 13 / 15 | 15 / 14 |
+| nano, 1 / 3 agents | 28 / 28 | 12 / 12 | 16 / 16 |
+
+So about half of the detections have evidence that stands on its own. The others may still be real: a login page after correct credentials is a symptom that looks like a normal page.
+
+**The verifier rejected every false alarm.** All 283 findings that Luna and nano raised on healthy journeys were stopped: 271 did not reproduce, 12 were inconclusive, and none reached a report.
+
+### The baseline, and what it can still say
+
+As planned, every attempted trial stays in the denominator: `gpt-5.4-mini` detected 14/24 and 12/24, with 29/42 and 27/42 reliable trials. The preregistered test then gives Luna 16 to 3 against it (Holm p = 0.009) and nano 15 to 6 (p = 0.078). **These p-values measure the quota failure, not the models, and should not be quoted as results.**
+
+The first 60 trials (30 match groups) ran before any refusal. On those alone, chosen after the fact:
+
+| First 30 match groups | 1 agent | 3 agents | Reliable trials | Against `gpt-5.4-mini`, both arms |
+|---|---|---|---|---|
+| `gpt-5.4-mini` | 13/18 | 12/18 | 54/60 | |
+| `gpt-6-luna` | 13/18 | 15/18 | 60/60 | 6 to 3, p = 0.51 |
+| `gpt-5.4-nano` | 13/18 | 13/18 | 60/60 | 6 to 5, p = 1.0 |
+
+There is no detectable difference in detection. All six unreliable `gpt-5.4-mini` trials in this window were replies that our decoder refused (`malformed_provider_response`), which neither other model produced in 6,107 study requests.
+
+### Predictions
+
+- No finding published on a clean trial: held, 0/54 for Luna and 0/54 for nano. The partial baseline had 0/36, some of them trials that never ran a journey.
+- nano detects fewer defects than mini: **not supported.** They were level before the quota failure.
+- Three agents not significantly better than one: held on both completed models.
+- Three agents have the lower median time: held on every model.
+
+### What this shows
+
+- The first study's main result carries over to two more models: three specialists find about as many defects as one agent, in about 40% of the time.
+- The verifier matters more with these models, because they raise far more false alarms, and it still published none.
+- The two cheaper models were more reliable in this harness than `gpt-5.4-mini`, and cost much less.
+- It does not rank the models on detection.
+
+### Spend
+
+Settled usage comes to $4.97 at list price: Luna $0.46, nano $1.22 and `gpt-5.4-mini` $3.28, pilots included. Counting every unanswered call at its largest possible charge gives $7.67, under the $15 cap. OpenAI's own billing records were not checked.
+
+### Deviations
+
+1. The baseline stopped at 84 of 126 trials, so the main comparison could not be made as planned.
+2. The check on cited pages and the 30-group window were added after seeing the results.
+3. The pilot of `gpt-5.4-mini` used a $1 cap on the same ledger, and its study run a $13 cap, set from what the other two left.

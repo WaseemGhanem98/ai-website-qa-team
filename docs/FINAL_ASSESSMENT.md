@@ -48,6 +48,7 @@ All of them use the same hidden manifest with journey-level credit. The wide arm
 - **A detection rate for real websites.** The numbers come from 12 synthetic defects on one shop, and the Cart plan was tuned on one of them.
 - **That multi-agent coordination finds more.** It didn't here, at any width up to seven. Its measured gain was time, from running journeys in parallel. Workers beyond three mostly added duplicates and cost. The dollar budget never bound, so the arms never had to trade coverage for cost.
 - **That every credit is right.** In the claim audit, one of 50 credited detections cited a page without its defect: journey-level credit at work. One published finding carried the wrong oracle label.
+- **Results on other models.** Every number here is from `gpt-5.4-mini`. A comparison with two more models was run on 2026-12-27, after the deadline: [MODEL_COMPARISON.md](MODEL_COMPARISON.md).
 - **Stable model behaviour.** This is one model snapshot with default sampling and three repetitions. One defect split the arms 0/3 against 3/3 with no known cause.
 
 ## Since 2026-12-03: Round 3, Studies 3 to 5, and Deep Scan
