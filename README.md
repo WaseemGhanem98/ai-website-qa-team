@@ -5,6 +5,8 @@ Waseem Ghanem and Elad Hirsh
 
 The local web application runs Login, Search and Cart checks against a synthetic shop. A FastAPI control plane dispatches supervised workers, and an independent verifier checks candidates in a fresh Chromium context. The signed gate controls which findings appear in the report. The supported demo uses scripted detectors and requires no provider credentials.
 
+**Demo video:** [ai-model-segment.mp4](docs/demo/ai-model-segment.mp4) (64 seconds, on-screen captions, no sound). A live OpenAI `gpt-5.4-mini` run finds a seeded cart bug and the verifier confirms it. It was recorded on 2026-12-03 and added to the repository after the 2026-12-11 deadline.
+
 ## Start the offline web application
 
 Set up the locked environment and browser once, then launch the shop, API, and web tier together.

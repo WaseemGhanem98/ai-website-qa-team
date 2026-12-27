@@ -4106,3 +4106,15 @@ passed.
 **Change.** `docs/FINAL_ASSESSMENT.md` no longer lists Round 4 as next work, and `docs/handoffs/README.md` no longer gives it a due date. Both credit Waseem and point to #159. Documentation only; no tests apply.
 
 **Human review.** Elad gave the correction; none yet of the text.
+
+## 2026-12-27 — Demo video added after the deadline
+
+**Specification.** Professor Gu wrote on 2026-12-26 that the project asks for a demo video in the repository and that he could not find one at the submitted commit. Elad asked for a PR that adds the 64-second recording and says it was left out by mistake: he thought it had already been added.
+
+**Cause.** The recording was saved under `var/`, which git ignores, so it was never committed. `DEMO_RUN_SHEET.md` had said since 2026-12-03 that it was not in git.
+
+**Change.** `docs/demo/ai-model-segment.mp4` is an unedited copy of the 2026-12-03 recording. The README links to it, and the run sheet gives its new location. No code or result changed. The submitted commit is still `0b11c08`.
+
+**Checks.** The copy's SHA-256 matches the original's. No test was written or needed. No paid call.
+
+**Human review.** Elad was shown the video and asked for the PR; none yet of the text.
