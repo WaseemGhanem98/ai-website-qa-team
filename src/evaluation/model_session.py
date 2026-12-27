@@ -51,7 +51,7 @@ from src.evaluation.runner import (
     WorkerReceipt,
     check_worker_lease_seconds,
 )
-from src.harnesses.live_openai import LiveOpenAIModel
+from src.harnesses.live_openai import DEFAULT_MODEL, LiveOpenAIModel
 from src.harnesses.live_shop import TENANT
 from src.verification.gate import Gate
 from src.verification.models import CreditBasis
@@ -153,10 +153,14 @@ def isolated_worker(
     return Isolated(build, credit_basis)
 
 
-def process_worker(key_file: Path, credit_basis: CreditBasis = "journey_oracle") -> WorkerFactory:
+def process_worker(
+    key_file: Path, credit_basis: CreditBasis = "journey_oracle", model: str = DEFAULT_MODEL
+) -> WorkerFactory:
     """The paid worker: a child process that reads the key file itself. On
     `replay_assertion` its harness is offered each journey's public properties."""
-    extra = {"credit_basis": credit_basis} if credit_basis != "journey_oracle" else {}
+    extra = {"credit_basis": str(credit_basis)} if credit_basis != "journey_oracle" else {}
+    if model != DEFAULT_MODEL:
+        extra["model"] = model
 
     def build(origin: str, artifacts: Path, ledger: str, job_cap: int, run_cap: int) -> Worker:
         return ProcessWorker(

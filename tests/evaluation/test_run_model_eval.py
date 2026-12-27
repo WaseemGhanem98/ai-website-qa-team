@@ -974,3 +974,58 @@ def test_the_ledger_check_counts_settled_and_uncertain_on_both_sides(ledger, mat
         "receipts_microusd": 150,
         "matches_receipts": matches,
     }
+
+
+# The model comparison (docs/MODEL_COMPARISON.md): the same evaluation on another model.
+
+
+def test_a_paid_run_tells_its_worker_which_model_to_use(tmp_path, monkeypatch):
+    captured, _ = _paid(tmp_path, monkeypatch, "--model", "gpt-6-luna")
+    worker = captured["worker"]("http://127.0.0.1:8001", tmp_path / "d", str(tmp_path / "l"), 1, 1)
+    assert worker.config["model"] == "gpt-6-luna"
+    assert captured["model"] == "gpt-6-luna"
+
+
+def test_without_a_model_the_workers_configuration_is_unchanged(tmp_path, monkeypatch):
+    captured, _ = _paid(tmp_path, monkeypatch)
+    worker = captured["worker"]("http://127.0.0.1:8001", tmp_path / "d", str(tmp_path / "l"), 1, 1)
+    assert "model" not in worker.config
+    assert captured["reliability_stops"] is True
+
+
+@pytest.mark.parametrize(
+    ("extra", "error"),
+    [
+        (["--model", "gpt-6.3-astra", "--dry-run"], "2"),
+        (["--model", "gpt-6-luna", "--isolated", "--dry-run"], "isolated_model_not_supported"),
+    ],
+)
+def test_an_unapproved_or_isolated_model_choice_is_refused(tmp_path, extra, error):
+    with pytest.raises(SystemExit, match=error):
+        run_model_eval.main([str(_manifest(tmp_path)), str(tmp_path / "out"), *extra])
+    assert not (tmp_path / "out").exists()
+
+
+def test_each_model_has_its_own_identity_and_the_default_fingerprint_stays(tmp_path):
+    manifest = _manifest(tmp_path)
+
+    def planned(**extra):
+        return run_model_eval.experiment(
+            manifest, (1, 3), repetitions=1, seed=5, live=True, **extra
+        )
+
+    default, mini, luna = planned(), planned(model="gpt-5.4-mini"), planned(model="gpt-6-luna")
+    assert default.model == "gpt-5.4-mini-2026-03-17"
+    assert (mini.model, mini.configuration) == (default.model, default.configuration)
+    assert luna.model == "gpt-6-luna"
+    assert luna.configuration["rate_card"] != default.configuration["rate_card"]
+
+
+def test_the_dry_run_records_the_chosen_model_and_that_reliability_never_stops_it(tmp_path, capsys):
+    arguments = [str(_manifest(tmp_path)), str(tmp_path / "out"), "--dry-run", "--seed", "5"]
+    arguments += ["--model", "gpt-6-luna", "--no-reliability-stops"]
+    assert run_model_eval.main(arguments) == 0
+    summary = json.loads(capsys.readouterr()[0])
+    assert (summary["mode"], summary["model"]) == ("offline_fixture", "gpt-6-luna")
+    assert summary["reliability_stops"] is False
+    assert all(arm["reliable_trials"] == 2 for arm in summary["arms"].values())

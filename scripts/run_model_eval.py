@@ -15,7 +15,7 @@ model, test plans, verifier and trial budget, split equally among the workers:
   journey i mod 3, so width five runs Login, Search, Cart, Login, Search and width seven
   adds Cart and Login. A defect two workers find counts once.
 
-A paid run sends requests to OpenAI `gpt-5.4-mini` through the ledger-capped live worker
+A paid run sends requests to OpenAI `gpt-5.4-mini`, or the approved model `--model` names, through the ledger-capped live worker
 (ADR-012). Every request is reserved against the run cap before it is sent, so the run
 stops spending at the cap. `--dry-run` replaces the provider with a scripted mock in this
 process and never touches the network.
@@ -104,9 +104,8 @@ from src.evaluation.stop_rules import (
 )
 from src.harnesses.agent import listed_items
 from src.harnesses.base import Worker
-from src.harnesses.live_openai import LiveOpenAIModel
+from src.harnesses.live_openai import DEFAULT_MODEL, LIVE_MODELS, LiveOpenAIModel
 from src.harnesses.live_shop import TENANT, TEST_PLANS, live_factory, property_offers
-from src.harnesses.openai_model import _MODEL
 from src.verification.models import CreditBasis
 
 JOURNEYS: tuple[Journey, ...] = ("login", "search", "cart")
@@ -143,7 +142,9 @@ WIDE_BUDGET = Budget(
 MAX_RUN_CAP = Decimal("15.00")
 
 
-def _configuration(credit_basis: CreditBasis = "journey_oracle") -> dict[str, object]:
+def _configuration(
+    credit_basis: CreditBasis = "journey_oracle", model: str = DEFAULT_MODEL
+) -> dict[str, object]:
     pricing = LiveOpenAIModel.pricing
     plans = json.dumps(TEST_PLANS, sort_keys=True).encode()
     return {
@@ -154,7 +155,7 @@ def _configuration(credit_basis: CreditBasis = "journey_oracle") -> dict[str, ob
         "max_output_tokens": pricing.max_output_tokens,
         "limits": {"turns": 16, "actions": 14},
         "job_seconds": JOB_SECONDS,
-        "rate_card": LiveOpenAIModel.rate_card.version,
+        "rate_card": LIVE_MODELS[model].rate_card.version,
         "credit_basis": credit_basis,
     }
 
@@ -277,7 +278,11 @@ def _mock_provider(
 
 
 def _mock_worker(
-    key_file: Path, credit_basis: CreditBasis = "journey_oracle", *, plant: bool = False
+    key_file: Path,
+    credit_basis: CreditBasis = "journey_oracle",
+    *,
+    plant: bool = False,
+    model: str = DEFAULT_MODEL,
 ) -> WorkerFactory:
     def build(origin: str, artifacts: Path, ledger: str, job_cap: int, run_cap: int):  # type: ignore[no-untyped-def]
         return live_factory(
@@ -289,6 +294,7 @@ def _mock_worker(
             run_cap_microusd=str(run_cap),
             transport=_mock_provider(credit_basis, plant=plant),
             credit_basis=credit_basis,
+            model=model,
         )
 
     return build
@@ -681,6 +687,7 @@ def experiment(
     isolated: bool = False,
     credit_basis: CreditBasis = "journey_oracle",
     worker_lease_seconds: float = DEFAULT_WORKER_LEASE_SECONDS,
+    model: str = DEFAULT_MODEL,
 ) -> Experiment:
     """Widths one and three keep the original layout; five and seven rotate specialists."""
     return Experiment(
@@ -690,8 +697,8 @@ def experiment(
         seed=seed,
         budget=WIDE_BUDGET if widths == (5, 7) else BUDGET,
         provider="openai" if live else "mock",
-        model=_MODEL,
-        configuration=_configuration(credit_basis),
+        model=LIVE_MODELS[model].model_id,
+        configuration=_configuration(credit_basis, model),
         arms=Arms(widths=widths),
         specialize_three=widths == (1, 3),
         rotate_specialists=widths == (5, 7),
@@ -734,6 +741,8 @@ async def evaluate(
     pilot_spend_microusd: int = 0,
     image: str | None = None,
     worker_lease_seconds: float = DEFAULT_WORKER_LEASE_SECONDS,
+    model: str = DEFAULT_MODEL,
+    reliability_stops: bool = True,
 ) -> dict[str, object]:
     digest = manifest_hash(manifest)
     pins = study_pins(image)
@@ -744,7 +753,9 @@ async def evaluate(
     # R2 and R6 read spend from the run's ledger account (model_session's), which keeps the
     # holds of an interrupted worker; R4 adds the journeys that failed for infrastructure.
     spend = LedgerSpend(BudgetLedger(str(ledger)), TENANT, f"live-{run_cap_microusd}")
-    rules = StopRules(run_cap_microusd, pilot_spend_microusd, spend=spend)
+    rules = StopRules(
+        run_cap_microusd, pilot_spend_microusd, spend=spend, reliability=reliability_stops
+    )
 
     def at_boundary(boundary: Boundary) -> Halt | None:
         failed = {r.trial_id for r in records if infrastructure_failure(r.failure)}
@@ -764,6 +775,7 @@ async def evaluate(
         isolated=isolated,
         credit_basis=credit_basis,
         worker_lease_seconds=worker_lease_seconds,
+        model=model,
     )
     _outside_repository(Path(tempfile.gettempdir()), "scratch_inside_repository")
     with tempfile.TemporaryDirectory(prefix="qa-model-eval-") as directory:
@@ -791,6 +803,7 @@ async def evaluate(
         raise RuntimeError("manifest_changed")
     summary, claims = _analyse(result, verdicts, records, scenarios, widths)
     summary["ledger"] = _ledger_check(spend, result)
+    summary["reliability_stops"] = reliability_stops
     run = output / str(result["run_id"])
     for name, payload in (("claims.json", claims), ("analysis.json", summary)):
         with (run / name).open("x", encoding="utf-8") as handle:
@@ -815,6 +828,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="evaluation worker lease after each renewal (default: %(default)s seconds)",
     )
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--model",
+        choices=list(LIVE_MODELS),
+        default=DEFAULT_MODEL,
+        help="the detector's model (docs/MODEL_COMPARISON.md); each needs its own approval",
+    )
+    parser.add_argument(
+        "--no-reliability-stops",
+        action="store_true",
+        help="measure reliability instead of halting on it: stop rules R5 and R6 never fire",
+    )
     parser.add_argument("--widths", choices=list(WIDTH_PAIRS), default="1,3")
     parser.add_argument(
         "--isolated",
@@ -839,6 +863,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         check_worker_lease_seconds(args.worker_lease_seconds)
     except ValueError:
         parser.error("--worker-lease-seconds must be a finite positive number")
+    if args.isolated and args.model != DEFAULT_MODEL:
+        raise SystemExit("isolated_model_not_supported")
     if args.plant_cases and not args.dry_run:
         raise SystemExit("plant_cases_requires_dry_run")
     if args.plant_cases and args.credit_basis != "replay_assertion":
@@ -871,7 +897,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     args.credit_basis,
                 )
                 if args.isolated
-                else _mock_worker(key, args.credit_basis, plant=plant)
+                else _mock_worker(key, args.credit_basis, plant=plant, model=args.model)
             )
             worker = _plant_invalid(worker) if plant else worker
         else:
@@ -880,14 +906,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.ledger is None:
                 raise SystemExit("ledger_required")
             # Refuse a missing, shared or malformed key file before any trial starts.
-            model = LiveOpenAIModel(args.key_file.expanduser().resolve())
+            model = LiveOpenAIModel(args.key_file.expanduser().resolve(), model=args.model)
             ledger = _outside_repository(args.ledger, "ledger_inside_repository")
             # Isolated: this process's model is the only holder of the key. Otherwise each
             # journey's child process is given the key file's path and reads it itself.
             worker = (
                 isolated_worker(model, args.credit_basis)
                 if args.isolated
-                else process_worker(args.key_file.expanduser().resolve(), args.credit_basis)
+                else process_worker(
+                    args.key_file.expanduser().resolve(), args.credit_basis, args.model
+                )
             )
         try:
             summary = asyncio.run(
@@ -906,6 +934,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     pilot_spend_microusd=pilot,
                     image=image,
                     worker_lease_seconds=args.worker_lease_seconds,
+                    model=args.model,
+                    reliability_stops=not args.no_reliability_stops,
                 )
             )
         except Exception as error:

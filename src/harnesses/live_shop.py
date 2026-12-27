@@ -22,7 +22,7 @@ from src.control_plane.models import Job
 from src.harnesses.agent import AgentHarness
 from src.harnesses.budgeted_model import BudgetedModel
 from src.harnesses.contracts import Assignment, AttemptResult, Limits, PropertyOffer
-from src.harnesses.live_openai import LiveOpenAIModel
+from src.harnesses.live_openai import DEFAULT_MODEL, LiveOpenAIModel
 from src.harnesses.team_worker import TeamAgentWorker
 
 TENANT = "live-demo"
@@ -88,6 +88,7 @@ def live_factory(
     run_cap_microusd: str,
     transport: httpx.AsyncBaseTransport | None = None,
     credit_basis: str = "journey_oracle",
+    model: str = DEFAULT_MODEL,
 ) -> TeamAgentWorker:
     """With `credit_basis="replay_assertion"` the model is offered the journey's public
     properties and must commit each finding to one. The default offers none."""
@@ -98,7 +99,7 @@ def live_factory(
     job_cap, run_cap = int(job_cap_microusd), int(run_cap_microusd)
     if not 0 < job_cap <= run_cap:
         raise ValueError("invalid_ai_caps")
-    model = LiveOpenAIModel(Path(key_file), transport=transport)
+    provider = LiveOpenAIModel(Path(key_file), transport=transport, model=model)
     budget = BudgetLedger(ledger)
     # One run account per total cap: restarting with the same cap keeps counting the same
     # spend; a different cap starts a new account, and the operator chose it explicitly.
@@ -110,7 +111,7 @@ def live_factory(
         account = Account(TENANT, job.id, run)
         budget.configure(account, job_cap=job_cap, run_cap=run_cap)
         planned = _PlannedHarness(
-            model=BudgetedModel(model, budget, account, model.rate_card),
+            model=BudgetedModel(provider, budget, account, provider.rate_card),
             browser=gateway_factory(
                 scope=scope,
                 artifacts=root,
@@ -128,6 +129,4 @@ def live_factory(
         planned.plan = TEST_PLANS[journey]
         return planned
 
-    return TeamAgentWorker(
-        harness, gateway_artifacts=root, detector_label="AI model: OpenAI gpt-5.4-mini"
-    )
+    return TeamAgentWorker(harness, gateway_artifacts=root, detector_label=provider.detector_label)

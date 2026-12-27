@@ -4118,3 +4118,17 @@ passed.
 **Checks.** The copy's SHA-256 matches the original's. No test was written or needed. No paid call.
 
 **Human review.** Elad was shown the video and asked for the PR; none yet of the text.
+
+## 2026-12-27 — A model can be chosen for the evaluation
+
+**Specification.** Elad asked for a comparison on a second and third model and approved `gpt-6-luna`, `gpt-5.4-nano` and a `gpt-5.4-mini` rerun with a $15 hard cap on real charges. The design is [MODEL_COMPARISON.md](MODEL_COMPARISON.md), written before any paid call.
+
+**Change.** `LiveOpenAIModel` takes one of three approved models, each with its own id, label and rate card. `scripts/run_model_eval.py` has `--model`, and `--no-reliability-stops`, which turns stop rules R5 and R6 off. The defaults, the app, Deep Scan, the Codex path and the isolated path still use `gpt-5.4-mini`; the isolated path refuses another model.
+
+**Red.** `pytest -q tests/harnesses/test_live_model_choice.py` failed at import (`DEFAULT_MODEL` did not exist). `pytest -q tests/evaluation/test_stop_rules.py tests/evaluation/test_run_model_eval.py -k "without_reliability or which_model or without_a_model or unapproved_or_isolated or own_identity or chosen_model"`: 6 failed, 1 passed (argparse already refused an unknown option).
+
+**Green.** The same tests with the change: 17 passed. Ruff, formatting and mypy passed.
+
+**Comparison script.** `scripts/compare_models.py` pairs finished runs on match group and arm, and refuses runs whose manifest, seed, plans or credit basis differ. Red: `tests/evaluation/test_compare_models.py` failed at import. Green: 9 passed.
+
+**Human review.** Elad chose the models and the cap; none yet of the code or the design.
