@@ -159,3 +159,15 @@ Written on 2026-12-27, after the results above were known and before any call of
 **First attempt, 2026-12-27, 11:19 UTC: no data.** OpenAI refused all 92 calls because the account had no credits (`credit_balance_exhausted`). No model replied and no tokens were used. The coding agent stopped the run by hand after 30 empty trials.
 
 **Changes to the rules above, made because of it.** Read strictly, they allow no further run. An attempt without a single model reply gives nothing to choose between, so one more start is allowed, and only after a one-call check succeeds. Once that run has received a model reply, the "stops early" rule applies to it in full. The spend watchdog will leave out calls that OpenAI refused for lack of credits, because they produced no usage. It still counts every other unanswered call at its largest possible charge.
+
+## A light check of mixed models: design
+
+Written on 2026-12-27, before any paid call of this check. Elad asked for it as a quick test, separate from the comparison above.
+
+- **Question:** does the system work when its three specialists run on different models? This is a check that it runs, not a measurement of which team is best.
+- **Team, fixed in advance:** Login on `gpt-6-luna`, Search on `gpt-5.4-nano`, Cart on `gpt-5.4-mini`. The one-agent arm switches model in the same way at each journey.
+- **Scenarios:** 8 of the 21 hidden ones, drawn with seed 20261227: two with a defect in each journey and two clean. One repetition, so 16 trials.
+- **Same as before:** plans, harness, limits, verifier, gate and journey-level credit. Every call is charged at its own model's rate. Stop rules R5 and R6 are off.
+- **Spend:** a separate ledger with a $1.00 cap, inside the same $15. It starts only after the baseline rerun has ended.
+- **What will be reported:** reliable trials, defects detected, false findings published, cost and time, in counts and without a significance test.
+- **Limit:** each journey has one model, so a difference between journeys cannot be told apart from a difference between models.

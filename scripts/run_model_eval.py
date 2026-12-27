@@ -59,7 +59,7 @@ import math
 import sys
 import tempfile
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -143,7 +143,9 @@ MAX_RUN_CAP = Decimal("15.00")
 
 
 def _configuration(
-    credit_basis: CreditBasis = "journey_oracle", model: str = DEFAULT_MODEL
+    credit_basis: CreditBasis = "journey_oracle",
+    model: str = DEFAULT_MODEL,
+    mix: Mapping[Journey, str] | None = None,
 ) -> dict[str, object]:
     pricing = LiveOpenAIModel.pricing
     plans = json.dumps(TEST_PLANS, sort_keys=True).encode()
@@ -155,7 +157,9 @@ def _configuration(
         "max_output_tokens": pricing.max_output_tokens,
         "limits": {"turns": 16, "actions": 14},
         "job_seconds": JOB_SECONDS,
-        "rate_card": LIVE_MODELS[model].rate_card.version,
+        "rate_card": LIVE_MODELS[model].rate_card.version
+        if mix is None
+        else {journey: LIVE_MODELS[name].rate_card.version for journey, name in mix.items()},
         "credit_basis": credit_basis,
     }
 
@@ -346,6 +350,53 @@ def _plant_invalid(worker: WorkerFactory | Isolated) -> WorkerFactory | Isolated
         return _ForgedEvidence(factory(origin, artifacts, ledger, job_cap, run_cap), seen)
 
     return build
+
+
+class _ByJourney:
+    """The mixed-model check: hands each job to the worker of its journey's own model."""
+
+    def __init__(self, workers: Mapping[Journey, Worker]):
+        self._workers = workers
+        self._jobs: dict[str, Worker] = {}
+        self.name = "ai-model"
+
+    async def start(self, task: Job) -> Result:
+        worker = self._jobs[task.id] = self._workers[task.request.journey]
+        return await worker.start(task)
+
+    async def status(self, job_id: str) -> str:
+        return await self._jobs[job_id].status(job_id)
+
+    async def cancel(self, job_id: str) -> None:
+        await self._jobs[job_id].cancel(job_id)
+
+    async def resume(self, job_id: str) -> None:
+        await self._jobs[job_id].resume(job_id)
+
+
+def _mixed_worker(factories: Mapping[Journey, WorkerFactory]) -> WorkerFactory:
+    def build(origin: str, artifacts: Path, ledger: str, job_cap: int, run_cap: int) -> Worker:
+        return _ByJourney(
+            {
+                journey: factory(origin, artifacts, ledger, job_cap, run_cap)
+                for journey, factory in factories.items()
+            }
+        )
+
+    return build
+
+
+def _mix(text: str) -> dict[Journey, str]:
+    """`login=<model>,search=<model>,cart=<model>`: every journey once, approved models only."""
+    pairs = [item.partition("=") for item in text.split(",")]
+    named = {journey: model for journey, _, model in pairs}
+    if (
+        len(pairs) != len(JOURNEYS)
+        or set(named) != set(JOURNEYS)
+        or not set(named.values()) <= set(LIVE_MODELS)
+    ):
+        raise SystemExit("invalid_mix")
+    return {journey: named[journey] for journey in JOURNEYS}
 
 
 # --- the trusted-side analysis ----------------------------------------------------------
@@ -688,6 +739,7 @@ def experiment(
     credit_basis: CreditBasis = "journey_oracle",
     worker_lease_seconds: float = DEFAULT_WORKER_LEASE_SECONDS,
     model: str = DEFAULT_MODEL,
+    mix: Mapping[Journey, str] | None = None,
 ) -> Experiment:
     """Widths one and three keep the original layout; five and seven rotate specialists."""
     return Experiment(
@@ -697,8 +749,10 @@ def experiment(
         seed=seed,
         budget=WIDE_BUDGET if widths == (5, 7) else BUDGET,
         provider="openai" if live else "mock",
-        model=LIVE_MODELS[model].model_id,
-        configuration=_configuration(credit_basis, model),
+        model=LIVE_MODELS[model].model_id
+        if mix is None
+        else "mixed: " + ",".join(f"{journey}={name}" for journey, name in mix.items()),
+        configuration=_configuration(credit_basis, model, mix),
         arms=Arms(widths=widths),
         specialize_three=widths == (1, 3),
         rotate_specialists=widths == (5, 7),
@@ -743,6 +797,7 @@ async def evaluate(
     worker_lease_seconds: float = DEFAULT_WORKER_LEASE_SECONDS,
     model: str = DEFAULT_MODEL,
     reliability_stops: bool = True,
+    mix: Mapping[Journey, str] | None = None,
 ) -> dict[str, object]:
     digest = manifest_hash(manifest)
     pins = study_pins(image)
@@ -776,6 +831,7 @@ async def evaluate(
         credit_basis=credit_basis,
         worker_lease_seconds=worker_lease_seconds,
         model=model,
+        mix=mix,
     )
     _outside_repository(Path(tempfile.gettempdir()), "scratch_inside_repository")
     with tempfile.TemporaryDirectory(prefix="qa-model-eval-") as directory:
@@ -835,6 +891,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="the detector's model (docs/MODEL_COMPARISON.md); each needs its own approval",
     )
     parser.add_argument(
+        "--mix",
+        help="each journey on its own model: login=<model>,search=<model>,cart=<model>",
+    )
+    parser.add_argument(
         "--no-reliability-stops",
         action="store_true",
         help="measure reliability instead of halting on it: stop rules R5 and R6 never fire",
@@ -863,6 +923,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         check_worker_lease_seconds(args.worker_lease_seconds)
     except ValueError:
         parser.error("--worker-lease-seconds must be a finite positive number")
+    mix = None if args.mix is None else _mix(args.mix)
+    if mix is not None and (args.isolated or args.plant_cases or args.model != DEFAULT_MODEL):
+        raise SystemExit("invalid_mix")
     if args.isolated and args.model != DEFAULT_MODEL:
         raise SystemExit("isolated_model_not_supported")
     if args.plant_cases and not args.dry_run:
@@ -900,6 +963,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 else _mock_worker(key, args.credit_basis, plant=plant, model=args.model)
             )
             worker = _plant_invalid(worker) if plant else worker
+            if mix is not None:
+                worker = _mixed_worker(
+                    {j: _mock_worker(key, args.credit_basis, model=m) for j, m in mix.items()}
+                )
         else:
             if args.key_file is None or not args.key_file.expanduser().is_file():
                 raise SystemExit("key_file_missing")
@@ -917,6 +984,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                     args.key_file.expanduser().resolve(), args.credit_basis, args.model
                 )
             )
+            if mix is not None:
+                path = args.key_file.expanduser().resolve()
+                worker = _mixed_worker(
+                    {j: process_worker(path, args.credit_basis, m) for j, m in mix.items()}
+                )
         try:
             summary = asyncio.run(
                 evaluate(
@@ -936,6 +1008,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     worker_lease_seconds=args.worker_lease_seconds,
                     model=args.model,
                     reliability_stops=not args.no_reliability_stops,
+                    mix=mix,
                 )
             )
         except Exception as error:

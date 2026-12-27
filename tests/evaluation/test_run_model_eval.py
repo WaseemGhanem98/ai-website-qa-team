@@ -4,12 +4,15 @@ The dry-run test drives real Chromium, the shop, the verifier and the gate with 
 provider (httpx.MockTransport). Nothing reaches the network and nothing is paid.
 """
 
+import asyncio
 import json
 
 import pytest
 
 from benchmark.shop.manifest import Manifest, Scenario
 from scripts import run_model_eval
+from src.control_plane.models import JobRequest
+from src.control_plane.store import Store
 
 SEEDED = "cart.total_ignores_quantity"
 
@@ -299,7 +302,6 @@ def test_a_paid_isolated_run_gives_its_workers_a_broker_and_never_the_key_file(
     tmp_path, monkeypatch
 ):
     from src.control_plane.isolated_team import IsolatedEvaluationWorker
-    from src.control_plane.store import Store
     from src.evaluation.model_session import Isolated
 
     captured, key = _paid(tmp_path, monkeypatch, "--isolated")
@@ -370,7 +372,6 @@ def test_an_isolated_run_on_assertion_credit_gives_its_broker_the_properties(
     tmp_path, monkeypatch, dry_run
 ):
     from src.control_plane.models import JobRequest
-    from src.control_plane.store import Store
     from src.evaluation.model_session import Isolated
     from src.harnesses.live_shop import property_offers
 
@@ -1029,3 +1030,57 @@ def test_the_dry_run_records_the_chosen_model_and_that_reliability_never_stops_i
     assert (summary["mode"], summary["model"]) == ("offline_fixture", "gpt-6-luna")
     assert summary["reliability_stops"] is False
     assert all(arm["reliable_trials"] == 2 for arm in summary["arms"].values())
+
+
+# The mixed-model check: each journey's specialist runs on its own model.
+
+_MIX = "login=gpt-6-luna,search=gpt-5.4-nano,cart=gpt-5.4-mini"
+
+
+def test_a_mixed_run_gives_each_journey_its_own_model(tmp_path, monkeypatch):
+    captured, _ = _paid(tmp_path, monkeypatch, "--mix", _MIX)
+    store = Store(str(tmp_path / "queue.sqlite3"))
+    started = []
+
+    async def start(self, task):
+        started.append((task.request.journey, self.config.get("model", "gpt-5.4-mini")))
+
+    monkeypatch.setattr("src.control_plane.process_worker.ProcessWorker.start", start)
+    worker = captured["worker"]("http://127.0.0.1:8001", tmp_path / "d", str(tmp_path / "l"), 1, 1)
+    for journey in ("login", "search", "cart"):
+        request = JobRequest(target_url="http://127.0.0.1:8001", authorized=True, journey=journey)
+        asyncio.run(worker.start(store.create(request)))
+    assert started == [
+        ("login", "gpt-6-luna"),
+        ("search", "gpt-5.4-nano"),
+        ("cart", "gpt-5.4-mini"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--mix", "login=gpt-6-luna,search=gpt-5.4-nano"],
+        ["--mix", "login=gpt-6-luna,login=gpt-6-luna,cart=gpt-5.4-mini"],
+        ["--mix", "login=gpt-6.3-astra,search=gpt-5.4-nano,cart=gpt-5.4-mini"],
+        ["--mix", _MIX, "--model", "gpt-6-luna"],
+        ["--mix", _MIX, "--isolated"],
+        ["--mix", _MIX, "--plant-cases", "--credit-basis", "replay_assertion"],
+    ],
+)
+def test_an_incomplete_unapproved_or_combined_mix_is_refused(tmp_path, extra):
+    with pytest.raises(SystemExit, match="invalid_mix"):
+        run_model_eval.main([str(_manifest(tmp_path)), str(tmp_path / "out"), "--dry-run", *extra])
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_mixed_dry_run_names_every_model_and_charges_each_at_its_own_rate(tmp_path, capsys):
+    arguments = [str(_manifest(tmp_path)), str(tmp_path / "out"), "--dry-run", "--seed", "5"]
+    assert run_model_eval.main([*arguments, "--mix", _MIX]) == 0
+    summary = json.loads(capsys.readouterr()[0])
+    assert summary["model"] == f"mixed: {_MIX}"
+    assert summary["ledger"]["matches_receipts"] is True
+    assert all(arm["reliable_trials"] == 2 for arm in summary["arms"].values())
+    # Mock replies use 900 input and 20 output tokens. Two trials: Login takes 5 calls on
+    # Luna (1/1), Search 2 on nano (1/2) and Cart 4 on mini (1/5), before any early stop.
+    assert summary["arms"]["agents-1"]["cost_microusd"] == 2 * (5 * 920 + 2 * 940 + 4 * 1000)
