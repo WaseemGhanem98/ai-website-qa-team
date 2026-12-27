@@ -1,5 +1,7 @@
 # Model comparison: the same evaluation on three models
 
+> **For the outcome, go to [Final results](#final-results) and [Mixed models](#mixed-models-result-of-the-light-check).** The rest is in the order it was written: design first, then each run.
+
 **Done after the deadline.** The project was submitted on 2026-12-09 at `0b11c08`. Professor Gu asked on 2026-12-26 why every result used `gpt-5.4-mini`, because the requirements ask for results on different models. This study adds two models. It was not part of the submission.
 
 **Preregistered 2026-12-27, before any paid trial.** The commit that adds this file fixes the design. Results and deviations are appended in a later section, and nothing above it changes after data collection starts.
@@ -71,9 +73,11 @@ Per model and arm, as in [MODEL_EVALUATION.md](MODEL_EVALUATION.md): defects det
 - `gpt-6-luna` is an alias, so OpenAI could change what it serves.
 - The coding agent that wrote this file has read the earlier studies' results on the same manifest.
 
-## Results
+## First results, with the baseline cut short
 
-Run on 2026-12-27, after the deadline, at `3867608` with a clean tree. The pilots allowed three repetitions for every model. Aggregates: [results/2026-12-27-model-comparison.json](results/2026-12-27-model-comparison.json). Trial receipts and claims stay private.
+> **The baseline was later rerun in full. The [final results](#final-results) replace this section's comparison with `gpt-5.4-mini`.** The Luna and nano results below stand.
+
+Run on 2026-12-27, after the deadline, at `3867608` with a clean tree. The pilots allowed three repetitions for every model. Aggregates: [results/2026-12-27-model-comparison-stopped-baseline.json](results/2026-12-27-model-comparison-stopped-baseline.json). Trial receipts and claims stay private.
 
 **`gpt-6-luna` and `gpt-5.4-nano` completed all 126 trials. The `gpt-5.4-mini` baseline did not.** From 07:51 UTC OpenAI refused its calls for lack of quota (`provider_quota_exhausted`, 63 journeys). Stop rule R4 halted it after repetition 2, at 84 of 126 trials. Every journey of trials 64 to 84 was lost to it. **The planned comparison with the baseline is therefore not valid**, and no claim that one model beats another is made here.
 
@@ -171,3 +175,75 @@ Written on 2026-12-27, before any paid call of this check. Elad asked for it as 
 - **Spend:** a separate ledger with a $1.00 cap, inside the same $15. It starts only after the baseline rerun has ended.
 - **What will be reported:** reliable trials, defects detected, false findings published, cost and time, in counts and without a significance test.
 - **Limit:** each journey has one model, so a difference between journeys cannot be told apart from a difference between models.
+
+## Final results
+
+The rerun of `gpt-5.4-mini` completed all 126 trials on 2026-12-27, 11:22 to 12:46 UTC, at `83d1d13` with a clean tree. Luna and nano are the runs reported above. Aggregates: [results/2026-12-27-model-comparison.json](results/2026-12-27-model-comparison.json).
+
+| Measure (1 agent / 3 agents) | `gpt-5.4-mini` | `gpt-6-luna` | `gpt-5.4-nano` |
+|---|---|---|---|
+| Seeded defects detected, of 36 | 23 / 25 | 28 / 29 | 28 / 28 |
+| Defects found in all three repetitions, of 12 | 5 / 5 | 8 / 7 | 8 / 8 |
+| Clean trials with a published finding, of 27 | 0 / 0 | 0 / 0 | 0 / 0 |
+| Candidate raised on journeys with no seeded defect | 34% / 28% | 59% / 57% | 37% / 33% |
+| Credited detections whose cited page was seen only with a defect | 17 / 18 | 15 / 14 | 16 / 16 |
+| Reliable trials, of 63 | 54 / 54 | 63 / 63 | 63 / 63 |
+| Median trial time, seconds | 53.2 / 23.7 | 27.4 / 11.7 | 37.3 / 14.5 |
+| Cost at list price, settled calls | $2.76 / $2.95 | $0.18 / $0.19 | $0.59 / $0.58 |
+
+**Planned test, against `gpt-5.4-mini` over both arms (72 pairs):**
+
+| Model | Only this model detected | Only `gpt-5.4-mini` detected | Exact p | Holm p |
+|---|---|---|---|---|
+| `gpt-6-luna` | 13 | 4 | 0.049 | 0.098 |
+| `gpt-5.4-nano` | 13 | 5 | 0.096 | 0.098 |
+
+**Neither difference is significant after the planned correction.** Both cheaper models detected more, not fewer, but this study does not establish that they are better.
+
+- **Failed trials do not explain the gap.** Leaving out the 7 seeded trials where `gpt-5.4-mini` was unreliable gives 13 to 4 for both models.
+- **False alarms might.** Counting only detections whose cited page was never cited on a healthy journey, `gpt-5.4-mini` has 35, nano 32 and Luna 29. That check was not planned.
+
+**One agent against three:** no significant difference on any model (`gpt-5.4-mini` 5 to 7, p = 0.77; the other two p = 1.0). Three agents took 39 to 45% of the time.
+
+**`gpt-5.4-mini` failures.** 18 of 126 trials were unreliable. 14 journeys ended in a reply our decoder refused, 2 in a provider timeout, and 4 in a quota refusal in the first 12 seconds, while the new credit took effect. The quota refusals hit only the first two trials, both on a clean scenario, so they did not affect detection. They did cost `gpt-5.4-mini` two reliable trials that were not the model's fault.
+
+**The gate.** It published no false finding in 162 clean trials across the three models.
+
+### Predictions, final
+
+- No finding published on a clean trial: held, 0/54 on every model.
+- nano detects fewer defects than `gpt-5.4-mini`: not supported. It detected more, not significantly.
+- Three agents not significantly better than one: held on every model.
+- Three agents have the lower median time: held on every model.
+
+### Conclusion
+
+The project's main finding, that three specialists find about as many defects as one agent in less than half the time, holds on three models. The verifier kept false findings out of every report, whichever model ran. The cheaper models were more reliable here and cost about a fifth or less, but raised as many false alarms or more.
+
+## Mixed models: result of the light check
+
+Run on 2026-12-27, 12:46 to 12:55 UTC, at `0e59f1b` with a clean tree. Aggregates: [results/2026-12-27-mixed-models.json](results/2026-12-27-mixed-models.json).
+
+| | 1 agent, switching model | 3 agents, one model each |
+|---|---|---|
+| Reliable trials | 8/8 | 8/8 |
+| Seeded defects detected | 6/6 | 6/6 |
+| Clean trials with a published finding | 0/2 | 0/2 |
+| Candidate raised on journeys with no seeded defect | 9/18 | 7/18 |
+| Median trial time | 39.8 s | 20.3 s |
+
+**A team of three different models runs end to end**, with every call charged at its own model's rate and the ledger equal to the receipts. The verifier rejected all 16 false alarms.
+
+**This does not show that a mixed team is better.** The draw happened to pick defects that are easy to find: across three repetitions, the single models found the same six in 14 to 17 of 18 trials. Eight scenarios run once cannot separate those rates from 6 of 6.
+
+## Total spend on 2026-12-27
+
+Settled usage was $11.0 at list price: Luna $0.46, nano $1.22, `gpt-5.4-mini` $9.00 and the mixed check $0.31, pilots and the stopped run included. Counting every unanswered call at its largest possible charge gives at most $12.33, under the $15 cap. Calls that OpenAI refused for lack of credits are left out of that figure, as set above. OpenAI's own billing records were not checked.
+
+## Deviations, final
+
+1. The first `gpt-5.4-mini` baseline ran out of quota, and a full rerun replaced it after results were known.
+2. The rerun's first attempt returned nothing, and the rule against another run was changed to allow the one that completed.
+3. The rerun started while four calls were still being refused. Those trials stay in the results.
+4. The check on cited pages, the 30-group window and the analysis without failed trials were added after seeing results.
+5. Tests and a dry run of the mixed check ran on the same computer during the first 20 or so trials of the rerun, so its times may be slightly high.

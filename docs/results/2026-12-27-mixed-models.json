@@ -1,0 +1,190 @@
+{
+  "arms": {
+    "agents-1": {
+      "attempted_trials": 8,
+      "attribution_gap": {
+        "credited_trials": 6,
+        "rate": 0.0,
+        "seeded_trials": 6,
+        "with_finding_on_seeded_journey": 6
+      },
+      "clean_trials": 2,
+      "clean_with_verified_false_positive": 0,
+      "cost_microusd": 299234,
+      "detected": 6,
+      "duplicate_verified_findings": 0,
+      "eligible": 6,
+      "flake_rate_upper_95": 0.3123,
+      "journey_failures": {},
+      "not_run_trials": 0,
+      "p50_seconds": 39.82076843758114,
+      "p95_seconds": 51.842024957994,
+      "per_defect": {
+        "cart.negative_quantity_accepted": {
+          "detected": 1,
+          "trials": 1
+        },
+        "cart.total_ignores_quantity": {
+          "detected": 1,
+          "trials": 1
+        },
+        "login.logout_keeps_session": {
+          "detected": 1,
+          "trials": 1
+        },
+        "login.valid_rejected": {
+          "detected": 1,
+          "trials": 1
+        },
+        "search.case_sensitive": {
+          "detected": 1,
+          "trials": 1
+        },
+        "search.empty_query_error": {
+          "detected": 1,
+          "trials": 1
+        }
+      },
+      "published_without_defect": {
+        "journeys": 18,
+        "rate": 0.0,
+        "with_published": 0
+      },
+      "reliable_trials": 8,
+      "requests": 197,
+      "runner_metrics": {
+        "candidates": 15,
+        "correct_unique": 6,
+        "post_gate_precision": 1.0,
+        "reproduced": 6,
+        "reproduction_rate": 0.4,
+        "unique_reported": 6
+      },
+      "seeded_journeys": {
+        "journeys": 6,
+        "with_candidate": 6
+      },
+      "uncertain_microusd": 0,
+      "unseeded_journeys": {
+        "journeys": 18,
+        "with_candidate": 9
+      },
+      "voided_trials": 0
+    },
+    "agents-3": {
+      "attempted_trials": 8,
+      "attribution_gap": {
+        "credited_trials": 6,
+        "rate": 0.0,
+        "seeded_trials": 6,
+        "with_finding_on_seeded_journey": 6
+      },
+      "clean_trials": 2,
+      "clean_with_verified_false_positive": 0,
+      "cost_microusd": 308952,
+      "detected": 6,
+      "duplicate_verified_findings": 0,
+      "eligible": 6,
+      "flake_rate_upper_95": 0.3123,
+      "journey_failures": {},
+      "not_run_trials": 0,
+      "p50_seconds": 20.308705396018922,
+      "p95_seconds": 25.84762750007212,
+      "per_defect": {
+        "cart.negative_quantity_accepted": {
+          "detected": 1,
+          "trials": 1
+        },
+        "cart.total_ignores_quantity": {
+          "detected": 1,
+          "trials": 1
+        },
+        "login.logout_keeps_session": {
+          "detected": 1,
+          "trials": 1
+        },
+        "login.valid_rejected": {
+          "detected": 1,
+          "trials": 1
+        },
+        "search.case_sensitive": {
+          "detected": 1,
+          "trials": 1
+        },
+        "search.empty_query_error": {
+          "detected": 1,
+          "trials": 1
+        }
+      },
+      "published_without_defect": {
+        "journeys": 18,
+        "rate": 0.0,
+        "with_published": 0
+      },
+      "reliable_trials": 8,
+      "requests": 203,
+      "runner_metrics": {
+        "candidates": 13,
+        "correct_unique": 6,
+        "post_gate_precision": 1.0,
+        "reproduced": 6,
+        "reproduction_rate": 0.46153846153846156,
+        "unique_reported": 6
+      },
+      "seeded_journeys": {
+        "journeys": 6,
+        "with_candidate": 6
+      },
+      "uncertain_microusd": 0,
+      "unseeded_journeys": {
+        "journeys": 18,
+        "with_candidate": 7
+      },
+      "voided_trials": 0
+    }
+  },
+  "configuration_sha256": "84e53b983f8b35585e2ce3cabe0f7b8a683191435d40cc447ecc953126daf0b7",
+  "credit_basis": "journey_oracle",
+  "finished_utc": "2026-12-27T12:55:01+00:00",
+  "halted": null,
+  "label": "AI model detector, matched widths 1 and 3, journey-level credit",
+  "ledger": {
+    "matches_receipts": true,
+    "receipts_microusd": 608186,
+    "settled_microusd": 608186,
+    "uncertain_microusd": 0
+  },
+  "manifest_sha256": "2e262f1ea375b85e55e7477aeda95d29df941f1f7b30a12b06dfda0ec9be703a",
+  "mode": "live_model",
+  "model": "mixed: login=gpt-6-luna,search=gpt-5.4-nano,cart=gpt-5.4-mini",
+  "paired_mcnemar_exact_p": 1.0,
+  "paired_seeded": {
+    "both": 6,
+    "neither": 0,
+    "only_agents_1": 0,
+    "only_agents_3": 0
+  },
+  "pins": {
+    "assertions_sha256": "d8885ae8edbd2ae39e7e646dc832b1eb2bf6339bfdccb018edbdab550d0dc809",
+    "controls_sha256": "b02ba29880202254d04b85765b8a8e2e88834291771f7017c2de9acf56932299",
+    "git_commit": "0e59f1b839e9d3929d30a5d4a79f5e2d533c2787",
+    "git_dirty": false,
+    "image_digest": null,
+    "oracles_sha256": "918faadb72d725d79279b3b4bfd97ea7d2f40edafe2ad52f4bf11efd350c1c9e",
+    "plans_sha256": "c18ba7ea6940691f5184790c12294caa6670d7e754da73f0caa8f7641d832831",
+    "properties_sha256": "bce76c78137db1972aa8eb04631f26aa68355b088812a4f5983a7c7288308296"
+  },
+  "provider": "openai",
+  "reliability_stops": false,
+  "repetitions": 1,
+  "run_id": "29163be5456e4b79b4ba5b3fca2fb2de",
+  "seed": 20261227,
+  "started_utc": "2026-12-27T12:46:57+00:00",
+  "trial_budget": {
+    "actions": 192,
+    "cost_microusd": 600000,
+    "input_tokens": 1536000,
+    "output_tokens": 98304,
+    "seconds": 600.0
+  }
+}

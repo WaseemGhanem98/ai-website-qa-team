@@ -2,23 +2,23 @@
   "comparisons": [
     {
       "baseline": "gpt-5.4-mini-2026-03-17",
-      "both": 23,
-      "holm_p": 0.00885009765625,
-      "mcnemar_exact_p": 0.004425048828125,
+      "both": 44,
+      "holm_p": 0.09808349609375,
+      "mcnemar_exact_p": 0.049041748046875,
       "model": "gpt-6-luna",
-      "neither": 6,
-      "only_baseline": 3,
-      "only_model": 16
+      "neither": 11,
+      "only_baseline": 4,
+      "only_model": 13
     },
     {
       "baseline": "gpt-5.4-mini-2026-03-17",
-      "both": 20,
-      "holm_p": 0.0783538818359375,
-      "mcnemar_exact_p": 0.0783538818359375,
+      "both": 43,
+      "holm_p": 0.09808349609375,
+      "mcnemar_exact_p": 0.09625244140625,
       "model": "gpt-5.4-nano-2026-03-17",
-      "neither": 7,
-      "only_baseline": 6,
-      "only_model": 15
+      "neither": 11,
+      "only_baseline": 5,
+      "only_model": 13
     }
   ],
   "credit_basis": "journey_oracle",
@@ -29,256 +29,252 @@
     "gpt-5.4-mini-2026-03-17": {
       "arms": {
         "agents-1": {
-          "attempted_trials": 42,
+          "attempted_trials": 63,
           "attribution_gap": {
-            "credited_trials": 14,
-            "rate": 0.041666666666666664,
-            "seeded_trials": 24,
-            "with_finding_on_seeded_journey": 15
+            "credited_trials": 23,
+            "rate": 0.05555555555555555,
+            "seeded_trials": 36,
+            "with_finding_on_seeded_journey": 25
           },
-          "clean_trials": 18,
+          "clean_trials": 27,
           "clean_with_verified_false_positive": 0,
-          "cost_microusd": 1884165,
-          "detected": 14,
+          "cost_microusd": 3466622,
+          "detected": 23,
           "duplicate_verified_findings": 0,
-          "eligible": 24,
-          "flake_rate_upper_95": 0.4464,
+          "eligible": 36,
+          "flake_rate_upper_95": 0.2361,
           "found_in_every_repetition": [
+            "cart.negative_quantity_accepted",
             "cart.not_persisted",
-            "login.logout_keeps_session",
-            "login.wrong_password_accepted",
-            "search.empty_query_error"
+            "cart.total_ignores_quantity",
+            "login.valid_rejected",
+            "search.case_sensitive"
           ],
-          "input_tokens": 1289850,
+          "input_tokens": 2380117,
           "journey_failures": {
-            "malformed_provider_response": 3,
-            "provider_quota_exhausted": 30
+            "malformed_provider_response": 7,
+            "provider_quota_exhausted": 3,
+            "provider_timeout": 1
           },
-          "list_price_usd": 1.5023,
-          "not_run_trials": 21,
-          "output_tokens": 118863,
-          "p50_seconds": 50.380952333449386,
-          "p95_seconds": 72.43155025015585,
+          "list_price_usd": 2.7629,
+          "not_run_trials": 0,
+          "output_tokens": 217301,
+          "p50_seconds": 53.20886595803313,
+          "p95_seconds": 75.22712608310394,
           "per_defect": {
             "cart.discount_applied_twice": {
               "detected": 1,
-              "trials": 2
+              "trials": 3
             },
             "cart.negative_quantity_accepted": {
-              "detected": 1,
-              "trials": 2
+              "detected": 3,
+              "trials": 3
             },
             "cart.not_persisted": {
-              "detected": 2,
-              "trials": 2
+              "detected": 3,
+              "trials": 3
             },
             "cart.remove_wrong_item": {
-              "detected": 1,
-              "trials": 2
+              "detected": 2,
+              "trials": 3
             },
             "cart.total_ignores_quantity": {
-              "detected": 1,
-              "trials": 2
+              "detected": 3,
+              "trials": 3
             },
             "login.logout_keeps_session": {
-              "detected": 2,
-              "trials": 2
+              "detected": 1,
+              "trials": 3
             },
             "login.valid_rejected": {
-              "detected": 1,
-              "trials": 2
+              "detected": 3,
+              "trials": 3
             },
             "login.wrong_password_accepted": {
               "detected": 2,
-              "trials": 2
+              "trials": 3
             },
             "search.case_sensitive": {
-              "detected": 1,
-              "trials": 2
+              "detected": 3,
+              "trials": 3
             },
             "search.drops_last_result": {
               "detected": 0,
-              "trials": 2
+              "trials": 3
             },
             "search.empty_query_error": {
               "detected": 2,
-              "trials": 2
+              "trials": 3
             },
             "search.no_results_message_missing": {
               "detected": 0,
-              "trials": 2
+              "trials": 3
             }
           },
           "published_without_defect": {
-            "journeys": 102,
+            "journeys": 153,
             "rate": 0.0,
             "with_published": 0
           },
-          "reliable_trials": 29,
-          "requests": 961,
+          "reliable_trials": 54,
+          "requests": 1761,
           "runner_metrics": {
-            "candidates": 36,
-            "correct_unique": 14,
-            "post_gate_precision": 0.9333333333333333,
-            "reproduced": 15,
-            "reproduction_rate": 0.4166666666666667,
-            "unique_reported": 15
+            "candidates": 73,
+            "correct_unique": 23,
+            "post_gate_precision": 0.92,
+            "reproduced": 25,
+            "reproduction_rate": 0.3424657534246575,
+            "unique_reported": 25
           },
           "seeded_journeys": {
-            "journeys": 18,
-            "with_candidate": 15
+            "journeys": 35,
+            "with_candidate": 25
           },
-          "uncertain_microusd": 1393920,
+          "uncertain_microusd": 464640,
           "unseeded_journeys": {
-            "journeys": 75,
-            "with_candidate": 21
+            "journeys": 143,
+            "with_candidate": 48
           },
           "voided_trials": 0
         },
         "agents-3": {
-          "attempted_trials": 42,
+          "attempted_trials": 63,
           "attribution_gap": {
-            "credited_trials": 12,
-            "rate": 0.08333333333333333,
-            "seeded_trials": 24,
-            "with_finding_on_seeded_journey": 14
+            "credited_trials": 25,
+            "rate": 0.05555555555555555,
+            "seeded_trials": 36,
+            "with_finding_on_seeded_journey": 27
           },
-          "clean_trials": 18,
+          "clean_trials": 27,
           "clean_with_verified_false_positive": 0,
-          "cost_microusd": 1860271,
-          "detected": 12,
+          "cost_microusd": 3705597,
+          "detected": 25,
           "duplicate_verified_findings": 0,
-          "eligible": 24,
-          "flake_rate_upper_95": 0.4955,
+          "eligible": 36,
+          "flake_rate_upper_95": 0.2361,
           "found_in_every_repetition": [
+            "cart.negative_quantity_accepted",
             "cart.not_persisted",
-            "cart.total_ignores_quantity",
-            "login.logout_keeps_session"
+            "cart.remove_wrong_item",
+            "login.valid_rejected",
+            "search.case_sensitive"
           ],
-          "input_tokens": 1285961,
+          "input_tokens": 2538487,
           "journey_failures": {
-            "malformed_provider_response": 4,
-            "provider_quota_exhausted": 33
+            "malformed_provider_response": 7,
+            "provider_quota_exhausted": 1,
+            "provider_timeout": 1
           },
-          "list_price_usd": 1.4813,
-          "not_run_trials": 21,
-          "output_tokens": 114862,
-          "p50_seconds": 20.66550933313556,
-          "p95_seconds": 34.06449970789254,
+          "list_price_usd": 2.9543,
+          "not_run_trials": 0,
+          "output_tokens": 233422,
+          "p50_seconds": 23.65087900008075,
+          "p95_seconds": 36.59739370807074,
           "per_defect": {
             "cart.discount_applied_twice": {
               "detected": 1,
-              "trials": 2
+              "trials": 3
             },
             "cart.negative_quantity_accepted": {
-              "detected": 1,
-              "trials": 2
+              "detected": 3,
+              "trials": 3
             },
             "cart.not_persisted": {
-              "detected": 2,
-              "trials": 2
+              "detected": 3,
+              "trials": 3
             },
             "cart.remove_wrong_item": {
-              "detected": 0,
-              "trials": 2
+              "detected": 3,
+              "trials": 3
             },
             "cart.total_ignores_quantity": {
               "detected": 2,
-              "trials": 2
+              "trials": 3
             },
             "login.logout_keeps_session": {
-              "detected": 2,
-              "trials": 2
+              "detected": 1,
+              "trials": 3
             },
             "login.valid_rejected": {
-              "detected": 1,
-              "trials": 2
+              "detected": 3,
+              "trials": 3
             },
             "login.wrong_password_accepted": {
-              "detected": 1,
-              "trials": 2
+              "detected": 2,
+              "trials": 3
             },
             "search.case_sensitive": {
-              "detected": 1,
-              "trials": 2
+              "detected": 3,
+              "trials": 3
             },
             "search.drops_last_result": {
               "detected": 0,
-              "trials": 2
+              "trials": 3
             },
             "search.empty_query_error": {
-              "detected": 1,
-              "trials": 2
+              "detected": 2,
+              "trials": 3
             },
             "search.no_results_message_missing": {
-              "detected": 0,
-              "trials": 2
+              "detected": 2,
+              "trials": 3
             }
           },
           "published_without_defect": {
-            "journeys": 102,
+            "journeys": 153,
             "rate": 0.0,
             "with_published": 0
           },
-          "reliable_trials": 27,
-          "requests": 950,
+          "reliable_trials": 54,
+          "requests": 1833,
           "runner_metrics": {
-            "candidates": 33,
-            "correct_unique": 12,
-            "post_gate_precision": 0.8571428571428571,
-            "reproduced": 14,
-            "reproduction_rate": 0.42424242424242425,
-            "unique_reported": 14
+            "candidates": 67,
+            "correct_unique": 25,
+            "post_gate_precision": 0.9259259259259259,
+            "reproduced": 27,
+            "reproduction_rate": 0.40298507462686567,
+            "unique_reported": 27
           },
           "seeded_journeys": {
-            "journeys": 18,
-            "with_candidate": 14
+            "journeys": 35,
+            "with_candidate": 27
           },
-          "uncertain_microusd": 1562880,
+          "uncertain_microusd": 380160,
           "unseeded_journeys": {
-            "journeys": 71,
-            "with_candidate": 19
+            "journeys": 145,
+            "with_candidate": 40
           },
           "voided_trials": 0
         }
       },
       "configuration_sha256": "286662dd97e3b9024bbcc39dfe6743c3f5990771d9cba8edd73e4d261524168b",
-      "finished_utc": "2026-12-27T07:53:12+00:00",
-      "halted": {
-        "detail": {
-          "arm": "agents-1",
-          "attempted": 42,
-          "infrastructure": 10
-        },
-        "reason": "stop_rule",
-        "repetition": 2,
-        "rule": "R4"
-      },
+      "finished_utc": "2026-12-27T12:46:34+00:00",
+      "halted": null,
       "ledger": {
         "matches_receipts": true,
-        "receipts_microusd": 6701236,
-        "settled_microusd": 3744436,
-        "uncertain_microusd": 2956800
+        "receipts_microusd": 8017019,
+        "settled_microusd": 7172219,
+        "uncertain_microusd": 844800
       },
-      "paired_mcnemar_exact_p": 0.625,
+      "paired_mcnemar_exact_p": 0.7744140625,
       "paired_seeded": {
-        "both": 11,
-        "neither": 9,
-        "only_agents_1": 3,
-        "only_agents_3": 1
+        "both": 18,
+        "neither": 6,
+        "only_agents_1": 5,
+        "only_agents_3": 7
       },
       "pins": {
         "assertions_sha256": "d8885ae8edbd2ae39e7e646dc832b1eb2bf6339bfdccb018edbdab550d0dc809",
         "controls_sha256": "b02ba29880202254d04b85765b8a8e2e88834291771f7017c2de9acf56932299",
-        "git_commit": "386760885fc2abb21ac3321554391d33e51c9282",
+        "git_commit": "83d1d132fc0cff77969f1ad65647b99792916bc5",
         "git_dirty": false,
         "image_digest": null,
         "oracles_sha256": "918faadb72d725d79279b3b4bfd97ea7d2f40edafe2ad52f4bf11efd350c1c9e",
         "plans_sha256": "c18ba7ea6940691f5184790c12294caa6670d7e754da73f0caa8f7641d832831",
         "properties_sha256": "bce76c78137db1972aa8eb04631f26aa68355b088812a4f5983a7c7288308296"
       },
-      "run_id": "7bfc4977bc4548b39d9ffe1304b2d6e1",
-      "started_utc": "2026-12-27T07:09:50+00:00"
+      "run_id": "1d18013de14b47b2b63fa80da1aab013",
+      "started_utc": "2026-12-27T11:22:14+00:00"
     },
     "gpt-5.4-nano-2026-03-17": {
       "arms": {
