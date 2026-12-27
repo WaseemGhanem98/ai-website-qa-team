@@ -145,3 +145,13 @@ Settled usage comes to $4.97 at list price: Luna $0.46, nano $1.22 and `gpt-5.4-
 1. The baseline stopped at 84 of 126 trials, so the main comparison could not be made as planned.
 2. The check on cited pages and the 30-group window were added after seeing the results.
 3. The pilot of `gpt-5.4-mini` used a $1 cap on the same ledger, and its study run a $13 cap, set from what the other two left.
+
+## Baseline rerun: rules set before it started
+
+Written on 2026-12-27, after the results above were known and before any call of the rerun. Elad added OpenAI credit and approved a full rerun of the `gpt-5.4-mini` baseline inside the same $15 cap.
+
+- **Same design:** all 126 trials from the start, with the same manifest, seed, plans, code and stop rules. No trial of the stopped run is reused.
+- **If it completes**, it is the baseline of the planned comparison, whatever it shows. The stopped run stays reported above.
+- **If it stops early**, there is no third run and the planned comparison stays invalid.
+- **Spend:** the ledger cap is $10.50. A watchdog also stops the run if the total for the whole comparison could reach $14.90, counting every unanswered call at its largest possible charge.
+- **Limit:** the decision to rerun was made after seeing results, and the baseline runs hours after the other two models.
