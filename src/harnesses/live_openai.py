@@ -20,17 +20,58 @@ mock-only `OpenAIModel` in three ways:
 import json
 import os
 import stat
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
 import httpx
 
+from src.control_plane.budget import RateCard
+from src.control_plane.models import DetectorLabel
 from src.control_plane.worker_diagnostic import Diagnostic
 from src.harnesses.agent import _unique_keys
 from src.harnesses.contracts import HarnessError, JsonObject, ModelCall, Pricing
 from src.harnesses.openai_model import _MODEL, OpenAIModel
 
 _RESPONSES = "https://api.openai.com/v1/responses"
+
+
+@dataclass(frozen=True)
+class LiveModel:
+    """One approved model. Its rate card is whole micro-USD per token, so each rate is the list
+    price rounded up: the ledger, and so every cap, overstates what the provider charges."""
+
+    model_id: str
+    label: str
+    detector_label: DetectorLabel
+    rate_card: RateCard
+
+
+DEFAULT_MODEL = "gpt-5.4-mini"
+
+# List prices on 2026-12-27, USD per million input / output tokens: gpt-5.4-mini 0.75 / 4.50,
+# gpt-5.4-nano 0.20 / 1.25, gpt-6-luna 0.10 / 0.50 (0.125 for input written to its cache).
+# gpt-6-luna has no dated snapshot. Each model needs its own approval (AGENTS.md).
+LIVE_MODELS: dict[str, LiveModel] = {
+    DEFAULT_MODEL: LiveModel(
+        _MODEL,
+        "OpenAI gpt-5.4-mini",
+        "AI model: OpenAI gpt-5.4-mini",
+        OpenAIModel.rate_card,
+    ),
+    "gpt-5.4-nano": LiveModel(
+        "gpt-5.4-nano-2026-03-17",
+        "OpenAI gpt-5.4-nano",
+        "AI model: OpenAI gpt-5.4-nano",
+        RateCard("openai", "gpt-5.4-nano-2026-03-17", "conservative-2026-12-27", 1, 2),
+    ),
+    "gpt-6-luna": LiveModel(
+        "gpt-6-luna",
+        "OpenAI gpt-6-luna",
+        "AI model: OpenAI gpt-6-luna",
+        RateCard("openai", "gpt-6-luna", "conservative-2026-12-27", 1, 1),
+    ),
+}
 
 # Room for per-message and tool-schema framing the provider adds beyond the JSON bytes.
 _FRAMING_TOKENS = 2_000
@@ -100,7 +141,26 @@ class LiveOpenAIModel(OpenAIModel):
     rate_card = OpenAIModel.rate_card
     endpoint = _RESPONSES
 
-    def __init__(self, key_file: Path, *, transport: httpx.AsyncBaseTransport | None = None):
+    def __init__(
+        self,
+        key_file: Path,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        model: str = DEFAULT_MODEL,
+    ):
+        chosen = LIVE_MODELS.get(model)
+        if chosen is None:
+            raise ValueError("ai_model_not_approved")
+        self.model_id = chosen.model_id
+        self.label = chosen.label
+        self.detector_label = chosen.detector_label
+        self.rate_card = chosen.rate_card
+        self.pricing = Pricing(
+            max_input_tokens=type(self).pricing.max_input_tokens,
+            max_output_tokens=type(self).pricing.max_output_tokens,
+            input_microusd_per_token=chosen.rate_card.input_rate,
+            output_microusd_per_token=chosen.rate_card.output_rate,
+        )
         # Deliberately not OpenAIModel.__init__, which only accepts a mock transport.
         # `None` is httpx's real transport; tests pass httpx.MockTransport.
         self._mock_credential = read_key_file(Path(key_file))
@@ -113,7 +173,7 @@ class LiveOpenAIModel(OpenAIModel):
         self, system: str, history: list[JsonObject], tools: list[JsonObject]
     ) -> JsonObject:
         return {
-            "model": _MODEL,
+            "model": self.model_id,
             "instructions": system,
             "input": responses_input(history),
             "tools": [{"type": "function", **cast(JsonObject, tool["function"])} for tool in tools],
@@ -180,7 +240,7 @@ class LiveOpenAIModel(OpenAIModel):
             model, status, output = data["model"], data["status"], data["output"]
             if not isinstance(model, str) or not isinstance(status, str):
                 raise ValueError
-            if model != _MODEL:
+            if model != self.model_id:
                 raise HarnessError(Diagnostic.PROVIDER_MODEL_MISMATCH.value)
             if not isinstance(output, list):
                 raise ValueError

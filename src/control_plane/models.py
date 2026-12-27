@@ -71,6 +71,8 @@ class Finding(StrictModel):
 type DetectorLabel = Literal[
     "scripted, knows expected values",
     "AI model: OpenAI gpt-5.4-mini",
+    "AI model: OpenAI gpt-5.4-nano",
+    "AI model: OpenAI gpt-6-luna",
     "Codex CLI: OpenAI gpt-5.4-mini",
 ]
 

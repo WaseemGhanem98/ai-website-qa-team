@@ -217,3 +217,14 @@ def test_r2_and_r6_read_the_ledger_when_given_it_not_the_receipts():
     halt = StopRules(run_cap_microusd=10**9, spend=lambda: (849, 151))(quiet)
     assert halt.rule == "R6"
     assert halt.detail == {"uncertain_microusd": 151, "spend_microusd": 1000}
+
+
+# The model comparison measures reliability, so an unreliable model must not end its own run.
+def test_without_reliability_stops_only_spend_and_infrastructure_can_halt():
+    rules = StopRules(run_cap_microusd=1_000_000, reliability=False)
+    unreliable = arm(20, 5, cost=100, uncertain=900)
+    assert RULES(boundary(2, a=unreliable)).rule == "R5"
+    assert RULES(boundary(1, a=unreliable)).rule == "R6"
+    assert rules(boundary(2, a=unreliable)) is None
+    assert rules(boundary(2, a=arm(20, 17, infrastructure=3))).rule == "R4"
+    assert rules(boundary(1, a=arm(cost=100_000))).rule == "R2"

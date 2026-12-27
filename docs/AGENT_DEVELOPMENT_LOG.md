@@ -4118,3 +4118,47 @@ passed.
 **Checks.** The copy's SHA-256 matches the original's. No test was written or needed. No paid call.
 
 **Human review.** Elad was shown the video and asked for the PR; none yet of the text.
+
+## 2026-12-27 — A model can be chosen for the evaluation
+
+**Specification.** Elad asked for a comparison on a second and third model and approved `gpt-6-luna`, `gpt-5.4-nano` and a `gpt-5.4-mini` rerun with a $15 hard cap on real charges. The design is [MODEL_COMPARISON.md](MODEL_COMPARISON.md), written before any paid call.
+
+**Change.** `LiveOpenAIModel` takes one of three approved models, each with its own id, label and rate card. `scripts/run_model_eval.py` has `--model`, and `--no-reliability-stops`, which turns stop rules R5 and R6 off. The defaults, the app, Deep Scan, the Codex path and the isolated path still use `gpt-5.4-mini`; the isolated path refuses another model.
+
+**Red.** `pytest -q tests/harnesses/test_live_model_choice.py` failed at import (`DEFAULT_MODEL` did not exist). `pytest -q tests/evaluation/test_stop_rules.py tests/evaluation/test_run_model_eval.py -k "without_reliability or which_model or without_a_model or unapproved_or_isolated or own_identity or chosen_model"`: 6 failed, 1 passed (argparse already refused an unknown option).
+
+**Green.** The same tests with the change: 17 passed. Ruff, formatting and mypy passed.
+
+**Comparison script.** `scripts/compare_models.py` pairs finished runs on match group and arm, and refuses runs whose manifest, seed, plans or credit basis differ. Red: `tests/evaluation/test_compare_models.py` failed at import. Green: 9 passed.
+
+**Human review.** Elad chose the models and the cap; none yet of the code or the design.
+
+## 2026-12-27 — Three-model comparison run
+
+**Specification.** The design in [MODEL_COMPARISON.md](MODEL_COMPARISON.md), pushed at `3867608` before the pilots. Elad approved the models and the $15 cap.
+
+**Result.** `gpt-6-luna` and `gpt-5.4-nano` completed 126 trials each. The `gpt-5.4-mini` baseline ran out of OpenAI quota and stop rule R4 halted it at 84 of 126. The planned test then favours Luna (Holm p = 0.009), which is an effect of the quota failure, and the write-up says so. Settled usage was $4.97 at list price.
+
+**Change.** Results in `MODEL_COMPARISON.md`, the aggregate receipt, and pointers in the final assessment and requirements map. No code changed after the preregistration.
+
+**Checks.** Before the pilots, the full suite in five parallel parts on macOS: 1,585 passed, 77 skipped, 1 xfailed. Ledger totals equal the receipts on all three runs.
+
+**Human review.** None yet.
+
+## 2026-12-27 — Baseline rerun and a light mixed-model check
+
+**Specification.** Elad added OpenAI credit, approved a full `gpt-5.4-mini` rerun inside the same $15 cap, and asked for a very light test of agents on different models. The rules of both were pushed before their paid calls (`568c94f`, `83d1d13`, `0e59f1b`).
+
+**Change.** `run_model_eval --mix login=<model>,search=<model>,cart=<model>` gives each journey its own model. Results in [MODEL_COMPARISON.md](MODEL_COMPARISON.md).
+
+**Red.** `pytest -q tests/evaluation/test_run_model_eval.py -k "mixed_run or combined_mix or mixed_dry"`: 8 failed (`unrecognized arguments: --mix`).
+
+**Green.** The same tests with the change: 8 passed. Ruff, formatting and mypy passed.
+
+**Failures.** The first rerun attempt was refused in full (`credit_balance_exhausted`, 92 calls) and stopped by the agent. The rule against another run was then changed, in the open, because no model had replied. The agent's one-call check passed before the second start, but four more calls were refused in its first 12 seconds.
+
+**Result.** All three models have 126 trials. Luna and nano detected more than `gpt-5.4-mini`, not significantly after the Holm correction (p = 0.098 for both). The mixed team was reliable in 16 of 16 trials.
+
+**Checks.** Full suite on macOS in six parallel parts: 1,602 passed, 77 skipped, 1 xfailed. In the parallel run, 42 tests in `test_mock_broker.py` and `test_codex_cli.py` first failed with `AF_UNIX path too long`, a limit on macOS temp paths; both files passed in full when rerun with a short `--basetemp`. The Linux-only tests are skipped here and run in CI.
+
+**Human review.** None yet.

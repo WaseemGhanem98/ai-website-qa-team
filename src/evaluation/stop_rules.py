@@ -113,6 +113,8 @@ class StopRules:
     pilot_spend_microusd: int = 0
     # (settled, uncertain) spend so far, from the ledger. None: sum the receipts.
     spend: Callable[[], tuple[int, int]] | None = None
+    # False: R5 and R6 never fire. For a comparison of models, where reliability is a result.
+    reliability: bool = True
 
     def __post_init__(self) -> None:
         if (
@@ -129,12 +131,12 @@ class StopRules:
         else:
             settled = sum(arm.cost_microusd for arm in boundary.arms.values())
             uncertain = sum(arm.uncertain_microusd for arm in boundary.arms.values())
-        return (
-            self._projected_overrun(boundary, settled + uncertain)
-            or self._infrastructure(boundary)
-            or self._unreliable(boundary)
-            or self._uncertain(settled, uncertain)
+        halt = self._projected_overrun(boundary, settled + uncertain) or self._infrastructure(
+            boundary
         )
+        if halt is not None or not self.reliability:
+            return halt
+        return self._unreliable(boundary) or self._uncertain(settled, uncertain)
 
     def _projected_overrun(self, boundary: Boundary, spend: int) -> Halt | None:
         trials = sum(arm.attempted for arm in boundary.arms.values())

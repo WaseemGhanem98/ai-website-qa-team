@@ -1,0 +1,777 @@
+{
+  "comparisons": [
+    {
+      "baseline": "gpt-5.4-mini-2026-03-17",
+      "both": 44,
+      "holm_p": 0.09808349609375,
+      "mcnemar_exact_p": 0.049041748046875,
+      "model": "gpt-6-luna",
+      "neither": 11,
+      "only_baseline": 4,
+      "only_model": 13
+    },
+    {
+      "baseline": "gpt-5.4-mini-2026-03-17",
+      "both": 43,
+      "holm_p": 0.09808349609375,
+      "mcnemar_exact_p": 0.09625244140625,
+      "model": "gpt-5.4-nano-2026-03-17",
+      "neither": 11,
+      "only_baseline": 5,
+      "only_model": 13
+    }
+  ],
+  "credit_basis": "journey_oracle",
+  "label": "AI model comparison, matched seeded trials, journey-level credit",
+  "manifest_sha256": "f1fb1e8c7d8d74a536f739461cdc71f8275e4262217ddb74852b6f5aaf2a284e",
+  "mode": "live_model",
+  "models": {
+    "gpt-5.4-mini-2026-03-17": {
+      "arms": {
+        "agents-1": {
+          "attempted_trials": 63,
+          "attribution_gap": {
+            "credited_trials": 23,
+            "rate": 0.05555555555555555,
+            "seeded_trials": 36,
+            "with_finding_on_seeded_journey": 25
+          },
+          "clean_trials": 27,
+          "clean_with_verified_false_positive": 0,
+          "cost_microusd": 3466622,
+          "detected": 23,
+          "duplicate_verified_findings": 0,
+          "eligible": 36,
+          "flake_rate_upper_95": 0.2361,
+          "found_in_every_repetition": [
+            "cart.negative_quantity_accepted",
+            "cart.not_persisted",
+            "cart.total_ignores_quantity",
+            "login.valid_rejected",
+            "search.case_sensitive"
+          ],
+          "input_tokens": 2380117,
+          "journey_failures": {
+            "malformed_provider_response": 7,
+            "provider_quota_exhausted": 3,
+            "provider_timeout": 1
+          },
+          "list_price_usd": 2.7629,
+          "not_run_trials": 0,
+          "output_tokens": 217301,
+          "p50_seconds": 53.20886595803313,
+          "p95_seconds": 75.22712608310394,
+          "per_defect": {
+            "cart.discount_applied_twice": {
+              "detected": 1,
+              "trials": 3
+            },
+            "cart.negative_quantity_accepted": {
+              "detected": 3,
+              "trials": 3
+            },
+            "cart.not_persisted": {
+              "detected": 3,
+              "trials": 3
+            },
+            "cart.remove_wrong_item": {
+              "detected": 2,
+              "trials": 3
+            },
+            "cart.total_ignores_quantity": {
+              "detected": 3,
+              "trials": 3
+            },
+            "login.logout_keeps_session": {
+              "detected": 1,
+              "trials": 3
+            },
+            "login.valid_rejected": {
+              "detected": 3,
+              "trials": 3
+            },
+            "login.wrong_password_accepted": {
+              "detected": 2,
+              "trials": 3
+            },
+            "search.case_sensitive": {
+              "detected": 3,
+              "trials": 3
+            },
+            "search.drops_last_result": {
+              "detected": 0,
+              "trials": 3
+            },
+            "search.empty_query_error": {
+              "detected": 2,
+              "trials": 3
+            },
+            "search.no_results_message_missing": {
+              "detected": 0,
+              "trials": 3
+            }
+          },
+          "published_without_defect": {
+            "journeys": 153,
+            "rate": 0.0,
+            "with_published": 0
+          },
+          "reliable_trials": 54,
+          "requests": 1761,
+          "runner_metrics": {
+            "candidates": 73,
+            "correct_unique": 23,
+            "post_gate_precision": 0.92,
+            "reproduced": 25,
+            "reproduction_rate": 0.3424657534246575,
+            "unique_reported": 25
+          },
+          "seeded_journeys": {
+            "journeys": 35,
+            "with_candidate": 25
+          },
+          "uncertain_microusd": 464640,
+          "unseeded_journeys": {
+            "journeys": 143,
+            "with_candidate": 48
+          },
+          "voided_trials": 0
+        },
+        "agents-3": {
+          "attempted_trials": 63,
+          "attribution_gap": {
+            "credited_trials": 25,
+            "rate": 0.05555555555555555,
+            "seeded_trials": 36,
+            "with_finding_on_seeded_journey": 27
+          },
+          "clean_trials": 27,
+          "clean_with_verified_false_positive": 0,
+          "cost_microusd": 3705597,
+          "detected": 25,
+          "duplicate_verified_findings": 0,
+          "eligible": 36,
+          "flake_rate_upper_95": 0.2361,
+          "found_in_every_repetition": [
+            "cart.negative_quantity_accepted",
+            "cart.not_persisted",
+            "cart.remove_wrong_item",
+            "login.valid_rejected",
+            "search.case_sensitive"
+          ],
+          "input_tokens": 2538487,
+          "journey_failures": {
+            "malformed_provider_response": 7,
+            "provider_quota_exhausted": 1,
+            "provider_timeout": 1
+          },
+          "list_price_usd": 2.9543,
+          "not_run_trials": 0,
+          "output_tokens": 233422,
+          "p50_seconds": 23.65087900008075,
+          "p95_seconds": 36.59739370807074,
+          "per_defect": {
+            "cart.discount_applied_twice": {
+              "detected": 1,
+              "trials": 3
+            },
+            "cart.negative_quantity_accepted": {
+              "detected": 3,
+              "trials": 3
+            },
+            "cart.not_persisted": {
+              "detected": 3,
+              "trials": 3
+            },
+            "cart.remove_wrong_item": {
+              "detected": 3,
+              "trials": 3
+            },
+            "cart.total_ignores_quantity": {
+              "detected": 2,
+              "trials": 3
+            },
+            "login.logout_keeps_session": {
+              "detected": 1,
+              "trials": 3
+            },
+            "login.valid_rejected": {
+              "detected": 3,
+              "trials": 3
+            },
+            "login.wrong_password_accepted": {
+              "detected": 2,
+              "trials": 3
+            },
+            "search.case_sensitive": {
+              "detected": 3,
+              "trials": 3
+            },
+            "search.drops_last_result": {
+              "detected": 0,
+              "trials": 3
+            },
+            "search.empty_query_error": {
+              "detected": 2,
+              "trials": 3
+            },
+            "search.no_results_message_missing": {
+              "detected": 2,
+              "trials": 3
+            }
+          },
+          "published_without_defect": {
+            "journeys": 153,
+            "rate": 0.0,
+            "with_published": 0
+          },
+          "reliable_trials": 54,
+          "requests": 1833,
+          "runner_metrics": {
+            "candidates": 67,
+            "correct_unique": 25,
+            "post_gate_precision": 0.9259259259259259,
+            "reproduced": 27,
+            "reproduction_rate": 0.40298507462686567,
+            "unique_reported": 27
+          },
+          "seeded_journeys": {
+            "journeys": 35,
+            "with_candidate": 27
+          },
+          "uncertain_microusd": 380160,
+          "unseeded_journeys": {
+            "journeys": 145,
+            "with_candidate": 40
+          },
+          "voided_trials": 0
+        }
+      },
+      "configuration_sha256": "286662dd97e3b9024bbcc39dfe6743c3f5990771d9cba8edd73e4d261524168b",
+      "finished_utc": "2026-12-27T12:46:34+00:00",
+      "halted": null,
+      "ledger": {
+        "matches_receipts": true,
+        "receipts_microusd": 8017019,
+        "settled_microusd": 7172219,
+        "uncertain_microusd": 844800
+      },
+      "paired_mcnemar_exact_p": 0.7744140625,
+      "paired_seeded": {
+        "both": 18,
+        "neither": 6,
+        "only_agents_1": 5,
+        "only_agents_3": 7
+      },
+      "pins": {
+        "assertions_sha256": "d8885ae8edbd2ae39e7e646dc832b1eb2bf6339bfdccb018edbdab550d0dc809",
+        "controls_sha256": "b02ba29880202254d04b85765b8a8e2e88834291771f7017c2de9acf56932299",
+        "git_commit": "83d1d132fc0cff77969f1ad65647b99792916bc5",
+        "git_dirty": false,
+        "image_digest": null,
+        "oracles_sha256": "918faadb72d725d79279b3b4bfd97ea7d2f40edafe2ad52f4bf11efd350c1c9e",
+        "plans_sha256": "c18ba7ea6940691f5184790c12294caa6670d7e754da73f0caa8f7641d832831",
+        "properties_sha256": "bce76c78137db1972aa8eb04631f26aa68355b088812a4f5983a7c7288308296"
+      },
+      "run_id": "1d18013de14b47b2b63fa80da1aab013",
+      "started_utc": "2026-12-27T11:22:14+00:00"
+    },
+    "gpt-5.4-nano-2026-03-17": {
+      "arms": {
+        "agents-1": {
+          "attempted_trials": 63,
+          "attribution_gap": {
+            "credited_trials": 28,
+            "rate": 0.027777777777777776,
+            "seeded_trials": 36,
+            "with_finding_on_seeded_journey": 29
+          },
+          "clean_trials": 27,
+          "clean_with_verified_false_positive": 0,
+          "cost_microusd": 2287578,
+          "detected": 28,
+          "duplicate_verified_findings": 0,
+          "eligible": 36,
+          "flake_rate_upper_95": 0.0464,
+          "found_in_every_repetition": [
+            "cart.discount_applied_twice",
+            "cart.negative_quantity_accepted",
+            "cart.not_persisted",
+            "cart.remove_wrong_item",
+            "cart.total_ignores_quantity",
+            "login.valid_rejected",
+            "search.case_sensitive",
+            "search.empty_query_error"
+          ],
+          "input_tokens": 1985738,
+          "journey_failures": {},
+          "list_price_usd": 0.5858,
+          "not_run_trials": 0,
+          "output_tokens": 150920,
+          "p50_seconds": 37.274277166929096,
+          "p95_seconds": 51.23156995791942,
+          "per_defect": {
+            "cart.discount_applied_twice": {
+              "detected": 3,
+              "trials": 3
+            },
+            "cart.negative_quantity_accepted": {
+              "detected": 3,
+              "trials": 3
+            },
+            "cart.not_persisted": {
+              "detected": 3,
+              "trials": 3
+            },
+            "cart.remove_wrong_item": {
+              "detected": 3,
+              "trials": 3
+            },
+            "cart.total_ignores_quantity": {
+              "detected": 3,
+              "trials": 3
+            },
+            "login.logout_keeps_session": {
+              "detected": 0,
+              "trials": 3
+            },
+            "login.valid_rejected": {
+              "detected": 3,
+              "trials": 3
+            },
+            "login.wrong_password_accepted": {
+              "detected": 2,
+              "trials": 3
+            },
+            "search.case_sensitive": {
+              "detected": 3,
+              "trials": 3
+            },
+            "search.drops_last_result": {
+              "detected": 0,
+              "trials": 3
+            },
+            "search.empty_query_error": {
+              "detected": 3,
+              "trials": 3
+            },
+            "search.no_results_message_missing": {
+              "detected": 2,
+              "trials": 3
+            }
+          },
+          "published_without_defect": {
+            "journeys": 153,
+            "rate": 0.0,
+            "with_published": 0
+          },
+          "reliable_trials": 63,
+          "requests": 1643,
+          "runner_metrics": {
+            "candidates": 85,
+            "correct_unique": 28,
+            "post_gate_precision": 0.9655172413793104,
+            "reproduced": 29,
+            "reproduction_rate": 0.3411764705882353,
+            "unique_reported": 29
+          },
+          "seeded_journeys": {
+            "journeys": 36,
+            "with_candidate": 29
+          },
+          "uncertain_microusd": 0,
+          "unseeded_journeys": {
+            "journeys": 153,
+            "with_candidate": 56
+          },
+          "voided_trials": 0
+        },
+        "agents-3": {
+          "attempted_trials": 63,
+          "attribution_gap": {
+            "credited_trials": 28,
+            "rate": 0.05555555555555555,
+            "seeded_trials": 36,
+            "with_finding_on_seeded_journey": 30
+          },
+          "clean_trials": 27,
+          "clean_with_verified_false_positive": 0,
+          "cost_microusd": 2284858,
+          "detected": 28,
+          "duplicate_verified_findings": 0,
+          "eligible": 36,
+          "flake_rate_upper_95": 0.0464,
+          "found_in_every_repetition": [
+            "cart.discount_applied_twice",
+            "cart.negative_quantity_accepted",
+            "cart.not_persisted",
+            "cart.remove_wrong_item",
+            "cart.total_ignores_quantity",
+            "search.case_sensitive",
+            "search.empty_query_error",
+            "search.no_results_message_missing"
+          ],
+          "input_tokens": 1991266,
+          "journey_failures": {},
+          "list_price_usd": 0.5817,
+          "not_run_trials": 0,
+          "output_tokens": 146796,
+          "p50_seconds": 14.543406583135948,
+          "p95_seconds": 20.068980916868895,
+          "per_defect": {
+            "cart.discount_applied_twice": {
+              "detected": 3,
+              "trials": 3
+            },
+            "cart.negative_quantity_accepted": {
+              "detected": 3,
+              "trials": 3
+            },
+            "cart.not_persisted": {
+              "detected": 3,
+              "trials": 3
+            },
+            "cart.remove_wrong_item": {
+              "detected": 3,
+              "trials": 3
+            },
+            "cart.total_ignores_quantity": {
+              "detected": 3,
+              "trials": 3
+            },
+            "login.logout_keeps_session": {
+              "detected": 1,
+              "trials": 3
+            },
+            "login.valid_rejected": {
+              "detected": 2,
+              "trials": 3
+            },
+            "login.wrong_password_accepted": {
+              "detected": 1,
+              "trials": 3
+            },
+            "search.case_sensitive": {
+              "detected": 3,
+              "trials": 3
+            },
+            "search.drops_last_result": {
+              "detected": 0,
+              "trials": 3
+            },
+            "search.empty_query_error": {
+              "detected": 3,
+              "trials": 3
+            },
+            "search.no_results_message_missing": {
+              "detected": 3,
+              "trials": 3
+            }
+          },
+          "published_without_defect": {
+            "journeys": 153,
+            "rate": 0.0,
+            "with_published": 0
+          },
+          "reliable_trials": 63,
+          "requests": 1645,
+          "runner_metrics": {
+            "candidates": 80,
+            "correct_unique": 28,
+            "post_gate_precision": 0.9333333333333333,
+            "reproduced": 30,
+            "reproduction_rate": 0.375,
+            "unique_reported": 30
+          },
+          "seeded_journeys": {
+            "journeys": 36,
+            "with_candidate": 30
+          },
+          "uncertain_microusd": 0,
+          "unseeded_journeys": {
+            "journeys": 153,
+            "with_candidate": 50
+          },
+          "voided_trials": 0
+        }
+      },
+      "configuration_sha256": "d2bc69b0bf64f11e3d29663b9014ccfdc5c82565804103b133ece33e9c7eafc8",
+      "finished_utc": "2026-12-27T07:09:50+00:00",
+      "halted": null,
+      "ledger": {
+        "matches_receipts": true,
+        "receipts_microusd": 4572436,
+        "settled_microusd": 4572436,
+        "uncertain_microusd": 0
+      },
+      "paired_mcnemar_exact_p": 1.0,
+      "paired_seeded": {
+        "both": 26,
+        "neither": 6,
+        "only_agents_1": 2,
+        "only_agents_3": 2
+      },
+      "pins": {
+        "assertions_sha256": "d8885ae8edbd2ae39e7e646dc832b1eb2bf6339bfdccb018edbdab550d0dc809",
+        "controls_sha256": "b02ba29880202254d04b85765b8a8e2e88834291771f7017c2de9acf56932299",
+        "git_commit": "386760885fc2abb21ac3321554391d33e51c9282",
+        "git_dirty": false,
+        "image_digest": null,
+        "oracles_sha256": "918faadb72d725d79279b3b4bfd97ea7d2f40edafe2ad52f4bf11efd350c1c9e",
+        "plans_sha256": "c18ba7ea6940691f5184790c12294caa6670d7e754da73f0caa8f7641d832831",
+        "properties_sha256": "bce76c78137db1972aa8eb04631f26aa68355b088812a4f5983a7c7288308296"
+      },
+      "run_id": "39e118d0eb4b463b8ee99d29e5a7ecbd",
+      "started_utc": "2026-12-27T06:11:59+00:00"
+    },
+    "gpt-6-luna": {
+      "arms": {
+        "agents-1": {
+          "attempted_trials": 63,
+          "attribution_gap": {
+            "credited_trials": 28,
+            "rate": 0.08333333333333333,
+            "seeded_trials": 36,
+            "with_finding_on_seeded_journey": 31
+          },
+          "clean_trials": 27,
+          "clean_with_verified_false_positive": 0,
+          "cost_microusd": 1564284,
+          "detected": 28,
+          "duplicate_verified_findings": 0,
+          "eligible": 36,
+          "flake_rate_upper_95": 0.0464,
+          "found_in_every_repetition": [
+            "cart.negative_quantity_accepted",
+            "cart.not_persisted",
+            "cart.remove_wrong_item",
+            "cart.total_ignores_quantity",
+            "login.valid_rejected",
+            "login.wrong_password_accepted",
+            "search.case_sensitive",
+            "search.empty_query_error"
+          ],
+          "input_tokens": 1511820,
+          "journey_failures": {},
+          "list_price_usd": 0.1774,
+          "not_run_trials": 0,
+          "output_tokens": 52464,
+          "p50_seconds": 27.381638082908466,
+          "p95_seconds": 34.948151167016476,
+          "per_defect": {
+            "cart.discount_applied_twice": {
+              "detected": 1,
+              "trials": 3
+            },
+            "cart.negative_quantity_accepted": {
+              "detected": 3,
+              "trials": 3
+            },
+            "cart.not_persisted": {
+              "detected": 3,
+              "trials": 3
+            },
+            "cart.remove_wrong_item": {
+              "detected": 3,
+              "trials": 3
+            },
+            "cart.total_ignores_quantity": {
+              "detected": 3,
+              "trials": 3
+            },
+            "login.logout_keeps_session": {
+              "detected": 2,
+              "trials": 3
+            },
+            "login.valid_rejected": {
+              "detected": 3,
+              "trials": 3
+            },
+            "login.wrong_password_accepted": {
+              "detected": 3,
+              "trials": 3
+            },
+            "search.case_sensitive": {
+              "detected": 3,
+              "trials": 3
+            },
+            "search.drops_last_result": {
+              "detected": 0,
+              "trials": 3
+            },
+            "search.empty_query_error": {
+              "detected": 3,
+              "trials": 3
+            },
+            "search.no_results_message_missing": {
+              "detected": 1,
+              "trials": 3
+            }
+          },
+          "published_without_defect": {
+            "journeys": 153,
+            "rate": 0.0,
+            "with_published": 0
+          },
+          "reliable_trials": 63,
+          "requests": 1390,
+          "runner_metrics": {
+            "candidates": 121,
+            "correct_unique": 28,
+            "post_gate_precision": 0.9032258064516129,
+            "reproduced": 31,
+            "reproduction_rate": 0.256198347107438,
+            "unique_reported": 31
+          },
+          "seeded_journeys": {
+            "journeys": 36,
+            "with_candidate": 31
+          },
+          "uncertain_microusd": 0,
+          "unseeded_journeys": {
+            "journeys": 153,
+            "with_candidate": 90
+          },
+          "voided_trials": 0
+        },
+        "agents-3": {
+          "attempted_trials": 63,
+          "attribution_gap": {
+            "credited_trials": 29,
+            "rate": 0.08333333333333333,
+            "seeded_trials": 36,
+            "with_finding_on_seeded_journey": 32
+          },
+          "clean_trials": 27,
+          "clean_with_verified_false_positive": 0,
+          "cost_microusd": 1637144,
+          "detected": 29,
+          "duplicate_verified_findings": 0,
+          "eligible": 36,
+          "flake_rate_upper_95": 0.0464,
+          "found_in_every_repetition": [
+            "cart.negative_quantity_accepted",
+            "cart.not_persisted",
+            "cart.total_ignores_quantity",
+            "login.logout_keeps_session",
+            "login.valid_rejected",
+            "login.wrong_password_accepted",
+            "search.case_sensitive"
+          ],
+          "input_tokens": 1583012,
+          "journey_failures": {},
+          "list_price_usd": 0.1854,
+          "not_run_trials": 0,
+          "output_tokens": 54132,
+          "p50_seconds": 11.691296542063355,
+          "p95_seconds": 17.878488583955914,
+          "per_defect": {
+            "cart.discount_applied_twice": {
+              "detected": 2,
+              "trials": 3
+            },
+            "cart.negative_quantity_accepted": {
+              "detected": 3,
+              "trials": 3
+            },
+            "cart.not_persisted": {
+              "detected": 3,
+              "trials": 3
+            },
+            "cart.remove_wrong_item": {
+              "detected": 2,
+              "trials": 3
+            },
+            "cart.total_ignores_quantity": {
+              "detected": 3,
+              "trials": 3
+            },
+            "login.logout_keeps_session": {
+              "detected": 3,
+              "trials": 3
+            },
+            "login.valid_rejected": {
+              "detected": 3,
+              "trials": 3
+            },
+            "login.wrong_password_accepted": {
+              "detected": 3,
+              "trials": 3
+            },
+            "search.case_sensitive": {
+              "detected": 3,
+              "trials": 3
+            },
+            "search.drops_last_result": {
+              "detected": 0,
+              "trials": 3
+            },
+            "search.empty_query_error": {
+              "detected": 2,
+              "trials": 3
+            },
+            "search.no_results_message_missing": {
+              "detected": 2,
+              "trials": 3
+            }
+          },
+          "published_without_defect": {
+            "journeys": 153,
+            "rate": 0.0,
+            "with_published": 0
+          },
+          "reliable_trials": 63,
+          "requests": 1429,
+          "runner_metrics": {
+            "candidates": 119,
+            "correct_unique": 29,
+            "post_gate_precision": 0.90625,
+            "reproduced": 32,
+            "reproduction_rate": 0.2689075630252101,
+            "unique_reported": 32
+          },
+          "seeded_journeys": {
+            "journeys": 36,
+            "with_candidate": 32
+          },
+          "uncertain_microusd": 0,
+          "unseeded_journeys": {
+            "journeys": 153,
+            "with_candidate": 87
+          },
+          "voided_trials": 0
+        }
+      },
+      "configuration_sha256": "0895b62bdd484f5141b8cb9e74ce1d60fba77d92a2e52940386ee8b0e8c5f74a",
+      "finished_utc": "2026-12-27T06:54:05+00:00",
+      "halted": null,
+      "ledger": {
+        "matches_receipts": true,
+        "receipts_microusd": 3201428,
+        "settled_microusd": 3201428,
+        "uncertain_microusd": 0
+      },
+      "paired_mcnemar_exact_p": 1.0,
+      "paired_seeded": {
+        "both": 25,
+        "neither": 4,
+        "only_agents_1": 3,
+        "only_agents_3": 4
+      },
+      "pins": {
+        "assertions_sha256": "d8885ae8edbd2ae39e7e646dc832b1eb2bf6339bfdccb018edbdab550d0dc809",
+        "controls_sha256": "b02ba29880202254d04b85765b8a8e2e88834291771f7017c2de9acf56932299",
+        "git_commit": "386760885fc2abb21ac3321554391d33e51c9282",
+        "git_dirty": false,
+        "image_digest": null,
+        "oracles_sha256": "918faadb72d725d79279b3b4bfd97ea7d2f40edafe2ad52f4bf11efd350c1c9e",
+        "plans_sha256": "c18ba7ea6940691f5184790c12294caa6670d7e754da73f0caa8f7641d832831",
+        "properties_sha256": "bce76c78137db1972aa8eb04631f26aa68355b088812a4f5983a7c7288308296"
+      },
+      "run_id": "7694db120ad04ae48470e1d484275575",
+      "started_utc": "2026-12-27T06:11:59+00:00"
+    }
+  },
+  "repetitions": 3,
+  "seed": 20261227
+}
