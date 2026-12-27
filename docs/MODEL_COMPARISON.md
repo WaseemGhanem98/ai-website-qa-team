@@ -155,3 +155,7 @@ Written on 2026-12-27, after the results above were known and before any call of
 - **If it stops early**, there is no third run and the planned comparison stays invalid.
 - **Spend:** the ledger cap is $10.50. A watchdog also stops the run if the total for the whole comparison could reach $14.90, counting every unanswered call at its largest possible charge.
 - **Limit:** the decision to rerun was made after seeing results, and the baseline runs hours after the other two models.
+
+**First attempt, 2026-12-27, 11:19 UTC: no data.** OpenAI refused all 92 calls because the account had no credits (`credit_balance_exhausted`). No model replied and no tokens were used. The coding agent stopped the run by hand after 30 empty trials.
+
+**Changes to the rules above, made because of it.** Read strictly, they allow no further run. An attempt without a single model reply gives nothing to choose between, so one more start is allowed, and only after a one-call check succeeds. Once that run has received a model reply, the "stops early" rule applies to it in full. The spend watchdog will leave out calls that OpenAI refused for lack of credits, because they produced no usage. It still counts every other unanswered call at its largest possible charge.
